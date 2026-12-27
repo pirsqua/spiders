@@ -90,6 +90,11 @@ impl Sim {
         }
     }
 
+    /// Width and height of the open space, centered on 0, 0.
+    pub fn room(&self) -> Vec2 {
+        self.rules.map.room
+    }
+
     /// The boxes of the map, outer walls included. They don't move.
     pub fn solids(&self) -> Vec<SolidView> {
         let solid = |(at, half_size, right)| SolidView { at, half_size, right };

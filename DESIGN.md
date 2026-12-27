@@ -4,7 +4,7 @@ A physics brawler for 2 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is one spider type, one blade and one map that feel good and stay in sync online. More content comes after that.
 
-Status: milestones 1 and 2 are done. The rough client (2b) is next. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. Next is netplay (3), after the owner has tried the swing. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -120,7 +120,7 @@ sim.save() -> Snapshot        // cheap copy, used by rollback
 sim.load(&Snapshot)
 sim.hash() -> u64             // covers the complete state
 sim.view() -> View            // positions, webs, scores: plain numbers to draw
-sim.solids()                  // the boxes of the map
+sim.room(), sim.solids()      // the size and the boxes of the map
 sim.events() -> &[Event]      // web stuck, blade clash, knockout
 sim.reload(&GameData)         // new feel values, offline only
 ```
@@ -298,7 +298,11 @@ The client will accept the same commands, so a test written against the harness 
 
 Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the view and draws it, blended between the last two frames so that 90 Hz and 144 Hz screens look smooth. Legs, web wobble, sparks and screen shake are its own invention and never flow back.
 
-The first client has no menu: two gamepads, one map, plain shapes, a debug overlay and the feel file reloading live.
+There's no menu yet. Two spiders are in from the start, and any device joins by pressing jump: the keyboard with the mouse, or a gamepad. A seat that nobody took stands still, as something to practice on. A third device starts a new match with three.
+
+All shapes go through a small painter of our own (`client/src/paint.rs`) that turns circles, lines and boxes into one list of colored triangles. Bevy only puts that list on the screen. That keeps us independent of most of Bevy's drawing code, which changes with every version.
+
+Pause, single frames, slow motion and live feel values are there from the first version, because tuning the feel is the point of it.
 
 ## 11. Milestones and their tests
 

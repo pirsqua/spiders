@@ -1,5 +1,7 @@
 [workspace]
-members = ["sim"]
+members = ["client", "sim"]
+# A plain "cargo test" checks the rules without building the graphics.
+default-members = ["sim"]
 resolver = "3"
 
 [workspace.package]
@@ -11,9 +13,24 @@ publish = false
 # Exact versions. A newer Rust or Rapier can change every match, so moving one
 # of these is its own commit (see CLAUDE.md).
 [workspace.dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = [
+  "2d_bevy_render",
+  "bevy_gilrs",
+  "bevy_winit",
+  "default_app",
+  "default_font",
+  "keyboard",
+  "mouse",
+  "multi_threaded",
+  "std",
+  "ui_bevy_render",
+  "wayland",
+  "x11",
+] }
 rapier2d = { version = "=0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
 libm = "=0.2.16"
 postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }
+sim = { path = "sim" }
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
 
@@ -30,5 +47,3 @@ disallowed_types = "deny"
 opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
-[profile.release]
-debug = 1

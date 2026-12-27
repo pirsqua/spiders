@@ -7,7 +7,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - A physics brawler for 2 to 4 players with web swinging, blades and guns. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
 - Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
-- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **2b, a rough playable client**, before netplay.
+- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **3, netplay.** The rough client (2b) works, and the owner's notes on how it feels come first.
 
 ## Rules that are never broken
 

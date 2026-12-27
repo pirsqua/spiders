@@ -1,0 +1,73 @@
+//! Finds and reads the `data` folder, and notices when a file in it changes.
+
+use sim::GameData;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+const FOLDERS: [&str; 4] = ["", "maps", "spiders", "weapons"];
+
+pub struct DataFolder {
+    path: PathBuf,
+    /// When the newest file was saved, and how many there were.
+    seen: (Option<SystemTime>, usize),
+}
+
+impl DataFolder {
+    /// Looks where the game was started, next to the program, and in the repo.
+    pub fn find() -> Result<Self, String> {
+        let program = std::env::current_exe().ok();
+        let places = [
+            Some(PathBuf::from("data")),
+            program.and_then(|path| Some(path.parent()?.join("data"))),
+            Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../data")),
+        ];
+        let path = places.into_iter().flatten().find(|path| path.join("feel.toml").is_file());
+        let path = path.ok_or("I can't find the data folder with feel.toml in it")?;
+        Ok(DataFolder { path, seen: (None, 0) })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Reads every data file. The sim checks what's in them.
+    pub fn read(&mut self) -> Result<GameData, String> {
+        self.seen = self.look();
+        let mut files = Vec::new();
+        for (name, path) in self.files() {
+            let text =
+                std::fs::read_to_string(&path).map_err(|error| format!("{name}: {error}"))?;
+            files.push((name, text));
+        }
+        GameData::from_files(&files).map_err(|error| error.to_string())
+    }
+
+    /// Whether anything was saved since the last read.
+    pub fn changed(&self) -> bool {
+        self.look() != self.seen
+    }
+
+    fn look(&self) -> (Option<SystemTime>, usize) {
+        let files = self.files();
+        let saved = |(_, path): &(String, PathBuf)| path.metadata().ok()?.modified().ok();
+        (files.iter().filter_map(saved).max(), files.len())
+    }
+
+    /// All data files, with their names as the sim wants them.
+    fn files(&self) -> Vec<(String, PathBuf)> {
+        let mut files = Vec::new();
+        for folder in FOLDERS {
+            let Ok(entries) = std::fs::read_dir(self.path.join(folder)) else { continue };
+            for path in entries.flatten().map(|entry| entry.path()) {
+                let name = path.file_name().and_then(|name| name.to_str());
+                if let Some(name) = name.filter(|name| name.ends_with(".toml")) {
+                    let slash = if folder.is_empty() { "" } else { "/" };
+                    files.push((format!("{folder}{slash}{name}"), path.clone()));
+                }
+            }
+        }
+        // The same order on every computer.
+        files.sort();
+        files
+    }
+}

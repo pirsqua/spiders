@@ -76,8 +76,8 @@ impl Snapshot {
 
 /// The parts of the data that this match uses. They don't change during a
 /// match, except when a feel file is reloaded offline.
-struct Rules {
-    map: Map,
+pub(crate) struct Rules {
+    pub map: Map,
     round: RoundRules,
     /// One per player.
     spiders: Vec<(Feel, WeaponKind)>,
@@ -120,7 +120,7 @@ impl Rules {
 /// A running match.
 pub struct Sim {
     config: MatchConfig,
-    rules: Rules,
+    pub(crate) rules: Rules,
     pub(crate) state: State,
     scratch: Scratch,
     events: Vec<Event>,

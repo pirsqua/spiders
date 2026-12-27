@@ -4,29 +4,31 @@ A physics brawler for 2 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is one spider type, one blade and one map that feel good and stay in sync online. More content comes after that.
 
-Status: milestone 1, waiting for review. Nothing below is built yet. Numbers marked "measured" come from throwaway tests run on 26 December 2026.
+Status: milestone 1 is approved and milestone 2 is being built. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
-## 1. What needs your eye
+## 1. Decisions
 
-### Where the brief needs an addition or an exception
+### Where the brief needed an addition or an exception
 
-My answer to each of these six is already used in the rest of this document.
+The rest of this document already follows each of these six.
 
 1. **Turning on `enhanced-determinism` is not enough.** Rapier 0.36.1 still calls the operating system's sine and cosine when a hinge has angle limits that aren't centered on zero. I reproduced a desync from it (section 3). The sim must avoid that feature, and CI has to watch for it.
 2. **Replays need the data files too.** Seed, inputs, build version and hashes aren't enough, because changing one number in the feel file changes the match. Each replay stores a copy of the data it was played with.
 3. **Hot reload works offline only.** If one player's values change during an online match, the machines disagree at once. Online, everyone's data is compared before the start and then locked.
-4. **Screenshots come one milestone before the client.** In milestone 5 the harness draws its own plain picture of the world (shapes, webs, names). Real game screenshots join the same command in milestone 6.
+4. **The harness draws its own screenshots.** CI machines have no graphics card, so in milestone 5 the harness paints a plain picture of the world (shapes, webs, names). Real game screenshots join the same command in milestone 6.
 5. **"One spider" means one spider type.** Milestone 2 still runs two of them, because a blade needs something to hit.
 6. **Bevy's GGRS plugin is out.** The newest `bevy_ggrs` (0.22.0) supports Bevy 0.19, not 0.20. We don't need it: `net` drives GGRS directly and Bevy only draws.
 
-### Questions for you
+### Settled with the owner on 26 December 2026
 
-| # | Question | My pick |
-|---|---|---|
-| 1 | By "mods like SpiderHeck", do you mean its match modifiers (faster legs, bigger blades), or mods that players write? | Match modifiers, as data files. Section 6 is built on this. Player-written code mods would be a separate, much larger project. |
-| 2 | How will the three of you connect online? | Direct addresses first, over your own network or a free private-network app such as Tailscale. It needs no server. Room codes come later through matchbox, which needs a small server. |
-| 3 | Should a rough playable client come right after milestone 2, instead of last? | Yes. Whether swinging is fun is the biggest risk, only you can judge it, and it's cheaper to change before netplay and replays are built around it. |
-| 4 | Is the GitHub repo public or private? | Either works. On a private repo with a free plan, Mac test minutes are the scarce part, about 190 a month, so the Mac check would run only on pull requests and merges. On a public repo they're free. |
+| Question | Answer |
+|---|---|
+| What are "mods"? | Match modifiers like SpiderHeck's, added by the owner as data files. Players don't write their own. Section 6 is built on this. |
+| Maps | Easy to add, but very low priority. One file per map is enough for now, with no editor. |
+| When can we feel the swing? | A rough playable client comes right after milestone 2, before netplay. Whether swinging is fun is the biggest risk, and it's cheaper to change early. |
+| How do three friends connect? | Typed addresses first, over the same network or a free private-network app such as Tailscale. Room codes come later through matchbox, which needs a small server. |
+| Branches | Everything goes straight to `main` until there's a big change to a big project. |
+| Mac test minutes | The repo is private, so Mac minutes on GitHub are limited. Windows and Linux run on every push, and the Mac check runs by hand, once per milestone. |
 
 ## 2. How the code is split
 
@@ -296,21 +298,22 @@ The first client has no menu: two gamepads, one map, plain shapes, a debug overl
 
 | # | Delivers | Done when |
 |---|---|---|
-| 1 | This file and `CLAUDE.md` | You approve them |
+| 1 | This file and `CLAUDE.md` | Approved, 26 December 2026 |
 | 2 | `sim` with crawling, swinging, one blade, one map | Tests show a spider circling a room by floor, wall and ceiling, a swing that keeps its speed, a blade knockout, and a save and load that changes nothing. Hashes match for 1, 2, 4 and 8 spiders. |
-| 3 | `net` with netspike ported, and CI | Four peers stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss. Windows, macOS (ARM) and Linux (x86-64 and ARM) print the same hashes, or CI fails. A deliberate one-bit nudge makes CI fail, which proves that the check works. |
+| 2b | A rough playable client: two players on one screen, plain shapes, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
+| 3 | `net` with netspike ported, and CI | Four peers stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss. Windows, macOS (ARM) and Linux (x86-64 and ARM) print the same hashes, or CI fails. The Mac part runs once per milestone. A deliberate one-bit nudge makes CI fail, which proves that the check works. |
 | 4 | Replays | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
-| 6 | Client | You can fight with two gamepads and tune the feel file while playing. |
+| 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. It takes the harness commands. |
 
 From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, which joins in milestone 3.
 
 ## 12. What could still go wrong
 
-- **Feel is the biggest risk, and tests can't judge it.** I can't tell you whether swinging is fun. That's the reason for question 3.
+- **Feel is the biggest risk, and tests can't judge it.** I can't tell you whether swinging is fun. That's why the rough client comes before netplay.
 - **Windows and Mac agreement is unproven** until milestone 3 runs there.
 - **Real home connections are unproven.** The netspike results came from four peers on one computer.
-- **Rapier may hide more traps like the hinge limit.** That's why CI compares every system on every merge, and why new physics features get a hash run before we build on them.
+- **Rapier may hide more traps like the hinge limit.** That's why CI compares systems on every push, with the Mac joining once per milestone, and why new physics features get a hash run before we build on them.
 - **Playing more than 270 ms apart** will slow the game down. Netspike ran about 15% slow at that distance.
 
 ## Sources

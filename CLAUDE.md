@@ -7,7 +7,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - A physics brawler for 2 to 4 players with web swinging, blades and guns. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
 - Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
-- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **1, waiting for the owner's review.**
+- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **2, the sim.** A rough playable client comes right after it, before netplay.
 
 ## Rules that are never broken
 
@@ -27,7 +27,8 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - Don't add weapons, enemies, maps or modifiers until the owner asks for them.
 - Build only the current milestone. Leave room for later features the way `DESIGN.md` section 6 describes, and no further.
 - Don't use names, sprites, sounds, level layouts or text from SpiderHeck or any other game.
-- After a milestone, stop and report. Milestone 1 needs the owner's approval before any code.
+- After a milestone, report what works and what to look at. Whether the game feels good is the owner's call, so give them something to play before changing the feel in a big way.
+- Commit to `main`. The owner doesn't want branches until there's a big change to a big project.
 
 ## Commands
 
@@ -40,14 +41,14 @@ cargo run -p harness --release -- hashes      print state hashes for CI to compa
 cargo run -p harness --release -- netbench    four peers on a bad network [3]
 cargo run -p harness --release -- verify X    check a replay against its hashes [4]
 cargo run -p harness --release -- debug       JSON commands on stdin, answers on stdout [5]
-cargo run -p client --release                 the game [6]
+cargo run -p client --release                 the game, rough version [2b], finished [6]
 ```
 
 ## Before you say something is done
 
 1. `cargo test --workspace` and clippy pass. Paste the result, don't summarize from memory.
 2. The "roll back every frame" test passes.
-3. From milestone 3: the hash check is green on Windows, macOS and Linux. A pass on your own machine isn't enough.
+3. From milestone 3: the hash check is green on Windows and Linux for every push, and on macOS once per milestone. The repo is private and Mac minutes are limited, so start the Mac check by hand. A pass on your own machine isn't enough.
 4. New behaviour in `sim` has a test that fails without it.
 5. `DESIGN.md` still matches the code. Update it in the same change when it doesn't.
 
@@ -69,5 +70,5 @@ If a test is flaky, treat it as a real desync until you've proved otherwise.
 ## Working in parallel
 
 - One agent owns `sim` at a time. Feel tuning doesn't split up well.
-- `net`, `harness` and `client` can move at the same time, each in its own git worktree.
+- `net`, `harness` and `client` can move at the same time. Pull before you push, and keep commits small, because everyone shares `main`.
 - Changes to `sim`'s public interface land first and alone.

@@ -4,7 +4,7 @@ A physics brawler for 2 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is one spider type, one blade and one map that feel good and stay in sync online. More content comes after that.
 
-Status: milestone 1 is approved and milestone 2 is being built. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1 and 2 are done. The rough client (2b) is next. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -99,29 +99,33 @@ The cause is one line in Rapier, in `joint_constraint_helper.rs`: `center.sin_co
 
 1. **`#![no_std]` at the top of the crate.** Rust then has no `f32::sin`, no `Instant`, no `HashMap` and no file access to offer, so breaking those rules is a compile error rather than a review comment. I checked each of these. Maths goes through the `libm` crate.
 2. **Hinge limits are centered on zero, or absent.** No multibody joints and no soft bodies. All joints are created in one module, so there's one place to check.
-3. **A fixed step of 1/60 second.** Time is a frame counter.
+3. **A fixed frame of 1/60 second**, made of two equal physics steps. Time is a frame counter.
 4. **One random generator, written by us, stored in the state** and seeded from the match. Library generators can change between versions.
 5. **Fixed order everywhere.** Lists, or `BTreeMap` when a map is needed. Players are always handled in slot order.
 6. **Everything that affects the future is in the state.** If it isn't saved, hashed and restored, it can't influence a match.
-7. **No panics on bad data.** Loading returns an error that names the file and the field.
+7. **No panics on bad data.** Loading returns an error that names the file, the line where possible, and the field.
+8. **Loading a snapshot throws away Rapier's scratch memory.** Rapier keeps work from the last step and decides whether it's still good by comparing counters. After going back in time, those counters can match by accident.
 
-A lint file and a small CI check also catch `extern crate std`, raw hinge limits and other known traps.
+`clippy.toml` bans the known traps, such as raw hinge limits, and a test reads the source for the ones a lint can't see, such as `extern crate std`.
 
 ## 4. The sim
 
 ### The interface
 
 ```rust
+GameData::from_files(&[(path, text)]) -> Result<GameData, DataError>
 Sim::new(&MatchConfig, &GameData) -> Result<Sim, SetupError>
-sim.step(&[Input])            // one frame, one input per player slot
+sim.step(&[Input])            // one frame, one input per player
 sim.save() -> Snapshot        // cheap copy, used by rollback
 sim.load(&Snapshot)
 sim.hash() -> u64             // covers the complete state
 sim.view() -> View            // positions, webs, scores: plain numbers to draw
-sim.events() -> &[Event]      // web attached, blade clash, knockout
+sim.solids()                  // the boxes of the map
+sim.events() -> &[Event]      // web stuck, blade clash, knockout
+sim.reload(&GameData)         // new feel values, offline only
 ```
 
-Internally there are three parts. **State** is copied and hashed. **Workspace** is Rapier's scratch memory, which can be thrown away at any time. **Data** never changes during a round.
+Internally there are three parts. **State** is copied and hashed. **Scratch** is Rapier's memory, which can be thrown away at any time. **Rules** are the data files, which don't change during a round.
 
 ### Input
 
@@ -139,26 +143,27 @@ The "has left" bit travels as an input, so a replay reproduces a disconnect exac
 
 ### The spider
 
-- **Body:** one round collider that doesn't spin. The eight legs are drawn by the client and have no physics. That keeps the state small and rollback cheap.
-- **Crawling:** the sim casts 16 rays around the body and finds the nearest surface within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls and ceilings all work the same way.
-- **Jumping:** away from the surface, tilted by the stick. A few frames of grace after leaving an edge.
-- **Web:** press to shoot along the aim direction. If it hits a solid within range, a rope joint ties the spider to that point. The rope only pulls when it's taut, which is what makes a swing keep its speed. Holding the button reels in. Releasing it lets go and keeps the momentum.
-- **Blade:** a separate body on a hinge, turned towards the aim by a motor with limited strength. Because it's a real object, blades can clash, get knocked aside and drag on walls.
-- **Knockout:** a blade that touches a body faster than a set speed knocks that spider out in one hit. The number of hits is a value in the feel file, so it can change without code.
+- **Body:** one round collider that doesn't spin. The legs are drawn by the client and have no physics. That keeps the state small and rollback cheap. Gravity is part of each spider's own values, not of the world.
+- **Crawling:** the sim finds the nearest point of every solid within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls, ceilings and corners all work the same way. In a corner, the legs take the surface that lets the spider go where the stick points.
+- **Jumping:** away from the surface, tilted by the stick. A jump still counts a moment after leaving an edge, or a moment before landing.
+- **Web:** press to shoot along the aim direction. If it hits a solid within range, it becomes a stretchy rope to that point. It only pulls when it's tight, which is what makes a swing keep its speed. Holding the button reels in. Releasing it lets go and keeps the momentum. The legs let go while a web is out. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned.
+- **Blade:** a separate body on a free hinge, turned towards the aim with limited strength. Because it's a real object, blades clash, block each other and get knocked aside. When a wall is closer than the blade is long, it leans over, and it swings around the free side instead of through the floor.
+- **Knockout:** a blade that moves towards a body faster than a set speed knocks that spider out in one hit, but never through a wall. The number of hits is a value in the feel file.
 
-The blade hinge uses a motor and no angle limits, so it stays clear of the Rapier problem in section 3.
+The first version of the blade collided with the map. A blade pointing up then jammed against the ceiling and stopped the spider from climbing there. So by default the map doesn't block blades, and leaning over does the job. `hits_walls = true` in the feel file brings the collision back.
 
 ### Speed
 
-Measured on a cloud machine, median and worst of 3,600 frames:
+Measured on a cloud machine with random play, median and worst of 6,000 frames:
 
-| | 4 spiders, 20 crates | 8 spiders, 20 crates |
-|---|---|---|
-| One step | 0.03 ms, worst 0.09 | 0.06 ms, worst 0.10 |
-| Copy of the state | 0.01 ms | 0.01 ms |
-| Full snapshot as bytes, hashed | 0.05 ms, 30 KB | 0.07 ms, 38 KB |
+| | 2 spiders | 4 spiders | 8 spiders |
+|---|---|---|---|
+| One frame | 0.014 ms, worst 0.11 | 0.020 ms, worst 0.09 | 0.027 ms, worst 0.15 |
+| Save | 0.002 ms | 0.003 ms | 0.004 ms |
+| Hash | 0.005 ms | 0.008 ms | 0.014 ms |
+| Size as bytes | 4 KB | 7 KB | 12 KB |
 
-A frame has 16.7 ms. The worst rollback re-runs 8 frames, which is about 1 ms here. The real sim will do more, and a Steam Deck is slower and still has to be measured.
+A frame has 16.7 ms, and the worst rollback re-runs 8 frames. That leaves plenty of room, but a Steam Deck is slower and still has to be measured.
 
 ## 5. Data files
 
@@ -177,19 +182,20 @@ A taste of `feel.toml`:
 
 ```toml
 [web]
-max_length = 18.0      # meters
-reel_speed = 6.0       # meters per second while held
-stiffness  = 8.0       # lower is stretchier
+max_length = 24.0     # how far a web can shoot
+reel_speed = 3.5      # how fast it shortens while the button is held
+stiffness  = 420.0    # lower is stretchier
 
 [crawl]
-speed = 9.0
-reach = 1.1            # how far the legs can grab
+speed      = 9.5      # top speed on floors, walls and ceilings
+reach      = 1.15     # how far the legs can grab, from the middle of the body
 ```
 
 - **One feel file.** The blade's weight, length and strength live there too, under `[blade]`, so you never tune in two places.
 - **Hot reload.** Save the file and the running offline game picks it up on the next frame. A typo leaves the old values in place and shows the error.
 - **Reloads are recorded.** A replay stores the new values and the frame they arrived on, so a tuning session replays correctly.
-- **Everything has a hash.** The hash of the data travels with online matches and replays.
+- **Everything has a hash.** The hash of the data travels with online matches and replays. Comments and spaces don't change it, only values do.
+- **Tests use their own frozen copy** of the feel file and the map, so tuning never breaks a test.
 
 ## 6. Extensions we design for now
 

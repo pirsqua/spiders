@@ -1,0 +1,12 @@
+# The only spider for now. A later one can change any value from feel.toml for
+# itself, for example a heavier body with a shorter web:
+#
+#   [feel.body]
+#   weight = 1.6
+#   [feel.web]
+#   max_length = 13.0
+
+name = "Basic"
+weapon = "blade"
+body_color = "#2b2d42"
+eye_color = "#f7f7ff"

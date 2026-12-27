@@ -1,0 +1,422 @@
+//! Data files, turned into typed values.
+//!
+//! The sim never opens a file. Whoever runs it reads the files and passes the
+//! text in. A mistake in a file gives an error that names the file, the line
+//! where possible, and the field.
+
+use crate::Vec2;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::fmt;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use toml::Table;
+
+/// Everything read from the `data` folder.
+#[derive(Clone, Debug, Serialize)]
+pub struct GameData {
+    pub round: RoundRules,
+    /// By file name without `.toml`, like `basic`. The same goes for the rest.
+    pub spiders: BTreeMap<String, SpiderType>,
+    pub weapons: BTreeMap<String, WeaponType>,
+    pub maps: BTreeMap<String, Map>,
+}
+
+/// How one spider feels to play. Each spider in a match has its own copy, so
+/// one can be heavier or have a longer web than another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feel {
+    pub body: BodyFeel,
+    pub crawl: CrawlFeel,
+    pub jump: JumpFeel,
+    pub air: AirFeel,
+    pub web: WebFeel,
+    pub blade: BladeFeel,
+}
+
+// What each value means is explained in data/feel.toml, next to its number.
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BodyFeel {
+    pub radius: f32,
+    pub weight: f32,
+    pub gravity: f32,
+    pub max_speed: f32,
+    pub hits: u8,
+    pub hit_grace: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrawlFeel {
+    pub speed: f32,
+    pub accel: f32,
+    pub slide_drag: f32,
+    pub reach: f32,
+    pub let_go: f32,
+    pub ride: f32,
+    pub grip: f32,
+    pub grip_damp: f32,
+    pub grip_max: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JumpFeel {
+    pub speed: f32,
+    pub tilt: f32,
+    pub keep: f32,
+    pub regrip: f32,
+    pub late: f32,
+    pub early: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AirFeel {
+    pub accel: f32,
+    pub speed: f32,
+    pub drag: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebFeel {
+    pub max_length: f32,
+    pub min_length: f32,
+    pub tug: f32,
+    pub reel_speed: f32,
+    pub stiffness: f32,
+    pub damping: f32,
+    pub stretch: f32,
+    pub swing: f32,
+    pub reload: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BladeFeel {
+    pub length: f32,
+    pub width: f32,
+    pub hold: f32,
+    pub weight: f32,
+    pub turn_speed: f32,
+    pub turn_snap: f32,
+    pub strength: f32,
+    pub bounce: f32,
+    pub hits_walls: bool,
+    pub clash_push: f32,
+    pub clash_min: f32,
+    pub knockout_speed: f32,
+}
+
+/// The rules of a match, from `[round]` in the feel file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoundRules {
+    pub wins_needed: u32,
+    pub start_delay: f32,
+    pub end_delay: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SpiderType {
+    pub name: String,
+    /// The weapon it starts with, by file name.
+    pub weapon: String,
+    pub body_color: String,
+    pub eye_color: String,
+    /// The feel file with this spider's own changes on top.
+    pub feel: Feel,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WeaponKind {
+    Blade,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeaponType {
+    pub name: String,
+    pub kind: WeaponKind,
+    pub held: String,
+    pub picture: String,
+    pub sound: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Map {
+    pub name: String,
+    /// Width and height of the open space, centered on 0, 0.
+    pub room: Vec2,
+    pub spawns: Vec<Vec2>,
+    #[serde(default, rename = "solid")]
+    pub solids: Vec<Solid>,
+}
+
+/// A box that nothing passes through.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Solid {
+    /// Its middle.
+    pub at: Vec2,
+    /// Full width and height.
+    pub size: Vec2,
+    /// In degrees, counterclockwise.
+    #[serde(default)]
+    pub angle: f32,
+}
+
+/// What's wrong in which data file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataError {
+    pub file: String,
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+impl fmt::Display for DataError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.line {
+            Some(line) => write!(f, "{}, line {line}: {}", self.file, self.message),
+            None => write!(f, "{}: {}", self.file, self.message),
+        }
+    }
+}
+
+impl core::error::Error for DataError {}
+
+impl DataError {
+    fn new(file: &str, message: impl ToString) -> Self {
+        DataError { file: file.to_string(), line: None, message: message.to_string() }
+    }
+}
+
+impl GameData {
+    /// Reads all data files at once. Each entry is a path inside the `data`
+    /// folder, with forward slashes, and the text of that file.
+    pub fn from_files<P: AsRef<str>, T: AsRef<str>>(files: &[(P, T)]) -> Result<Self, DataError> {
+        let feel_file = files
+            .iter()
+            .find(|(path, _)| path.as_ref() == "feel.toml")
+            .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
+        let (feel, round) = read_feel_file(feel_file.1.as_ref())?;
+
+        let mut data = GameData {
+            round,
+            spiders: BTreeMap::new(),
+            weapons: BTreeMap::new(),
+            maps: BTreeMap::new(),
+        };
+        for (path, text) in files {
+            let (path, text) = (path.as_ref(), text.as_ref());
+            let Some((folder, file)) = path.split_once('/') else { continue };
+            let Some(name) = file.strip_suffix(".toml") else { continue };
+            let name = name.to_string();
+            match folder {
+                "spiders" => {
+                    data.spiders.insert(name, read_spider(path, text, &feel)?);
+                }
+                "weapons" => {
+                    data.weapons.insert(name, read(path, text)?);
+                }
+                "maps" => {
+                    data.maps.insert(name, read_map(path, text)?);
+                }
+                _ => {}
+            }
+        }
+        for (name, spider) in &data.spiders {
+            if !data.weapons.contains_key(&spider.weapon) {
+                let file = format!("spiders/{name}.toml");
+                let message = format!("there's no weapon called \"{}\"", spider.weapon);
+                return Err(DataError::new(&file, message));
+            }
+        }
+        Ok(data)
+    }
+
+    /// Two machines with the same number here play by the same data.
+    pub fn hash(&self) -> u64 {
+        crate::hash::hash_of(self)
+    }
+}
+
+/// Turns text into a typed value. Wrong types, missing fields and names that
+/// don't exist are all errors.
+fn read<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, DataError> {
+    toml::from_str(text).map_err(|error| DataError {
+        file: file.to_string(),
+        line: error.span().map(|span| text[..span.start].matches('\n').count() + 1),
+        message: error.message().to_string(),
+    })
+}
+
+/// The feel file, still as a table so that spiders can put changes on top.
+fn read_feel_file(text: &str) -> Result<(Table, RoundRules), DataError> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct FeelFile {
+        body: BodyFeel,
+        crawl: CrawlFeel,
+        jump: JumpFeel,
+        air: AirFeel,
+        web: WebFeel,
+        blade: BladeFeel,
+        round: RoundRules,
+    }
+    const FILE: &str = "feel.toml";
+    // Reading it straight from the text first gives errors with line numbers.
+    let FeelFile { body, crawl, jump, air, web, blade, round } = read(FILE, text)?;
+    check_feel(FILE, &Feel { body, crawl, jump, air, web, blade })?;
+    if round.wins_needed == 0 {
+        return Err(DataError::new(FILE, "[round] wins_needed must be at least 1"));
+    }
+    check_range(FILE, "round", "start_delay", round.start_delay, 0.0, 60.0)?;
+    check_range(FILE, "round", "end_delay", round.end_delay, 0.0, 60.0)?;
+
+    let mut table: Table = read(FILE, text)?;
+    table.remove("round");
+    Ok((table, round))
+}
+
+fn read_spider(file: &str, text: &str, base: &Table) -> Result<SpiderType, DataError> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SpiderFile {
+        name: String,
+        weapon: String,
+        body_color: String,
+        eye_color: String,
+        #[serde(default)]
+        feel: Table,
+    }
+    let spider: SpiderFile = read(file, text)?;
+
+    // Match modifiers will go through this same function later: a list of
+    // changes on top of what's already there.
+    let mut merged = base.clone();
+    for (section, changes) in &spider.feel {
+        let target = merged.get_mut(section).and_then(|value| value.as_table_mut());
+        let (Some(target), Some(changes)) = (target, changes.as_table()) else {
+            return Err(DataError::new(file, format!("feel.toml has no section [{section}]")));
+        };
+        for (name, value) in changes {
+            if target.insert(name.clone(), value.clone()).is_none() {
+                let message = format!("feel.toml has no \"{name}\" in [{section}]");
+                return Err(DataError::new(file, message));
+            }
+        }
+    }
+    let feel: Feel = merged.try_into().map_err(|error: toml::de::Error| {
+        DataError::new(file, format!("[feel] {}", error.message()))
+    })?;
+    check_feel(file, &feel)?;
+
+    let SpiderFile { name, weapon, body_color, eye_color, .. } = spider;
+    Ok(SpiderType { name, weapon, body_color, eye_color, feel })
+}
+
+fn read_map(file: &str, text: &str) -> Result<Map, DataError> {
+    let map: Map = read(file, text)?;
+    let positive = |v: Vec2| v.is_finite() && v.x > 0.0 && v.y > 0.0;
+    if !positive(map.room) || map.room.x > 1000.0 || map.room.y > 1000.0 {
+        return Err(DataError::new(file, "room must be a width and a height up to 1000"));
+    }
+    if map.spawns.is_empty() {
+        return Err(DataError::new(file, "spawns needs at least one place"));
+    }
+    for (i, spawn) in map.spawns.iter().enumerate() {
+        let inside = spawn.abs().cmplt(map.room / 2.0).all();
+        if !inside {
+            let message = format!("spawn number {} is outside the room", i + 1);
+            return Err(DataError::new(file, message));
+        }
+    }
+    for (i, solid) in map.solids.iter().enumerate() {
+        if !positive(solid.size) || !solid.at.is_finite() || !solid.angle.is_finite() {
+            let message = format!("solid number {} needs a place and a size above 0", i + 1);
+            return Err(DataError::new(file, message));
+        }
+    }
+    Ok(map)
+}
+
+/// Stops values that would break the physics, like a weight of 0. Whether a
+/// value plays well is not checked here.
+fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
+    let Feel { body, crawl, jump, air, web, blade } = feel;
+    let checks = [
+        ("body", "radius", body.radius, 0.05, 5.0),
+        ("body", "weight", body.weight, 0.01, 100.0),
+        ("body", "gravity", body.gravity, -500.0, 500.0),
+        ("body", "max_speed", body.max_speed, 1.0, 200.0),
+        ("body", "hits", f32::from(body.hits), 1.0, 255.0),
+        ("body", "hit_grace", body.hit_grace, 0.0, 60.0),
+        ("crawl", "speed", crawl.speed, 0.0, 200.0),
+        ("crawl", "accel", crawl.accel, 0.0, 10_000.0),
+        ("crawl", "slide_drag", crawl.slide_drag, 0.0, 10_000.0),
+        ("crawl", "reach", crawl.reach, 0.0, 20.0),
+        ("crawl", "let_go", crawl.let_go, 0.0, 20.0),
+        ("crawl", "ride", crawl.ride, 0.0, 20.0),
+        ("crawl", "grip", crawl.grip, 0.0, 5_000.0),
+        ("crawl", "grip_damp", crawl.grip_damp, 0.0, 100.0),
+        ("crawl", "grip_max", crawl.grip_max, 0.0, 10_000.0),
+        ("jump", "speed", jump.speed, 0.0, 200.0),
+        ("jump", "tilt", jump.tilt, 0.0, 10.0),
+        ("jump", "keep", jump.keep, 0.0, 2.0),
+        ("jump", "regrip", jump.regrip, 0.0, 60.0),
+        ("jump", "late", jump.late, 0.0, 60.0),
+        ("jump", "early", jump.early, 0.0, 60.0),
+        ("air", "accel", air.accel, 0.0, 10_000.0),
+        ("air", "speed", air.speed, 0.0, 200.0),
+        ("air", "drag", air.drag, 0.0, 50.0),
+        ("web", "max_length", web.max_length, 0.1, 1_000.0),
+        ("web", "min_length", web.min_length, 0.0, 1_000.0),
+        ("web", "tug", web.tug, 0.0, 200.0),
+        ("web", "reel_speed", web.reel_speed, 0.0, 200.0),
+        ("web", "stiffness", web.stiffness, 0.0, 5_000.0),
+        ("web", "damping", web.damping, 0.0, 100.0),
+        ("web", "stretch", web.stretch, 0.01, 100.0),
+        ("web", "swing", web.swing, 0.0, 10_000.0),
+        ("web", "reload", web.reload, 0.0, 60.0),
+        ("blade", "length", blade.length, 0.1, 20.0),
+        ("blade", "width", blade.width, 0.02, 5.0),
+        ("blade", "hold", blade.hold, 0.0, 10.0),
+        ("blade", "weight", blade.weight, 0.001, 100.0),
+        ("blade", "turn_speed", blade.turn_speed, 0.0, 100.0),
+        ("blade", "turn_snap", blade.turn_snap, 0.0, 100.0),
+        ("blade", "strength", blade.strength, 0.0, 10_000.0),
+        ("blade", "bounce", blade.bounce, 0.0, 1.0),
+        ("blade", "clash_push", blade.clash_push, 0.0, 200.0),
+        ("blade", "clash_min", blade.clash_min, 0.0, 1_000.0),
+        ("blade", "knockout_speed", blade.knockout_speed, 0.0, 1_000.0),
+    ];
+    for (section, name, value, min, max) in checks {
+        check_range(file, section, name, value, min, max)?;
+    }
+    Ok(())
+}
+
+fn check_range(
+    file: &str,
+    section: &str,
+    name: &str,
+    value: f32,
+    min: f32,
+    max: f32,
+) -> Result<(), DataError> {
+    // Written this way round so that "not a number" fails too.
+    if value >= min && value <= max {
+        return Ok(());
+    }
+    let message = format!("[{section}] {name} is {value}, but it must be from {min} to {max}");
+    Err(DataError::new(file, message))
+}

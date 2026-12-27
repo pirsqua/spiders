@@ -1,0 +1,5 @@
+# Everyone uses the same compiler, because Rapier only promises identical
+# results for the same compiler version.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

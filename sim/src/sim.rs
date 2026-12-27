@@ -1,0 +1,340 @@
+//! The match as a whole: one call moves it forward by one frame.
+
+use crate::data::{Feel, GameData, Map, RoundRules};
+use crate::event::{Event, EventKind};
+use crate::input::{Buttons, Input};
+use crate::rng::Rng;
+use crate::round::{self, Phase, Player};
+use crate::spider::Spider;
+use crate::weapons::{self, Before};
+use crate::world::{Scratch, World};
+use crate::{STEPS_PER_FRAME, Vec2, WeaponKind, hash, math};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+use serde::{Deserialize, Serialize};
+
+/// What everyone agrees on before a match. Together with the data files and
+/// the inputs, this decides everything that happens.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchConfig {
+    pub seed: u64,
+    /// File name of the map, without `.toml`.
+    pub map: String,
+    /// One entry per player, in the order of the inputs. Any number works.
+    pub players: Vec<PlayerSetup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerSetup {
+    /// File name of the spider, without `.toml`.
+    pub spider: String,
+}
+
+/// Why a match can't start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetupError(pub String);
+
+impl fmt::Display for SetupError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl core::error::Error for SetupError {}
+
+/// Everything that can change during a match. If it matters for what happens
+/// next, it has to be in here, because this is what gets saved, hashed and
+/// rolled back.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct State {
+    pub frame: u32,
+    pub rng: Rng,
+    pub phase: Phase,
+    pub round: u32,
+    pub world: World,
+    pub players: Vec<Player>,
+    pub spiders: Vec<Spider>,
+}
+
+/// A copy of a match at one moment. Loading it goes back to that moment.
+#[derive(Clone)]
+pub struct Snapshot(State);
+
+impl Snapshot {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        postcard::to_allocvec(&self.0).expect("writing to memory never fails")
+    }
+
+    /// Only for bytes from the same version of the game.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, SetupError> {
+        let state = postcard::from_bytes(bytes);
+        state.map(Snapshot).map_err(|error| SetupError(format!("not a usable snapshot: {error}")))
+    }
+}
+
+/// The parts of the data that this match uses. They don't change during a
+/// match, except when a feel file is reloaded offline.
+struct Rules {
+    map: Map,
+    round: RoundRules,
+    /// One per player.
+    spiders: Vec<(Feel, WeaponKind)>,
+}
+
+impl Rules {
+    fn new(config: &MatchConfig, data: &GameData) -> Result<Self, SetupError> {
+        let map = data
+            .maps
+            .get(&config.map)
+            .ok_or_else(|| SetupError(format!("there's no map called \"{}\"", config.map)))?;
+        if config.players.is_empty() {
+            return Err(SetupError("a match needs at least one player".into()));
+        }
+        if config.players.len() > map.spawns.len() {
+            return Err(SetupError(format!(
+                "the map \"{}\" has {} places to start, but there are {} players",
+                config.map,
+                map.spawns.len(),
+                config.players.len()
+            )));
+        }
+        let spider = |player: &PlayerSetup| {
+            let spider = data.spiders.get(&player.spider).ok_or_else(|| {
+                SetupError(format!("there's no spider called \"{}\"", player.spider))
+            })?;
+            let weapon = data.weapons.get(&spider.weapon).ok_or_else(|| {
+                SetupError(format!("there's no weapon called \"{}\"", spider.weapon))
+            })?;
+            Ok((spider.feel.clone(), weapon.kind))
+        };
+        Ok(Rules {
+            map: map.clone(),
+            round: data.round.clone(),
+            spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+/// A running match.
+pub struct Sim {
+    config: MatchConfig,
+    rules: Rules,
+    pub(crate) state: State,
+    scratch: Scratch,
+    events: Vec<Event>,
+}
+
+impl Sim {
+    pub fn new(config: &MatchConfig, data: &GameData) -> Result<Self, SetupError> {
+        let rules = Rules::new(config, data)?;
+        let player = Player { spider: None, wins: 0, gone: false };
+        let state = State {
+            frame: 0,
+            rng: Rng::new(config.seed),
+            phase: Phase::Fight,
+            round: 0,
+            world: World::new(&rules.map),
+            players: alloc::vec![player; config.players.len()],
+            spiders: Vec::new(),
+        };
+        let mut sim = Sim {
+            config: config.clone(),
+            rules,
+            state,
+            scratch: Scratch::new(),
+            events: Vec::new(),
+        };
+        let mut events = Vec::new();
+        sim.start_round(&mut events);
+        sim.keep_events(events);
+        Ok(sim)
+    }
+
+    /// Moves the match forward by one frame. `inputs` has one entry per player.
+    /// A missing one counts as "touches nothing".
+    pub fn step(&mut self, inputs: &[Input]) {
+        self.state.frame += 1;
+        let mut events = Vec::new();
+        self.advance_phase(&mut events);
+        self.read_inputs(inputs, &mut events);
+        for _ in 0..STEPS_PER_FRAME {
+            self.step_physics(&mut events);
+        }
+        self.remove_escaped(&mut events);
+        self.decide_round(&mut events);
+        self.keep_events(events);
+    }
+
+    /// A copy of everything, to come back to later.
+    pub fn save(&self) -> Snapshot {
+        Snapshot(self.state.clone())
+    }
+
+    /// Goes back to a saved moment. The snapshot has to come from a match with
+    /// the same setup and data.
+    pub fn load(&mut self, snapshot: &Snapshot) {
+        self.state = snapshot.0.clone();
+        self.scratch = Scratch::new();
+        self.events.clear();
+    }
+
+    /// One number for the complete state. Two machines in the same match have
+    /// to get the same number on every frame.
+    pub fn hash(&self) -> u64 {
+        hash::hash_of(&self.state)
+    }
+
+    pub fn frame(&self) -> u32 {
+        self.state.frame
+    }
+
+    pub fn config(&self) -> &MatchConfig {
+        &self.config
+    }
+
+    /// What happened during the last step.
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    /// Swaps in new data while the match runs, to try out feel values. Offline
+    /// only: online, everyone would have to do it on the same frame. A changed
+    /// map shows up in the next round.
+    pub fn reload(&mut self, data: &GameData) -> Result<(), SetupError> {
+        self.rules = Rules::new(&self.config, data)?;
+        for (player, (feel, _)) in self.state.players.iter().zip(&self.rules.spiders) {
+            if let Some(spider) = player.spider {
+                self.state.spiders[spider].retune(&mut self.state.world, feel);
+            }
+        }
+        Ok(())
+    }
+
+    fn keep_events(&mut self, events: Vec<EventKind>) {
+        let frame = self.state.frame;
+        let number = |(i, kind)| Event { frame, number: i as u16, kind };
+        self.events = events.into_iter().enumerate().map(number).collect();
+    }
+
+    fn start_round(&mut self, events: &mut Vec<EventKind>) {
+        let state = &mut self.state;
+        state.round += 1;
+        state.phase = Phase::GetReady { frames_left: math::frames(self.rules.round.start_delay) };
+        state.world = World::new(&self.rules.map);
+        state.spiders.clear();
+        self.scratch = Scratch::new();
+
+        let mut places = self.rules.map.spawns.clone();
+        state.rng.shuffle(&mut places);
+        for (i, player) in state.players.iter_mut().enumerate() {
+            player.spider = None;
+            if player.gone {
+                continue;
+            }
+            let (feel, weapon) = &self.rules.spiders[i];
+            // Look towards the middle of the map.
+            let aim = math::unit_or(-places[i], Vec2::X);
+            let spider = Spider::new(&mut state.world, feel, *weapon, places[i], aim);
+            player.spider = Some(state.spiders.len());
+            state.spiders.push(spider);
+        }
+        events.push(EventKind::RoundStarted { round: state.round });
+    }
+
+    /// Counts down whatever the match is waiting for.
+    fn advance_phase(&mut self, events: &mut Vec<EventKind>) {
+        match &mut self.state.phase {
+            Phase::GetReady { frames_left: 0 } => self.state.phase = Phase::Fight,
+            Phase::RoundOver { frames_left: 0, .. } => self.start_round(events),
+            Phase::GetReady { frames_left } | Phase::RoundOver { frames_left, .. } => {
+                *frames_left -= 1;
+            }
+            Phase::Fight | Phase::MatchOver { .. } => {}
+        }
+    }
+
+    fn read_inputs(&mut self, inputs: &[Input], events: &mut Vec<EventKind>) {
+        let waiting = matches!(self.state.phase, Phase::GetReady { .. });
+        for i in 0..self.state.players.len() {
+            let mut input = inputs.get(i).copied().unwrap_or_default();
+            if waiting {
+                input = Input {
+                    aim: input.aim,
+                    buttons: input.buttons & Buttons::LEFT,
+                    ..Input::default()
+                };
+            }
+            self.state.players[i].gone = input.holds(Buttons::LEFT);
+            let Some(spider) = self.state.players[i].spider else { continue };
+            if self.state.players[i].gone {
+                self.knock_out(spider, None, events);
+            }
+            let State { spiders, world, .. } = &mut self.state;
+            spiders[spider].start_frame(spider, input, world, events);
+        }
+    }
+
+    fn step_physics(&mut self, events: &mut Vec<EventKind>) {
+        let State { spiders, world, phase, .. } = &mut self.state;
+        for (i, spider) in spiders.iter_mut().enumerate() {
+            spider.push(i, world, events);
+        }
+        let before = Before::new(world, spiders);
+        world.step(&mut self.scratch);
+        if matches!(phase, Phase::GetReady { .. }) {
+            return;
+        }
+        weapons::clashes(world, spiders, &before, events);
+        for hit in weapons::hits(world, spiders, &before) {
+            let weapons::Hit { by, target, at, speed } = hit;
+            events.push(EventKind::Hit { by, target, at, speed });
+            if self.state.spiders[target].take_hit() {
+                self.knock_out(target, Some(by), events);
+            }
+        }
+    }
+
+    fn knock_out(&mut self, spider: usize, by: Option<usize>, events: &mut Vec<EventKind>) {
+        let State { spiders, world, .. } = &mut self.state;
+        if !spiders[spider].limp {
+            spiders[spider].go_limp(world);
+            events.push(EventKind::KnockedOut { spider, by });
+        }
+    }
+
+    /// The walls are closed, so this shouldn't happen. If it does, a spider
+    /// that nobody can reach must not keep the round going forever.
+    fn remove_escaped(&mut self, events: &mut Vec<EventKind>) {
+        for i in 0..self.state.spiders.len() {
+            let at = self.state.spiders[i].position(&self.state.world);
+            if self.state.world.is_outside(at) {
+                self.knock_out(i, None, events);
+            }
+        }
+    }
+
+    fn decide_round(&mut self, events: &mut Vec<EventKind>) {
+        if self.state.phase != Phase::Fight {
+            return;
+        }
+        let State { players, spiders, .. } = &mut self.state;
+        let standing = players.iter().enumerate().filter_map(|(i, player)| {
+            let spider = &spiders[player.spider?];
+            (!spider.limp).then_some(i)
+        });
+        let Some(winner) = round::decide(standing, players.len()) else { return };
+        events.push(EventKind::RoundOver { winner });
+        if let Some(winner) = winner {
+            players[winner].wins += 1;
+            if players[winner].wins >= self.rules.round.wins_needed {
+                self.state.phase = Phase::MatchOver { winner };
+                events.push(EventKind::MatchOver { winner });
+                return;
+            }
+        }
+        let frames_left = math::frames(self.rules.round.end_delay);
+        self.state.phase = Phase::RoundOver { winner, frames_left };
+    }
+}

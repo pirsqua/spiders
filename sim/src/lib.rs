@@ -1,0 +1,47 @@
+//! All the rules of the game, and nothing else.
+//!
+//! The same data, setup and inputs give the same result on every machine, down
+//! to the last bit. Online play depends on it. `no_std` is what enforces most
+//! of that: without the standard library there's no clock, no file access, no
+//! unordered `HashMap` and no `f32::sin` to reach for by accident. Math that
+//! the language doesn't offer comes from the `libm` crate.
+#![no_std]
+
+extern crate alloc;
+
+mod data;
+mod event;
+mod hash;
+mod input;
+mod joints;
+mod math;
+mod rng;
+mod round;
+mod sim;
+mod spider;
+mod view;
+mod weapons;
+mod world;
+
+pub use data::{
+    AirFeel, BladeFeel, BodyFeel, CrawlFeel, DataError, Feel, GameData, JumpFeel, Map, RoundRules,
+    Solid, SpiderType, WeaponKind, WeaponType, WebFeel,
+};
+pub use event::{Event, EventKind};
+pub use input::{AIM_STEPS, Buttons, Input};
+pub use round::Phase;
+pub use sim::{MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
+pub use view::{BladeView, PlayerView, SolidView, SpiderView, View};
+
+/// A position, a direction or a speed: `x` to the right, `y` up.
+pub type Vec2 = rapier2d::math::Vector;
+
+/// Frames per second. Time in `sim` is counted in frames, never in clock time.
+pub const FRAMES_PER_SECOND: u32 = 60;
+
+/// Physics steps in each frame. Two small steps instead of a big one keep fast
+/// blades from passing through each other and make the web steadier.
+pub(crate) const STEPS_PER_FRAME: u32 = 2;
+
+/// Length of one physics step in seconds.
+pub(crate) const STEP: f32 = 1.0 / (FRAMES_PER_SECOND * STEPS_PER_FRAME) as f32;

@@ -1,0 +1,345 @@
+//! One spider: crawling, jumping, steering in the air and swinging on a web.
+//!
+//! The body is a single ball that never spins. The legs are only drawn. What
+//! they do in the rules is pull the ball towards a fixed distance from the
+//! nearest surface.
+
+use crate::data::Feel;
+use crate::event::EventKind;
+use crate::input::{Buttons, Input};
+use crate::weapons::Weapon;
+use crate::world::{Surface, World, group};
+use crate::{STEP, Vec2, WeaponKind, math};
+use alloc::vec::Vec;
+use rapier2d::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Spider {
+    pub body: RigidBodyHandle,
+    collider: ColliderHandle,
+    /// This spider's own numbers. No rule reads the shared feel file.
+    pub feel: Feel,
+    pub weapon: Weapon,
+    /// Where the right stick points, always of length 1.
+    pub aim: Vec2,
+    /// The left stick in this frame, at most of length 1.
+    stick: Vec2,
+    /// What the legs hold on to right now.
+    pub grip: Option<Grip>,
+    /// Points away from the surface it held last. Jumps go this way.
+    away: Vec2,
+    pub web: Option<Web>,
+    pub hits_left: u8,
+    /// Knocked out: it falls, and its player can't do anything.
+    pub limp: bool,
+    /// The buttons in the last frame, to tell a press from holding.
+    held: u16,
+    timers: Timers,
+}
+
+#[derive(Copy, Clone, Debug, Serialize, Deserialize)]
+pub struct Grip {
+    pub point: Vec2,
+    pub normal: Vec2,
+}
+
+#[derive(Copy, Clone, Debug, Serialize, Deserialize)]
+pub struct Web {
+    pub anchor: Vec2,
+    /// The web pulls when the spider is further away than this.
+    pub length: f32,
+}
+
+/// Frames until something ends. They all count down to 0.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Timers {
+    /// The legs can't grab while this runs.
+    regrip: u16,
+    /// A jump is still allowed while this runs, although the wall is gone.
+    late: u16,
+    /// A jump was pressed a moment ago and is waiting for a wall.
+    early: u16,
+    reload: u16,
+    grace: u16,
+}
+
+impl Timers {
+    fn count_down(&mut self) {
+        let Timers { regrip, late, early, reload, grace } = self;
+        for timer in [regrip, late, early, reload, grace] {
+            *timer = timer.saturating_sub(1);
+        }
+    }
+}
+
+impl Spider {
+    pub fn new(world: &mut World, feel: &Feel, weapon: WeaponKind, at: Vec2, aim: Vec2) -> Self {
+        // It never spins and never falls asleep.
+        let body = RigidBodyBuilder::dynamic()
+            .translation(at)
+            .lock_rotations()
+            .can_sleep(false)
+            .ccd_enabled(true);
+        let body = world.bodies.insert(body);
+        let ball = ColliderBuilder::ball(feel.body.radius)
+            .mass(feel.body.weight)
+            .friction(0.0)
+            .restitution(0.0)
+            .collision_groups(group::SPIDER_BODY);
+        let collider = world.colliders.insert_with_parent(ball, body, &mut world.bodies);
+        Spider {
+            body,
+            collider,
+            weapon: Weapon::new(weapon, world, body, at, aim, feel),
+            feel: feel.clone(),
+            aim,
+            stick: Vec2::ZERO,
+            grip: None,
+            away: Vec2::Y,
+            web: None,
+            hits_left: feel.body.hits,
+            limp: false,
+            held: 0,
+            timers: Timers::default(),
+        }
+    }
+
+    /// Swaps in new numbers while the game runs.
+    pub fn retune(&mut self, world: &mut World, feel: &Feel) {
+        self.feel = feel.clone();
+        self.hits_left = self.hits_left.min(feel.body.hits);
+        if let Some(ball) = world.colliders.get_mut(self.collider) {
+            ball.set_shape(SharedShape::ball(feel.body.radius));
+            ball.set_mass(feel.body.weight);
+        }
+        self.weapon.retune(world, feel);
+    }
+
+    pub fn position(&self, world: &World) -> Vec2 {
+        world.bodies[self.body].translation()
+    }
+
+    pub fn velocity(&self, world: &World) -> Vec2 {
+        world.bodies[self.body].linvel()
+    }
+
+    pub fn set_velocity(&self, world: &mut World, velocity: Vec2) {
+        world.bodies[self.body].set_linvel(velocity, true);
+    }
+
+    pub fn can_be_hit(&self) -> bool {
+        !self.limp && self.timers.grace == 0
+    }
+
+    /// Takes one hit. Says whether it was the last one.
+    pub fn take_hit(&mut self) -> bool {
+        self.hits_left = self.hits_left.saturating_sub(1);
+        self.timers.grace = math::frames(self.feel.body.hit_grace);
+        self.hits_left == 0
+    }
+
+    pub fn go_limp(&mut self, world: &mut World) {
+        self.limp = true;
+        self.grip = None;
+        self.web = None;
+        self.stick = Vec2::ZERO;
+        if let Some(ball) = world.colliders.get_mut(self.collider) {
+            ball.set_collision_groups(group::LIMP_THING);
+            ball.set_friction(0.8);
+        }
+        self.weapon.fall(world);
+    }
+
+    /// Reads the buttons: once per frame, before the physics.
+    pub fn start_frame(
+        &mut self,
+        me: usize,
+        input: Input,
+        world: &mut World,
+        events: &mut Vec<EventKind>,
+    ) {
+        self.timers.count_down();
+        self.weapon.start_frame();
+        let pressed = input.buttons & !self.held;
+        self.held = input.buttons;
+        if self.limp {
+            return;
+        }
+        self.stick = input.stick();
+        self.aim = input.aim_direction();
+
+        if pressed & Buttons::JUMP != 0 {
+            self.timers.early = math::frames(self.feel.jump.early).max(1);
+        }
+        let can_jump = self.grip.is_some() || self.timers.late > 0;
+        if self.timers.early > 0 && can_jump {
+            self.jump(world);
+            events.push(EventKind::Jumped { spider: me });
+        }
+
+        if !input.holds(Buttons::WEB) {
+            if self.web.take().is_some() {
+                self.timers.reload = math::frames(self.feel.web.reload);
+                events.push(EventKind::WebReleased { spider: me });
+            }
+        } else if pressed & Buttons::WEB != 0 && self.web.is_none() && self.timers.reload == 0 {
+            events.push(self.shoot_web(me, world));
+        }
+    }
+
+    fn jump(&mut self, world: &mut World) {
+        let jump = &self.feel.jump;
+        let direction = math::unit_or(self.away + self.stick * jump.tilt, self.away);
+        // Speed along the surface is kept. Speed into or away from it is
+        // replaced, so every jump is equally strong.
+        let velocity = self.velocity(world);
+        let along = velocity - self.away * velocity.dot(self.away);
+        self.timers.regrip = math::frames(jump.regrip);
+        self.timers.late = 0;
+        self.timers.early = 0;
+        self.grip = None;
+        self.set_velocity(world, along * jump.keep + direction * jump.speed);
+    }
+
+    fn shoot_web(&mut self, me: usize, world: &mut World) -> EventKind {
+        let from = self.position(world);
+        let feel = &self.feel.web;
+        match world.first_solid(from, self.aim, feel.max_length) {
+            Some(Surface { point: anchor, .. }) => {
+                let length = math::length(anchor - from).max(feel.min_length);
+                self.web = Some(Web { anchor, length });
+                let tugged = self.velocity(world) + self.aim * feel.tug;
+                self.set_velocity(world, tugged);
+                EventKind::WebStuck { spider: me, at: anchor }
+            }
+            None => {
+                self.timers.reload = math::frames(feel.reload);
+                EventKind::WebMissed { spider: me, towards: self.aim }
+            }
+        }
+    }
+
+    /// Pushes the body around: before every physics step.
+    pub fn push(&mut self, me: usize, world: &mut World, events: &mut Vec<EventKind>) {
+        let position = self.position(world);
+        let mut velocity = self.velocity(world);
+        if self.limp {
+            velocity.y -= self.feel.body.gravity * STEP;
+            self.set_velocity(world, velocity);
+            return;
+        }
+
+        // A web takes the spider off its feet: the legs let go while it's out.
+        let surface = if self.web.is_none() && self.timers.regrip == 0 {
+            self.choose_surface(world, position)
+        } else {
+            None
+        };
+        if let Some(surface) = surface {
+            if self.grip.is_none() {
+                let speed = math::length(velocity);
+                events.push(EventKind::Landed { spider: me, speed });
+            }
+            self.grip = Some(Grip { point: surface.point, normal: surface.normal });
+            self.away = surface.normal;
+            velocity = self.crawl(velocity, surface);
+        } else {
+            if self.grip.take().is_some() {
+                self.timers.late = math::frames(self.feel.jump.late);
+            }
+            velocity.y -= self.feel.body.gravity * STEP;
+            velocity = self.steer_in_air(velocity);
+            velocity = self.pull_web(position, velocity);
+        }
+        velocity = math::limit(velocity, self.feel.body.max_speed);
+        self.set_velocity(world, velocity);
+        let held = self.grip.map(|grip| grip.normal);
+        self.weapon.push(world, self.body, self.aim, held, &self.feel);
+    }
+
+    /// Picks what to hold when several surfaces are in reach, like in a corner:
+    /// the one that lets the spider go where the stick points. Without the
+    /// stick it's the nearest.
+    fn choose_surface(&self, world: &World, position: Vec2) -> Option<Surface> {
+        // Legs that hold on already can be stretched a bit further.
+        let feel = &self.feel.crawl;
+        let reach = if self.grip.is_some() { feel.reach.max(feel.let_go) } else { feel.reach };
+        let score = |surface: &Surface| {
+            let along = self.stick.dot(math::quarter_turn(surface.normal)).abs();
+            along + 0.4 * (1.0 - surface.distance / reach)
+        };
+        let mut best: Option<(f32, Surface)> = None;
+        for surface in world.surfaces_near(position, reach) {
+            let score = score(&surface);
+            if best.is_none_or(|(highest, _)| score > highest) {
+                best = Some((score, surface));
+            }
+        }
+        best.map(|(_, surface)| surface)
+    }
+
+    /// The new velocity while the legs hold on to a surface.
+    fn crawl(&self, velocity: Vec2, surface: Surface) -> Vec2 {
+        let feel = &self.feel.crawl;
+        let away = surface.normal;
+        let along = math::quarter_turn(away);
+
+        // Legs work like a spring that keeps the body at riding distance.
+        let speed_away = velocity.dot(away);
+        let pull = feel.grip * (feel.ride - surface.distance) - feel.grip_damp * speed_away;
+        let speed_away = speed_away + pull.clamp(-feel.grip_max, feel.grip_max) * STEP;
+
+        // Along the surface it goes where the stick points.
+        let speed_along = velocity.dot(along);
+        let wanted = self.stick.dot(along) * feel.speed;
+        let too_fast = speed_along.abs() > feel.speed && speed_along * wanted > 0.0;
+        let most = if too_fast { feel.slide_drag } else { feel.accel } * STEP;
+        let speed_along = speed_along + (wanted - speed_along).clamp(-most, most);
+
+        away * speed_away + along * speed_along
+    }
+
+    fn steer_in_air(&self, velocity: Vec2) -> Vec2 {
+        let feel = &self.feel.air;
+        let mut velocity = velocity * (1.0 - feel.drag * STEP).max(0.0);
+        if self.web.is_none() {
+            // The stick can add speed up to a limit, but never takes away
+            // speed that a swing gave.
+            let wanted = self.stick.x * feel.speed;
+            let missing = wanted - velocity.x;
+            if missing * self.stick.x > 0.0 {
+                velocity.x += missing.clamp(-feel.accel * STEP, feel.accel * STEP);
+            }
+        }
+        velocity
+    }
+
+    /// The web is a stretchy rope: it pulls when it's tight and never pushes.
+    fn pull_web(&mut self, position: Vec2, mut velocity: Vec2) -> Vec2 {
+        let Some(web) = &mut self.web else { return velocity };
+        let feel = &self.feel.web;
+        let distance = math::length(web.anchor - position);
+        let towards = math::unit_or(web.anchor - position, Vec2::Y);
+
+        // Reel in. Something may be holding the spider back, so the web never
+        // gets shorter than what it can stretch to.
+        let shortest = feel.min_length.max(distance - feel.stretch);
+        if web.length > feel.min_length {
+            web.length = (web.length - feel.reel_speed * STEP).max(feel.min_length);
+        }
+        web.length = web.length.max(shortest);
+
+        // Pushing the stick along the swing makes it bigger.
+        let along = math::quarter_turn(towards);
+        velocity += along * (self.stick.dot(along) * feel.swing * STEP);
+
+        let stretched = distance - web.length;
+        if stretched > 0.0 {
+            let speed_out = -velocity.dot(towards);
+            let pull = feel.stiffness * stretched + feel.damping * speed_out;
+            velocity += towards * (pull.max(0.0) * STEP);
+        }
+        velocity
+    }
+}

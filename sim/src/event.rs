@@ -1,0 +1,63 @@
+//! Things that just happened, for sounds, sparks and messages.
+//!
+//! Online, a frame can be played again with corrected inputs. An event is the
+//! same one if its frame, number and kind match, so a sound isn't played twice.
+
+use crate::Vec2;
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Event {
+    pub frame: u32,
+    /// Counts the events within one frame.
+    pub number: u16,
+    pub kind: EventKind,
+}
+
+/// Spiders and players are named by their place in the list, starting at 0.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum EventKind {
+    RoundStarted {
+        round: u32,
+    },
+    Jumped {
+        spider: usize,
+    },
+    /// The legs grabbed a surface after being in the air.
+    Landed {
+        spider: usize,
+        speed: f32,
+    },
+    WebStuck {
+        spider: usize,
+        at: Vec2,
+    },
+    WebMissed {
+        spider: usize,
+        towards: Vec2,
+    },
+    WebReleased {
+        spider: usize,
+    },
+    Clash {
+        spiders: [usize; 2],
+        at: Vec2,
+        speed: f32,
+    },
+    Hit {
+        by: usize,
+        target: usize,
+        at: Vec2,
+        speed: f32,
+    },
+    KnockedOut {
+        spider: usize,
+        by: Option<usize>,
+    },
+    /// Nobody wins when the last spiders go down together.
+    RoundOver {
+        winner: Option<usize>,
+    },
+    MatchOver {
+        winner: usize,
+    },
+}

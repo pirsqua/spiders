@@ -7,20 +7,20 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - A physics brawler for 2 to 4 players with web swinging, blades and guns. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
 - Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
-- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **2, the sim.** A rough playable client comes right after it, before netplay.
+- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **2b, a rough playable client**, before netplay.
 
 ## Rules that are never broken
 
 1. **`sim` is deterministic.** Same data, same setup and same inputs give the same bits on every machine.
 2. **`sim` is `#![no_std]`** and doesn't depend on Bevy, GGRS, files, threads, the clock or the operating system. Don't add `extern crate std`.
 3. **Maths in `sim` goes through `libm`.** Never `f32::sin`, `cos`, `powf` or `mul_add` from `std`.
-4. **No hinge limits unless they're centered on zero.** No multibody joints, no soft bodies, no `simd8`. Rapier calls the system's sine there and machines drift apart (`DESIGN.md` section 3). Create joints only in the joints module.
+4. **No hinge limits unless they're centered on zero.** No multibody joints, no soft bodies, no `simd8`. Rapier calls the system's sine there and machines drift apart (`DESIGN.md` section 3). Create joints only in `sim/src/joints.rs`.
 5. **All state that affects the future is saved, hashed and restored.** No statics, no caches that change results.
 6. **Randomness comes from the generator in the state.** Never the `rand` crate, never the time.
 7. **No fixed number of players.** Don't write `4` or `[T; 4]` for players.
 8. **Numbers that affect feel live in `data/feel.toml`**, not in code. Rules read a spider's own copy of the values, never the file.
 9. **The client never decides anything that affects a match.** If it could change who wins, it belongs in `sim`.
-10. **Never make a failing hash test pass by changing the expected value**, unless the change to the game was intended. Say so in the commit when it was.
+10. **Never make a failing hash test pass by changing the expected value**, unless the change to the game was intended. Say so in the commit when it was. The known numbers are in `sim/tests/same_result.rs`, and they belong to the frozen data in `sim/tests/fixtures`, not to `data/`.
 
 ## Scope
 

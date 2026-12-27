@@ -1,0 +1,73 @@
+# A frozen copy for the tests, so that tuning data/feel.toml never breaks one.
+# Only change it when a test needs a new value.
+#
+# Every number that changes how the game feels lives in this one file.
+#
+# Save it while the offline game is running and the new values apply at once.
+# If there's a typo, the game keeps the old values and shows the error.
+#
+# Units: meters, seconds, and meters per second. A spider is about 1 meter wide
+# and the first map is 36 by 20 meters. Times are rounded to 1/60 of a second.
+
+[body]
+radius     = 0.45     # size of the part that can be hit
+weight     = 1.0      # compared with [blade] weight: heavier means less recoil
+gravity    = 26.0     # how fast it falls. Earth is 9.8, games usually use more
+max_speed  = 40.0     # nothing makes a spider go faster than this
+hits       = 1        # hits it takes before it's knocked out
+hit_grace  = 0.5      # seconds of safety after a hit that didn't knock it out
+
+[crawl]
+speed      = 9.5      # top speed on floors, walls and ceilings
+accel      = 95.0     # how fast it reaches that speed, and how fast it stops
+slide_drag = 14.0     # how fast it slows down after landing faster than top speed
+reach      = 1.15     # how far the legs can grab, from the middle of the body
+let_go     = 1.45     # once they hold on, they stretch this far before they let go
+ride       = 0.75     # how far the body is held from the surface
+grip       = 320.0    # how stiffly the legs hold that distance
+grip_damp  = 30.0     # stops the body from bobbing up and down
+grip_max   = 170.0    # strongest pull. Lower means fast spiders fly off corners
+
+[jump]
+speed      = 13.5     # speed of a jump
+tilt       = 0.9      # how much the stick bends the jump. 0 is straight off the wall
+keep       = 0.8      # share of the running speed that a jump keeps
+regrip     = 0.15     # seconds before the legs can grab again
+late       = 0.08     # still allowed to jump this long after losing the wall
+early      = 0.10     # a jump pressed this long before landing still counts
+
+[air]
+accel      = 34.0     # steering in the air
+speed      = 9.0      # steering can't push past this, but a swing can
+drag       = 0.10     # share of the speed lost each second
+
+[web]
+max_length = 24.0     # how far a web can shoot
+min_length = 1.4      # reeling stops here
+tug        = 3.0      # speed towards the anchor that you get when it sticks
+reel_speed = 3.5      # how fast it shortens while the button is held
+stiffness  = 420.0    # lower is stretchier
+damping    = 10.0     # lower is bouncier
+stretch    = 0.9      # the most it can stretch
+swing      = 11.0     # how hard the stick pushes along the swing
+reload     = 0.12     # seconds before the next web
+
+[blade]
+length     = 1.7
+width      = 0.16
+hold       = 0.55     # gap between the middle of the body and the handle
+weight     = 0.07     # heavier pulls the spider around more when it swings
+turn_speed = 24.0     # fastest turn, in radians per second (6.28 is a full circle)
+turn_snap  = 24.0     # how eagerly it follows the stick
+strength   = 45.0     # how fast it gets going, and how hard it pushes other blades
+bounce     = 0.35     # how much it bounces off walls and other blades
+hits_walls = false    # true makes the map solid for blades. They always lean away
+                      # from walls, but when true they can also get stuck
+clash_push = 9.0      # speed both spiders get when two blades clash
+clash_min  = 7.0      # slower touches between blades don't count as a clash
+knockout_speed = 6.5  # a slower touch only pushes
+
+[round]
+wins_needed = 5       # rounds to win the match
+start_delay = 1.0     # seconds before anyone can move
+end_delay   = 2.0     # seconds after a round is decided

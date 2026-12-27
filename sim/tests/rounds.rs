@@ -1,0 +1,144 @@
+mod common;
+
+use common::{bots, input, left_to_right, next_inputs, real_match, run, scene};
+use sim::{Buttons, EventKind, Input, Phase, Sim};
+
+const FLOOR: f32 = -5.25;
+
+fn duel() -> Sim {
+    scene([30.0, 12.0], &[[-4.0, FLOOR], [4.0, FLOOR]], "", "")
+}
+
+/// The left player runs at the right one, who only holds the blade up.
+fn attack(sim: &Sim) -> [Input; 2] {
+    let mut inputs = [input([0.0, 0.0], [0.0, 1.0], 0); 2];
+    inputs[left_to_right(sim)[0]] = input([1.0, 0.0], [1.0, 0.0], 0);
+    inputs
+}
+
+#[test]
+fn a_match_ends_when_someone_has_enough_wins() {
+    let mut sim = duel();
+    let mut wins = [0, 0];
+    let mut events = Vec::new();
+    while !matches!(sim.view().phase, Phase::MatchOver { .. }) {
+        let inputs = attack(&sim);
+        let now = run(&mut sim, 1, &inputs);
+        for event in &now {
+            if let EventKind::RoundOver { winner: Some(winner) } = event {
+                wins[*winner] += 1;
+            }
+        }
+        events.extend(now);
+        assert!(sim.frame() < 3000, "the match never ended");
+    }
+    let players = sim.view().players;
+    assert_eq!([players[0].wins, players[1].wins], wins);
+    let winner = if wins[0] == 3 { 0 } else { 1 };
+    assert_eq!(wins[winner], 3);
+    assert!(events.contains(&EventKind::MatchOver { winner }));
+    let rounds = events.iter().filter(|e| matches!(e, EventKind::RoundStarted { .. })).count();
+    assert_eq!(rounds as u32 + 1, wins[0] + wins[1], "one new round after each but the last");
+
+    // Nothing more is counted after the end.
+    let inputs = attack(&sim);
+    run(&mut sim, 600, &inputs);
+    assert_eq!(sim.view().phase, Phase::MatchOver { winner });
+}
+
+#[test]
+fn a_new_round_puts_everyone_back() {
+    let mut sim = duel();
+    let mut events = Vec::new();
+    while !events.contains(&EventKind::RoundStarted { round: 2 }) {
+        let inputs = attack(&sim);
+        events = run(&mut sim, 1, &inputs);
+        assert!(sim.frame() < 600);
+    }
+    let view = sim.view();
+    assert_eq!(view.round, 2);
+    assert!(view.spiders.iter().all(|spider| !spider.limp));
+    let order = left_to_right(&sim);
+    assert!((view.spiders[order[0]].at.x + 4.0).abs() < 0.2);
+    assert!((view.spiders[order[1]].at.x - 4.0).abs() < 0.2);
+}
+
+#[test]
+fn nobody_can_move_or_get_hurt_before_the_start() {
+    let map = "name = \"T\"\nroom = [30.0, 12.0]\nspawns = [[-1.0, -5.25], [1.0, -5.25]]";
+    let mut data = common::data(map, "");
+    data.round.start_delay = 1.0;
+    let mut sim = Sim::new(&common::config("test", 2, 1), &data).unwrap();
+    let start = sim.view();
+    let wild = [input([1.0, 1.0], [1.0, 0.1], Buttons::JUMP), input([-1.0, 1.0], [-1.0, 0.1], 0)];
+    let events = run(&mut sim, 59, &wild);
+    assert!(matches!(sim.view().phase, Phase::GetReady { .. }));
+    assert!(!events.iter().any(|event| matches!(event, EventKind::Jumped { .. })));
+    assert!(!events.iter().any(|event| matches!(event, EventKind::Hit { .. })));
+    for (now, before) in sim.view().spiders.iter().zip(&start.spiders) {
+        assert!((now.at - before.at).length() < 0.6, "{:?} to {:?}", before.at, now.at);
+    }
+}
+
+#[test]
+fn someone_who_leaves_is_out_and_can_come_back_next_round() {
+    let spawns = [[-8.0, FLOOR], [0.0, FLOOR], [8.0, FLOOR]];
+    let mut sim = scene([30.0, 12.0], &spawns, "", "");
+    let stay = Input::default();
+    let left = Input { buttons: Buttons::LEFT, ..Input::default() };
+
+    let events = run(&mut sim, 1, &[left, stay, stay]);
+    assert!(events.contains(&EventKind::KnockedOut { spider: 0, by: None }));
+    assert!(sim.view().players[0].gone);
+    assert_eq!(sim.view().phase, Phase::Fight, "two are still playing");
+
+    // The second one leaves too, so the third wins the round.
+    let events = run(&mut sim, 1, &[left, left, stay]);
+    assert!(events.contains(&EventKind::RoundOver { winner: Some(2) }));
+
+    // The first one is back in time for the next round. The second isn't.
+    while sim.view().round == 1 {
+        run(&mut sim, 1, &[stay, left, stay]);
+    }
+    run(&mut sim, 1, &[stay, left, stay]);
+    let players = sim.view().players;
+    assert!(players[0].spider.is_some() && players[1].spider.is_none());
+    assert_eq!(sim.view().spiders.len(), 2);
+    assert_eq!(sim.view().phase, Phase::Fight);
+}
+
+#[test]
+fn practicing_alone_never_ends() {
+    let mut sim = scene([30.0, 12.0], &[[0.0, FLOOR]], "", "");
+    run(&mut sim, 600, &[input([1.0, 0.0], [1.0, 1.0], 0)]);
+    assert_eq!(sim.view().phase, Phase::Fight);
+    assert_eq!(sim.view().round, 1);
+}
+
+/// Bots press everything at random for a while. Nothing may break: every
+/// number stays a number, and everyone stays in the room.
+#[test]
+fn random_play_never_breaks_anything() {
+    for players in [2, 8] {
+        let mut sim = real_match(players, 31);
+        let mut bots = bots(players, 31);
+        for _ in 0..6000 {
+            sim.step(&next_inputs(&mut bots));
+            for spider in sim.view().spiders {
+                let inside = spider.at.x.abs() < 18.0 && spider.at.y.abs() < 10.0;
+                assert!(inside, "outside at {:?}, frame {}", spider.at, sim.frame());
+                assert!(spider.velocity.is_finite() && spider.blade.tip.is_finite());
+            }
+        }
+        assert!(sim.view().round > 1, "bots should have finished a round");
+    }
+}
+
+#[test]
+fn missing_inputs_count_as_doing_nothing() {
+    let mut sim = duel();
+    let mut same = duel();
+    run(&mut sim, 30, &[]);
+    run(&mut same, 30, &[Input::default(); 2]);
+    assert_eq!(sim.hash(), same.hash());
+}

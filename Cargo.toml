@@ -1,0 +1,34 @@
+[workspace]
+members = ["sim"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Exact versions. A newer Rust or Rapier can change every match, so moving one
+# of these is its own commit (see CLAUDE.md).
+[workspace.dependencies]
+rapier2d = { version = "=0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
+libm = "=0.2.16"
+postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc"] }
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+disallowed_types = "deny"
+
+# Physics is painfully slow without optimization, so tests get some too. This
+# doesn't change results: Rust never reorders float math to go faster.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+debug = 1

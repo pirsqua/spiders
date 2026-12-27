@@ -2,7 +2,8 @@
 //! knows nothing about them.
 
 use crate::paint::{Ink, Painter};
-use sim::{SolidView, SpiderView, Vec2};
+use crate::walls::Walls;
+use sim::{SpiderView, Vec2};
 
 /// Where the feet of one spider are.
 #[derive(Clone, Default)]
@@ -24,7 +25,7 @@ const SPREAD: [f32; 8] = [-1.15, 1.15, -0.8, 0.8, -0.5, 0.5, -0.25, 0.25];
 const STEP_SECONDS: f32 = 0.07;
 
 impl Legs {
-    pub fn update(&mut self, spider: &SpiderView, solids: &[SolidView], seconds: f32) {
+    pub fn update(&mut self, spider: &SpiderView, walls: &Walls, seconds: f32) {
         let up = spider.grip.map_or(Vec2::Y, |(_, normal)| normal);
         let side = Vec2::new(up.y, -up.x);
         let size = spider.radius / 0.45;
@@ -38,7 +39,7 @@ impl Legs {
             // Reach a little ahead of where the body is going.
             let ahead = if walking { spider.velocity * 0.05 } else { spider.velocity * -0.02 };
             let below = spider.at + side * spread - up * 0.65 * size + ahead.clamp_length_max(0.6);
-            let wanted = if walking { nearest(solids, below) } else { None };
+            let wanted = if walking { walls.nearest(below) } else { None };
             let Some(wanted) = wanted.filter(|at| at.distance(spider.at) < 1.9 * size) else {
                 // Nothing to stand on: let the leg dangle.
                 let tucked = spider.at + (below - spider.at) * 0.85;
@@ -61,6 +62,7 @@ impl Legs {
         }
     }
 
+    /// Neon tubes: a bright line in a soft glow, with light at the joints.
     pub fn paint(&self, painter: &mut Painter, spider: &SpiderView, ink: Ink) {
         let up = spider.grip.map_or(Vec2::Y, |(_, normal)| normal);
         let size = spider.radius / 0.45;
@@ -70,30 +72,12 @@ impl Legs {
             // The knee sits above the middle, further out for the longer legs.
             let bend = 0.5 + 0.3 * SPREAD[i].abs();
             let knee = (hip + foot.at) / 2.0 + (up * bend + side * 0.12) * size;
-            painter.taper(hip, knee, 0.15 * size, 0.11 * size, ink);
-            painter.circle(knee, 0.055 * size, ink);
-            painter.taper(knee, foot.at, 0.11 * size, 0.05 * size, ink);
+            let (hot, dim) = (ink.bright(1.7), ink.bright(0.9));
+            for (from, to, start, end) in [(hip, knee, dim, hot), (knee, foot.at, hot, dim)] {
+                painter.beam(from, to, 0.34 * size, start.faded(0.22), end.faded(0.22));
+                painter.taper(from, to, 0.055 * size, 0.055 * size, start.mix(end, 0.5));
+            }
+            painter.circle(knee, 0.045 * size, hot);
         }
     }
-}
-
-/// The nearest point on the outside of any solid.
-fn nearest(solids: &[SolidView], from: Vec2) -> Option<Vec2> {
-    let on_solid = |solid: &SolidView| {
-        let up = Vec2::new(-solid.right.y, solid.right.x);
-        let apart = from - solid.at;
-        let inside = Vec2::new(apart.dot(solid.right), apart.dot(up));
-        let mut edge = inside.clamp(-solid.half_size, solid.half_size);
-        if edge == inside {
-            // The point is inside the box, so go to the closest side.
-            let room = solid.half_size - inside.abs();
-            if room.x < room.y {
-                edge.x = solid.half_size.x.copysign(inside.x);
-            } else {
-                edge.y = solid.half_size.y.copysign(inside.y);
-            }
-        }
-        solid.at + solid.right * edge.x + up * edge.y
-    };
-    solids.iter().map(on_solid).min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)))
 }

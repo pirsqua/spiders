@@ -5,10 +5,14 @@
 
 mod controls;
 mod draw;
+mod effects;
 mod files;
 mod game;
 mod legs;
+mod light;
+mod neon;
 mod paint;
+mod walls;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::ScalingMode;
@@ -16,13 +20,13 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use bevy::sprite_render::AlphaMode2d;
+use bevy::sprite_render::Material2dPlugin;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
-use controls::Seats;
-use draw::{BACKGROUND, PLAYERS, Stage};
+use controls::{MOST_PLAYERS, Seats};
+use draw::{PLAYERS, Stage};
 use files::DataFolder;
 use game::Game;
-use paint::Ink;
+use neon::Neon;
 use sim::Phase;
 
 /// Everything the game keeps between two pictures.
@@ -39,12 +43,15 @@ struct Session {
     show_details: bool,
 }
 
-/// For testing without a player: `--demo` lets the game play itself, and
-/// `--picture file.png seconds` saves one picture and quits.
-#[derive(Resource, Default)]
+/// For testing without a player: `--demo` lets the game play itself,
+/// `--players 4` starts with that many spiders, and
+/// `--picture file.png seconds` saves a picture. It can be given several times,
+/// and the game quits after the last one.
+#[derive(Resource)]
 struct Options {
     demo: bool,
-    picture: Option<(String, f32)>,
+    players: usize,
+    pictures: Vec<(String, f32)>,
 }
 
 #[derive(Component)]
@@ -52,7 +59,8 @@ struct Picture;
 
 #[derive(Component, PartialEq)]
 enum Label {
-    Score,
+    /// One player's name and wins, in their color.
+    Score(usize),
     Message,
     Help,
     Problem,
@@ -60,7 +68,8 @@ enum Label {
 }
 
 fn main() {
-    let session = match start() {
+    let options = read_options();
+    let session = match start(options.players) {
         Ok(session) => session,
         Err(problem) => {
             eprintln!("The game can't start.\n\n{problem}\n\nPress Enter to close this window.");
@@ -79,23 +88,23 @@ fn main() {
     };
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
-        .insert_resource(ClearColor(color(BACKGROUND)))
+        .add_plugins(Material2dPlugin::<Neon>::default())
+        .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(session)
-        .insert_resource(read_options())
+        .insert_resource(options)
         .init_resource::<Seats>()
         .add_systems(Startup, set_up)
         .add_systems(Update, (shortcuts, watch_files, play, paint, write_labels).chain())
-        .add_systems(Update, take_picture)
+        .add_systems(Update, take_pictures)
         .run();
 }
 
-fn start() -> Result<Session, String> {
+fn start(players: usize) -> Result<Session, String> {
     let mut folder = DataFolder::find()?;
     let data = folder.read()?;
     let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let seed = clock.map_or(1, |time| time.as_secs());
-    // Two spiders from the start, so that there's always someone to hit.
-    let game = Game::new(data, 2, seed).map_err(|error| error.to_string())?;
+    let game = Game::new(data, players, seed).map_err(|error| error.to_string())?;
     Ok(Session {
         game,
         stage: Stage::default(),
@@ -108,15 +117,20 @@ fn start() -> Result<Session, String> {
 }
 
 fn read_options() -> Options {
-    let mut options = Options::default();
+    // Two spiders from the start, so that there's always someone to hit.
+    let mut options = Options { demo: false, players: 2, pictures: Vec::new() };
     let mut words = std::env::args().skip(1);
     while let Some(word) = words.next() {
         match word.as_str() {
             "--demo" => options.demo = true,
+            "--players" => {
+                let count = words.next().and_then(|text| text.parse().ok()).unwrap_or(2);
+                options.players = count.clamp(1, MOST_PLAYERS);
+            }
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());
                 let seconds = words.next().and_then(|text| text.parse().ok()).unwrap_or(3.0);
-                options.picture = Some((file, seconds));
+                options.pictures.push((file, seconds));
             }
             _ => eprintln!("I don't know the option {word}"),
         }
@@ -127,16 +141,15 @@ fn read_options() -> Options {
 fn set_up(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
+    mut materials: ResMut<Assets<Neon>>,
 ) {
-    commands.spawn(Camera2d);
+    commands.spawn(neon::camera());
 
     // One mesh for everything. It's filled again for every picture.
-    let material = ColorMaterial { alpha_mode: AlphaMode2d::Blend, ..default() };
     commands.spawn((
         Picture,
         Mesh2d(meshes.add(empty_mesh())),
-        MeshMaterial2d(materials.add(material)),
+        MeshMaterial2d(materials.add(Neon::default())),
         NoFrustumCulling,
     ));
 
@@ -149,7 +162,6 @@ fn set_up(
         ..default()
     };
     let labels = [
-        (Label::Score, place(px(2), auto()), 19.0, Color::WHITE),
         (Label::Message, place(percent(22), auto()), 54.0, Color::WHITE),
         (Label::Help, place(auto(), px(2)), 15.0, Color::srgb(0.72, 0.75, 0.9)),
         (Label::Problem, place(px(44), auto()), 20.0, Color::srgb(1.0, 0.45, 0.4)),
@@ -163,6 +175,13 @@ fn set_up(
             TextLayout::justify(Justify::Center),
         ));
     }
+    commands.spawn(place(px(2), auto())).with_children(|row| {
+        for player in 0..PLAYERS.len() {
+            let font = TextFont { font_size: FontSize::Px(20.0), ..default() };
+            let ink = TextColor(name_and_color(player).1);
+            row.spawn((Label::Score(player), Text::default(), font, ink));
+        }
+    });
     commands.spawn((
         Label::Details,
         Text::default(),
@@ -178,8 +197,10 @@ fn empty_mesh() -> Mesh {
         .with_inserted_indices(Indices::U32(vec![0, 1, 2]))
 }
 
-fn color(ink: Ink) -> Color {
-    Color::srgba(ink.0, ink.1, ink.2, ink.3)
+/// A player's name and color, for text.
+fn name_and_color(player: usize) -> (&'static str, Color) {
+    let (name, ink) = PLAYERS[player % PLAYERS.len()];
+    (name, Color::linear_rgb(ink.0, ink.1, ink.2))
 }
 
 /// Keys that belong to the game itself rather than to a player.
@@ -288,20 +309,34 @@ fn play(
     session.stage.react(&events, &view);
 }
 
-/// Presses changing buttons for everyone, to have something to look at.
+/// Everyone goes for the nearest other spider, to have something to look at.
 fn demo_inputs(view: &sim::View) -> Vec<sim::Input> {
     let input = |player: usize| {
-        let beat = view.frame / 24 + player as u32 * 7;
-        let side = if (beat / 5).is_multiple_of(2) { 1.0 } else { -1.0 };
-        let aim = sim::Vec2::new(side * 0.6, 0.8);
-        let buttons = match beat % 5 {
-            0 => sim::Buttons::JUMP,
-            1..=3 => sim::Buttons::WEB,
-            _ => 0,
+        let me = view.players[player].spider?;
+        let at = view.spiders[me].at;
+        let others = view.spiders.iter().enumerate().filter(|(i, spider)| *i != me && !spider.limp);
+        let there = others
+            .map(|(_, spider)| spider.at - at)
+            .min_by(|a, b| a.length().total_cmp(&b.length()))
+            .unwrap_or(sim::Vec2::X);
+        let beat = view.frame + player as u32 * 37;
+        let side = there.x.signum();
+        let (aim, buttons) = if there.length() < 5.0 {
+            // Close enough: wave the blade past the other one.
+            let wave = there.y.atan2(there.x) + (beat as f32 * 0.22).sin() * 1.3;
+            let jump = if beat % 50 < 3 { sim::Buttons::JUMP } else { 0 };
+            (sim::Vec2::new(wave.cos(), wave.sin()), jump)
+        } else {
+            let buttons = match beat % 90 {
+                0..=3 => sim::Buttons::JUMP,
+                10..=70 => sim::Buttons::WEB,
+                _ => 0,
+            };
+            (sim::Vec2::new(side * 0.7, 0.7), buttons)
         };
-        sim::Input::from_sticks(sim::Vec2::new(side, 0.3), aim, 0, buttons)
+        Some(sim::Input::from_sticks(sim::Vec2::new(side, there.y.signum() * 0.4), aim, 0, buttons))
     };
-    (0..view.players.len()).map(input).collect()
+    (0..view.players.len()).map(|player| input(player).unwrap_or_default()).collect()
 }
 
 fn paint(
@@ -318,43 +353,42 @@ fn paint(
     let view = session.game.view();
     let solids = session.game.sim().solids();
     let aims: Vec<bool> = (0..view.players.len()).map(|i| i < seats.devices.len()).collect();
-    session.stage.paint(&view, &solids, &aims, seconds);
+    let room = session.game.sim().room();
+    session.stage.paint(&view, &solids, room, &aims, seconds);
 
     // Show the whole room and a bit of its walls, whatever the window's shape.
     let (mut place, mut projection) = camera.into_inner();
     let shaken = session.stage.shaken();
     place.translation = Vec3::new(shaken.x, shaken.y, place.translation.z);
     if let Projection::Orthographic(lens) = &mut *projection {
-        let shown = session.game.sim().room() + sim::Vec2::splat(1.6);
+        let shown = room + sim::Vec2::splat(1.6);
         lens.scaling_mode = ScalingMode::AutoMin { min_width: shown.x, min_height: shown.y };
     }
 
     let painter = &session.stage.painter;
-    let colors: Vec<[f32; 4]> =
-        painter.colors.iter().map(|ink| color(*ink).to_linear().to_f32_array()).collect();
     if let Some(mut mesh) = meshes.get_mut(&picture.0) {
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, painter.corners.clone());
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, painter.colors.clone());
         mesh.insert_indices(Indices::U32(painter.triangles.clone()));
     }
 }
 
 fn write_labels(
     session: Res<Session>,
+    options: Res<Options>,
     seats: Res<Seats>,
     time: Res<Time<Real>>,
-    mut labels: Query<(&Label, &mut Text)>,
+    mut labels: Query<(&Label, &mut Text, &mut TextColor)>,
 ) {
     let game = &session.game;
     let view = game.view();
-    let name = |player: usize| PLAYERS[player % PLAYERS.len()].0;
-    for (label, mut text) in &mut labels {
+    let name = |player: usize| name_and_color(player).0;
+    for (label, mut text, mut ink) in &mut labels {
         let new = match label {
-            Label::Score => {
-                let score =
-                    |(i, player): (usize, &sim::PlayerView)| format!("{} {}", name(i), player.wins);
-                view.players.iter().enumerate().map(score).collect::<Vec<_>>().join("     ")
-            }
+            Label::Score(player) => match view.players.get(*player) {
+                Some(score) => format!("   {} {}   ", name(*player), score.wins),
+                None => String::new(),
+            },
             Label::Message if game.paused => "Paused".into(),
             Label::Message => match view.phase {
                 Phase::GetReady { .. } => format!("Round {}", view.round),
@@ -367,6 +401,7 @@ fn write_labels(
                     format!("{} wins the match!\nEnter or Start to play again", name(winner))
                 }
             },
+            Label::Help if options.demo => String::new(),
             Label::Help => help(&seats),
             Label::Problem => session.problem.clone().unwrap_or_default(),
             Label::Details if session.show_details => {
@@ -386,7 +421,18 @@ fn write_labels(
         };
         if text.0 != new {
             text.0 = new;
+            if *label == Label::Message {
+                ink.0 = winner(view.phase).map_or(Color::WHITE, |player| name_and_color(player).1);
+            }
         }
+    }
+}
+
+fn winner(phase: Phase) -> Option<usize> {
+    match phase {
+        Phase::RoundOver { winner, .. } => winner,
+        Phase::MatchOver { winner } => Some(winner),
+        _ => None,
     }
 }
 
@@ -403,20 +449,21 @@ fn help(seats: &Seats) -> String {
     }
 }
 
-fn take_picture(
+fn take_pictures(
     mut commands: Commands,
     options: Res<Options>,
     time: Res<Time<Real>>,
-    mut asked: Local<bool>,
+    mut taken: Local<usize>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Some((file, seconds)) = &options.picture else { return };
-    if time.elapsed_secs() > *seconds && !*asked {
-        *asked = true;
+    let Some((_, last)) = options.pictures.last() else { return };
+    let now = time.elapsed_secs();
+    if let Some((file, _)) = options.pictures.get(*taken).filter(|(_, seconds)| now > *seconds) {
+        *taken += 1;
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file.clone()));
     }
-    // A little later the file is on disk.
-    if time.elapsed_secs() > seconds + 2.0 {
+    // A little later the files are on disk.
+    if now > last + 2.0 && *taken == options.pictures.len() {
         exit.write(AppExit::Success);
     }
 }

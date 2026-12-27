@@ -19,7 +19,7 @@ pub struct Seats {
 }
 
 /// The sim can take more. The game is meant for up to four.
-const MOST_PLAYERS: usize = 4;
+pub const MOST_PLAYERS: usize = 4;
 
 impl Seats {
     /// Gives a seat to every device that just pressed its jump button.

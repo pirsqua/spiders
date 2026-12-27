@@ -89,11 +89,13 @@ A small test sim with swinging, 16 wall rays per spider, hinged blades and 20 cr
 | Linux x86-64 with a different C library (musl) | Identical |
 | WebAssembly | Identical |
 | Linux ARM64, in an emulator | Identical |
-| Windows and macOS | **Not tested.** I couldn't run either here, so milestone 3 has to prove them. |
+| Windows and macOS | Not tested with this small sim. The real one is below. |
 
 Then I gave the blade hinge an angle limit that isn't centered on zero. The two Linux x86-64 builds, same code and same processor, **ended in different states**.
 
 The cause is one line in Rapier, in `joint_constraint_helper.rs`: `center.sin_cos()`. It uses the operating system's version even with `enhanced-determinism` on. On this Linux machine that version differs from the portable one for about 1.25% of angles. Two related spots, in multibody joints and soft bodies, do the same. The bug is worth reporting to Rapier.
+
+The real sim, checked on GitHub's machines on 27 December 2026: matches with 1, 2, 4 and 8 spiders, 1,800 frames each with random inputs, end with **the same numbers on Linux (x86-64), Windows (x86-64) and macOS (ARM)**. The test is `sim/tests/same_result.rs`.
 
 ### Rules for `sim`
 
@@ -321,7 +323,7 @@ From milestone 2 on, every change runs a "roll back every frame" test: save, ste
 ## 12. What could still go wrong
 
 - **Feel is the biggest risk, and tests can't judge it.** I can't tell you whether swinging is fun. That's why the rough client comes before netplay.
-- **Windows and Mac agreement is unproven** until milestone 3 runs there.
+- **Windows, Mac and Linux agree today**, but only for what the test matches do. Anything new, like a second weapon, has to join those matches.
 - **Real home connections are unproven.** The netspike results came from four peers on one computer.
 - **Rapier may hide more traps like the hinge limit.** That's why CI compares systems on every push, with the Mac joining once per milestone, and why new physics features get a hash run before we build on them.
 - **Playing more than 270 ms apart** will slow the game down. Netspike ran about 15% slow at that distance.

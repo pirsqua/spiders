@@ -8,6 +8,14 @@ knock each other out with a blade. The name is a placeholder.
 
 ## Play
 
+**Without installing anything (Windows):** on GitHub, open Actions, then the newest
+"check" run that has a `spiders-windows` file at the bottom. Download it, unzip it and start
+`spiders.exe`. Keep the `data` folder next to it. To get a newer one, choose
+Run workflow and tick "Build the game for Windows instead". It takes about 20
+minutes and uses about 40 of the month's free minutes.
+
+**From this folder:**
+
 1. Install Rust from <https://rustup.rs>. On Windows, say yes when it offers to
    install the Visual Studio build tools too.
 2. Open a terminal in this folder and run:

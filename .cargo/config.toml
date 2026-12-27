@@ -1,0 +1,4 @@
+# The Windows game brings Microsoft's C library along, so it also starts on a
+# PC that doesn't have it installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

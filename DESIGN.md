@@ -12,7 +12,7 @@ Status: milestones 1, 2 and 2b are done. Next is netplay (3), after the owner ha
 
 The rest of this document already follows each of these six.
 
-1. **Turning on `enhanced-determinism` is not enough.** Rapier 0.36.1 still calls the operating system's sine and cosine when a hinge has angle limits that aren't centered on zero. I reproduced a desync from it (section 3). The sim must avoid that feature, and CI has to watch for it.
+1. **Turning on `enhanced-determinism` is not enough.** Rapier 0.36.1 still calls the operating system's sine and cosine when a hinge has angle limits that aren't centered on zero. I reproduced a desync from it (section 3). The sim turns the hinge first, so that Rapier never sees such a range, and CI watches for it.
 2. **Replays need the data files too.** Seed, inputs, build version and hashes aren't enough, because changing one number in the feel file changes the match. Each replay stores a copy of the data it was played with.
 3. **Hot reload works offline only.** If one player's values change during an online match, the machines disagree at once. Online, everyone's data is compared before the start and then locked.
 4. **The harness draws its own screenshots.** CI machines have no graphics card, so in milestone 5 the harness paints a plain picture of the world (shapes, webs, names). Real game screenshots join the same command in milestone 6.
@@ -97,12 +97,14 @@ Then I gave the blade hinge an angle limit that isn't centered on zero. The two 
 
 The cause is one line in Rapier, in `joint_constraint_helper.rs`: `center.sin_cos()`. It uses the operating system's version even with `enhanced-determinism` on. On this Linux machine that version differs from the portable one for about 1.25% of angles. Two related spots, in multibody joints and soft bodies, do the same. The bug is worth reporting to Rapier.
 
+**The way around it costs us nothing.** The hinge itself gets turned to the middle of the range, with our own sine, and Rapier only sees a range centered on zero, whose sine is zero on every system. Any two angles work, up to a full turn apart. `limited_hinge` in `sim/src/joints.rs` does this. Of 1,499 ranges tried, 37 made two Linux builds drift apart with Rapier's own limits, and none did this way. A test with six of those 37 runs on every system.
+
 The real sim, checked on GitHub's machines on 27 December 2026: matches with 1, 2, 4 and 8 spiders, 1,800 frames each with random inputs, end with **the same numbers on Linux (x86-64), Windows (x86-64) and macOS (ARM)**. The test is `sim/tests/same_result.rs`.
 
 ### Rules for `sim`
 
 1. **`#![no_std]` at the top of the crate.** Rust then has no `f32::sin`, no `Instant`, no `HashMap` and no file access to offer, so breaking those rules is a compile error rather than a review comment. I checked each of these. Maths goes through the `libm` crate.
-2. **Hinge limits are centered on zero, or absent.** No multibody joints and no soft bodies. All joints are created in one module, so there's one place to check.
+2. **Hinge limits go through `limited_hinge`**, which allows any range. Rapier's own limit calls are banned everywhere else. No multibody joints and no soft bodies, because the way around doesn't cover those. All joints are created in one module, so there's one place to check.
 3. **A fixed frame of 1/60 second**, made of two equal physics steps. Time is a frame counter.
 4. **One random generator, written by us, stored in the state** and seeded from the match. Library generators can change between versions.
 5. **Fixed order everywhere.** Lists, or `BTreeMap` when a map is needed. Players are always handled in slot order.

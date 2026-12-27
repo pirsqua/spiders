@@ -14,7 +14,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 1. **`sim` is deterministic.** Same data, same setup and same inputs give the same bits on every machine.
 2. **`sim` is `#![no_std]`** and doesn't depend on Bevy, GGRS, files, threads, the clock or the operating system. Don't add `extern crate std`.
 3. **Maths in `sim` goes through `libm`.** Never `f32::sin`, `cos`, `powf` or `mul_add` from `std`.
-4. **No hinge limits unless they're centered on zero.** No multibody joints, no soft bodies, no `simd8`. Rapier calls the system's sine there and machines drift apart (`DESIGN.md` section 3). Create joints only in `sim/src/joints.rs`.
+4. **Create joints only in `sim/src/joints.rs`.** A hinge can have any range, through `limited_hinge` there. Never call Rapier's `limits` or `set_limits` yourself, and use no multibody joints, no soft bodies and no `simd8`. Rapier calls the system's sine in those and machines drift apart (`DESIGN.md` section 3).
 5. **All state that affects the future is saved, hashed and restored.** No statics, no caches that change results.
 6. **Randomness comes from the generator in the state.** Never the `rand` crate, never the time.
 7. **No fixed number of players.** The game is for 1 to 4, but `sim` never says so: don't write `4` or `[T; 4]` for players. A match with one player has to work.

@@ -1,10 +1,10 @@
 # Calls that can give different answers on different machines, or that hide a
 # clock or randomness. See DESIGN.md section 3.
 disallowed-methods = [
-  { path = "rapier2d::dynamics::RevoluteJointBuilder::limits", reason = "Rapier calls the system's sine for limits that aren't centered on zero" },
-  { path = "rapier2d::dynamics::RevoluteJoint::set_limits", reason = "Rapier calls the system's sine for limits that aren't centered on zero" },
-  { path = "rapier2d::dynamics::GenericJoint::set_limits", reason = "Rapier calls the system's sine for limits that aren't centered on zero" },
-  { path = "rapier2d::dynamics::GenericJointBuilder::limits", reason = "Rapier calls the system's sine for limits that aren't centered on zero" },
+  { path = "rapier2d::dynamics::RevoluteJointBuilder::limits", reason = "machines drift apart. Use limited_hinge in sim/src/joints.rs" },
+  { path = "rapier2d::dynamics::RevoluteJoint::set_limits", reason = "machines drift apart. Use limited_hinge in sim/src/joints.rs" },
+  { path = "rapier2d::dynamics::GenericJoint::set_limits", reason = "machines drift apart. Use limited_hinge in sim/src/joints.rs" },
+  { path = "rapier2d::dynamics::GenericJointBuilder::limits", reason = "machines drift apart. Use limited_hinge in sim/src/joints.rs" },
   { path = "glam::Vec2::from_angle", reason = "use sim::math::direction" },
   { path = "glam::Vec2::to_angle", reason = "use libm::atan2f" },
   { path = "glam::Vec2::angle_to", reason = "use sim::math::angle_between" },

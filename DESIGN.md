@@ -1,0 +1,324 @@
+# Design
+
+A physics brawler for 2 to 4 players: spiders that swing on webs, crawl on any surface and fight with blades and guns, against each other or together against waves. The mechanics are heavily inspired by SpiderHeck. Every name, drawing, map and sound is our own.
+
+This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is one spider type, one blade and one map that feel good and stay in sync online. More content comes after that.
+
+Status: milestone 1, waiting for review. Nothing below is built yet. Numbers marked "measured" come from throwaway tests run on 26 December 2026.
+
+## 1. What needs your eye
+
+### Where the brief needs an addition or an exception
+
+My answer to each of these six is already used in the rest of this document.
+
+1. **Turning on `enhanced-determinism` is not enough.** Rapier 0.36.1 still calls the operating system's sine and cosine when a hinge has angle limits that aren't centered on zero. I reproduced a desync from it (section 3). The sim must avoid that feature, and CI has to watch for it.
+2. **Replays need the data files too.** Seed, inputs, build version and hashes aren't enough, because changing one number in the feel file changes the match. Each replay stores a copy of the data it was played with.
+3. **Hot reload works offline only.** If one player's values change during an online match, the machines disagree at once. Online, everyone's data is compared before the start and then locked.
+4. **Screenshots come one milestone before the client.** In milestone 5 the harness draws its own plain picture of the world (shapes, webs, names). Real game screenshots join the same command in milestone 6.
+5. **"One spider" means one spider type.** Milestone 2 still runs two of them, because a blade needs something to hit.
+6. **Bevy's GGRS plugin is out.** The newest `bevy_ggrs` (0.22.0) supports Bevy 0.19, not 0.20. We don't need it: `net` drives GGRS directly and Bevy only draws.
+
+### Questions for you
+
+| # | Question | My pick |
+|---|---|---|
+| 1 | By "mods like SpiderHeck", do you mean its match modifiers (faster legs, bigger blades), or mods that players write? | Match modifiers, as data files. Section 6 is built on this. Player-written code mods would be a separate, much larger project. |
+| 2 | How will the three of you connect online? | Direct addresses first, over your own network or a free private-network app such as Tailscale. It needs no server. Room codes come later through matchbox, which needs a small server. |
+| 3 | Should a rough playable client come right after milestone 2, instead of last? | Yes. Whether swinging is fun is the biggest risk, only you can judge it, and it's cheaper to change before netplay and replays are built around it. |
+| 4 | Is the GitHub repo public or private? | Either works. On a private repo with a free plan, Mac test minutes are the scarce part, about 190 a month, so the Mac check would run only on pull requests and merges. On a public repo they're free. |
+
+## 2. How the code is split
+
+```
+        data files (TOML)
+               |
+   +-----------v-----------+
+   |          sim          |   all game rules, no graphics, no clock, no files
+   +-----------^-----------+
+               |
+        +------+------+
+        |     net     |        GGRS rollback, transports, handshake
+        +------^------+
+               |
+       +-------+--------+
+       |                |
+  +----+-----+    +-----+----+
+  | harness  |    |  client  |
+  | bots, CI |    |  Bevy    |
+  +----------+    +----------+
+```
+
+| Crate | Owns | Must not use |
+|---|---|---|
+| `sim` | Physics, spiders, weapons, rules, random numbers, state hash, data types, replay format | Bevy, GGRS, files, clock, threads, `std` |
+| `net` | Rollback session, transports, handshake | Bevy, game rules |
+| `harness` | Bots, bad-network tests, debug commands, hash runs for CI, plain pictures | Bevy, game rules |
+| `client` | Window, drawing, sound, gamepads, watching the feel file | Any decision that affects the match |
+
+If a value can change who wins, it lives in `sim`. The client can be deleted and the game still runs in the harness.
+
+`sim` turns text into data types and matches into replay bytes, but never opens a file. The harness and the client read and write the files. That also keeps the way open for consoles, where file access works differently.
+
+### Versions
+
+Pinned exactly in `Cargo.toml` and `Cargo.lock`. Read on 26 December 2026.
+
+| What | Version | Note |
+|---|---|---|
+| Rust | 1.100.1 | Pinned in `rust-toolchain.toml`. Rapier promises identical results only for the same compiler version. |
+| rapier2d | 0.36.1 | With `enhanced-determinism` and `serde-serialize`. Never `simd8`. |
+| ggrs | 0.13.0 | Same version as the netspike test. |
+| bevy | 0.20.1 | Client only. Needs Rust 1.97.1 or newer. |
+
+A version bump of Rust or Rapier is its own change, never mixed with other work, because it can change every match and retire old replays.
+
+## 3. Same result on every machine
+
+Rollback netplay sends only button presses. Each machine works out the rest for itself, so the results have to match to the last bit. This is the rule that the whole project stands on.
+
+### What I measured
+
+A small test sim with swinging, 16 wall rays per spider, hinged blades and 20 crates, 1,800 frames with random inputs, state hashed on every frame:
+
+| Build | Result |
+|---|---|
+| Linux x86-64, release and debug | Reference |
+| Linux x86-64 with a different C library (musl) | Identical |
+| WebAssembly | Identical |
+| Linux ARM64, in an emulator | Identical |
+| Windows and macOS | **Not tested.** I couldn't run either here, so milestone 3 has to prove them. |
+
+Then I gave the blade hinge an angle limit that isn't centered on zero. The two Linux x86-64 builds, same code and same processor, **ended in different states**.
+
+The cause is one line in Rapier, in `joint_constraint_helper.rs`: `center.sin_cos()`. It uses the operating system's version even with `enhanced-determinism` on. On this Linux machine that version differs from the portable one for about 1.25% of angles. Two related spots, in multibody joints and soft bodies, do the same. The bug is worth reporting to Rapier.
+
+### Rules for `sim`
+
+1. **`#![no_std]` at the top of the crate.** Rust then has no `f32::sin`, no `Instant`, no `HashMap` and no file access to offer, so breaking those rules is a compile error rather than a review comment. I checked each of these. Maths goes through the `libm` crate.
+2. **Hinge limits are centered on zero, or absent.** No multibody joints and no soft bodies. All joints are created in one module, so there's one place to check.
+3. **A fixed step of 1/60 second.** Time is a frame counter.
+4. **One random generator, written by us, stored in the state** and seeded from the match. Library generators can change between versions.
+5. **Fixed order everywhere.** Lists, or `BTreeMap` when a map is needed. Players are always handled in slot order.
+6. **Everything that affects the future is in the state.** If it isn't saved, hashed and restored, it can't influence a match.
+7. **No panics on bad data.** Loading returns an error that names the file and the field.
+
+A lint file and a small CI check also catch `extern crate std`, raw hinge limits and other known traps.
+
+## 4. The sim
+
+### The interface
+
+```rust
+Sim::new(&MatchConfig, &GameData) -> Result<Sim, SetupError>
+sim.step(&[Input])            // one frame, one input per player slot
+sim.save() -> Snapshot        // cheap copy, used by rollback
+sim.load(&Snapshot)
+sim.hash() -> u64             // covers the complete state
+sim.view() -> View            // positions, webs, scores: plain numbers to draw
+sim.events() -> &[Event]      // web attached, blade clash, knockout
+```
+
+Internally there are three parts. **State** is copied and hashed. **Workspace** is Rapier's scratch memory, which can be thrown away at any time. **Data** never changes during a round.
+
+### Input
+
+Six bytes per player per frame:
+
+| Field | Size | Meaning |
+|---|---|---|
+| `move_x`, `move_y` | 1 byte each | Left stick |
+| `aim` | 2 bytes | Direction, in 1,024 steps |
+| `buttons` | 2 bytes | Jump, web, use, throw, grab, spare bits, and one bit for "player has left" |
+
+The client rounds the sticks before the sim sees them. Coarser aim also means fewer wrong guesses during rollback.
+
+The "has left" bit travels as an input, so a replay reproduces a disconnect exactly.
+
+### The spider
+
+- **Body:** one round collider that doesn't spin. The eight legs are drawn by the client and have no physics. That keeps the state small and rollback cheap.
+- **Crawling:** the sim casts 16 rays around the body and finds the nearest surface within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls and ceilings all work the same way.
+- **Jumping:** away from the surface, tilted by the stick. A few frames of grace after leaving an edge.
+- **Web:** press to shoot along the aim direction. If it hits a solid within range, a rope joint ties the spider to that point. The rope only pulls when it's taut, which is what makes a swing keep its speed. Holding the button reels in. Releasing it lets go and keeps the momentum.
+- **Blade:** a separate body on a hinge, turned towards the aim by a motor with limited strength. Because it's a real object, blades can clash, get knocked aside and drag on walls.
+- **Knockout:** a blade that touches a body faster than a set speed knocks that spider out in one hit. The number of hits is a value in the feel file, so it can change without code.
+
+The blade hinge uses a motor and no angle limits, so it stays clear of the Rapier problem in section 3.
+
+### Speed
+
+Measured on a cloud machine, median and worst of 3,600 frames:
+
+| | 4 spiders, 20 crates | 8 spiders, 20 crates |
+|---|---|---|
+| One step | 0.03 ms, worst 0.09 | 0.06 ms, worst 0.10 |
+| Copy of the state | 0.01 ms | 0.01 ms |
+| Full snapshot as bytes, hashed | 0.05 ms, 30 KB | 0.07 ms, 38 KB |
+
+A frame has 16.7 ms. The worst rollback re-runs 8 frames, which is about 1 ms here. The real sim will do more, and a Steam Deck is slower and still has to be measured.
+
+## 5. Data files
+
+TOML, because it's plain text, allows comments and reads much like a Python config.
+
+```
+data/
+  feel.toml            every number that affects how the game feels
+  maps/first.toml      shapes, spawn points, surfaces
+  weapons/blade.toml   name, how it's held, picture and sound names
+  spiders/basic.toml   name, colors, and any differences from feel.toml
+  modifiers/           empty until we add the first one
+```
+
+A taste of `feel.toml`:
+
+```toml
+[web]
+max_length = 18.0      # meters
+reel_speed = 6.0       # meters per second while held
+stiffness  = 8.0       # lower is stretchier
+
+[crawl]
+speed = 9.0
+reach = 1.1            # how far the legs can grab
+```
+
+- **One feel file.** The blade's weight, length and strength live there too, under `[blade]`, so you never tune in two places.
+- **Hot reload.** Save the file and the running offline game picks it up on the next frame. A typo leaves the old values in place and shows the error.
+- **Reloads are recorded.** A replay stores the new values and the frame they arrived on, so a tuning session replays correctly.
+- **Everything has a hash.** The hash of the data travels with online matches and replays.
+
+## 6. Extensions we design for now
+
+None of these get built in the first six milestones. The last column is what milestone 2 does so that they fit later.
+
+| Later | How it fits | What we do now |
+|---|---|---|
+| More than 4 players | Player count is a value in the match setup. GGRS takes any number. Traffic grows with every pair of players, so I expect 8 to work and 16 to struggle. | No fixed-size arrays and no "4" in the code. CI runs matches with 1, 2, 4 and 8 spiders. |
+| Match modifiers | A file lists changes such as `web.max_length` times 1.5, with a normal and a strong level. Ones that need new behaviour also switch on a named rule in `sim`. | Every feel value has a name that a file can point to. |
+| More levels | One file per map. Moving parts follow a path driven by the frame counter. | The map loader knows nothing about any specific map. |
+| Saved players | A profile file holds a name, a spider and colors. The parts that affect play go into the match setup, which everyone receives. | `MatchConfig` holds one `PlayerSetup` per slot from the start. |
+| Characters with trade-offs | A spider file changes feel values: heavier body, shorter web, stronger blade. | Each spider has **its own copy of the feel values** in the state. No rule reads the shared file directly. |
+| More weapons and guns | Each weapon type is one module in `sim` plus a data file. | The blade goes through the same weapon interface that guns will use. |
+| Co-op waves | Enemies are sim objects with their own logic. | The state separates "spider" from "player", so an enemy can use the same body. |
+| Consoles | A new client and new file and network layers around the same `sim`. | `sim` has no operating system calls at all. |
+
+For one player's values, the order is: feel file, then spider type, then the player's own setup, then match modifiers. The result is worked out at the start of a round and is part of the hashed state, so a mismatch shows up at once.
+
+## 7. Netplay
+
+Every machine runs the full game. Each sends only its own inputs to the others. When a remote input is late, GGRS guesses that the player kept doing the same thing. If the guess was wrong, it goes back, applies the real input and re-runs up to 8 frames.
+
+Nobody is the host during play, so nobody has a better connection than the rest.
+
+### Starting a match
+
+Before the first frame, all machines compare three things: build version, data hash and match setup. If any differs, the match doesn't start, and the message says what differs and on whose machine.
+
+### Settings
+
+| Setting | Start value | Why |
+|---|---|---|
+| Input delay | 2 frames (33 ms) | Hides most small delays. Adjustable per player during a match. |
+| Prediction window | 8 frames (133 ms) | GGRS's default, and what netspike used. |
+| Hash comparison | Every 10 frames | Cheap, and finds a desync within a sixth of a second. |
+| Disconnect after | 2 seconds of silence | GGRS's default. |
+
+A machine that runs ahead slows down slightly instead of skipping frames, because skipping is visible.
+
+### When things go wrong
+
+- **Someone drops:** their spider goes limp and the others keep playing. They can come back at the start of the next round, when a new session starts from a shared snapshot. Joining in the middle of a round isn't something GGRS does.
+- **A desync is found:** the match stops with a clear message, and every machine writes a replay and a snapshot of the first bad frame. That file is the bug report.
+- **Bad connection:** the client shows it on that player's name, so people know why it feels off.
+
+### Connecting
+
+GGRS needs to be given addresses and doesn't get through home routers by itself. The transport is a small interface with three versions planned:
+
+1. A fake network inside the harness, with delay, jitter and loss we control (milestone 3).
+2. Plain UDP to typed addresses (milestone 3, also tested between two processes).
+3. Room codes through matchbox, later. Its current version works with our GGRS version.
+
+Two players on one couch plus friends online works from the start, because GGRS allows several local players per machine.
+
+### Sounds and sparks during rollback
+
+The client may see a hit that turns out not to have happened. Every event carries its frame and a number, so a sound plays once even if that frame is re-run. Knockouts are announced only when the frame is final.
+
+## 8. Replays
+
+```
+header      format version, build version, compiler, target
+match       seed, map, players, modifiers
+data        a copy of every data file used
+inputs      one entry per frame, only what changed, compressed
+hashes      one every 60 frames, plus the last frame
+changes     hot reloads: frame and new values
+```
+
+At 6 bytes per player per frame, a five-minute match for four is about 430 KB before compression.
+
+- **Always on.** The last matches are kept, so a bug that just happened is already saved.
+- **Verify:** play it back and compare hashes. The first difference is reported by frame.
+- **Seek:** playback keeps a snapshot every 5 seconds and re-runs from the nearest one. By the timings above, that takes well under a tenth of a second.
+- **Old builds:** a replay is only exact on the build that made it. Opening one from another build says so first, and shows where it drifts.
+
+## 9. Harness
+
+The harness is how agents and CI play the game without a screen.
+
+- **Bots** press buttons from a seeded generator. They're input sources, so the sim can't tell them from people.
+- **Bad-network tests** run 2 to 8 peers in one process with set delay, jitter and loss.
+- **Hash runs** print state hashes for a fixed set of matches, for CI to compare.
+- **Debug control** takes one JSON command per line and answers with one line:
+
+| Command | Does |
+|---|---|
+| `{"do":"pause"}`, `{"do":"resume"}` | Stops and starts time |
+| `{"do":"step","frames":10}` | Runs exactly that many frames |
+| `{"do":"input","player":0,"input":{...}}` | Holds an input until the next one |
+| `{"do":"state"}` | Returns the readable state |
+| `{"do":"screenshot","path":"a.png"}` | Draws the world to a file |
+| `{"do":"save","slot":"a"}`, `{"do":"load","slot":"a"}` | Snapshots |
+| `{"do":"replay","path":"x.replay","frame":900}` | Opens a replay at a frame |
+
+The client will accept the same commands, so a test written against the harness also runs against the real game.
+
+## 10. Client
+
+Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the view and draws it, blended between the last two frames so that 90 Hz and 144 Hz screens look smooth. Legs, web wobble, sparks and screen shake are its own invention and never flow back.
+
+The first client has no menu: two gamepads, one map, plain shapes, a debug overlay and the feel file reloading live.
+
+## 11. Milestones and their tests
+
+| # | Delivers | Done when |
+|---|---|---|
+| 1 | This file and `CLAUDE.md` | You approve them |
+| 2 | `sim` with crawling, swinging, one blade, one map | Tests show a spider circling a room by floor, wall and ceiling, a swing that keeps its speed, a blade knockout, and a save and load that changes nothing. Hashes match for 1, 2, 4 and 8 spiders. |
+| 3 | `net` with netspike ported, and CI | Four peers stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss. Windows, macOS (ARM) and Linux (x86-64 and ARM) print the same hashes, or CI fails. A deliberate one-bit nudge makes CI fail, which proves that the check works. |
+| 4 | Replays | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
+| 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
+| 6 | Client | You can fight with two gamepads and tune the feel file while playing. |
+
+From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, which joins in milestone 3.
+
+## 12. What could still go wrong
+
+- **Feel is the biggest risk, and tests can't judge it.** I can't tell you whether swinging is fun. That's the reason for question 3.
+- **Windows and Mac agreement is unproven** until milestone 3 runs there.
+- **Real home connections are unproven.** The netspike results came from four peers on one computer.
+- **Rapier may hide more traps like the hinge limit.** That's why CI compares every system on every merge, and why new physics features get a hash run before we build on them.
+- **Playing more than 270 ms apart** will slow the game down. Netspike ran about 15% slow at that distance.
+
+## Sources
+
+- Rapier determinism guide: https://rapier.rs/docs/user_guides/templates/determinism/
+- Rapier 0.36.1 source: `src/dynamics/solver/joint_constraint/joint_constraint_helper.rs` line 62, and `generic_joint_constraint_builder.rs` lines 766 to 769
+- GGRS 0.13.0 source, changelog and guides, as shipped in the crate
+- Crate versions: https://index.crates.io
+- Bevy 0.20 announcement: https://bevy.org/news/bevy-0-20/
+- GitHub Actions prices: https://docs.github.com/en/billing/reference/actions-runner-pricing
+- netspike: the test from the planning chat, which reported the ping and loss results quoted here

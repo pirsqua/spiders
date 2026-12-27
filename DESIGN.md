@@ -4,7 +4,7 @@ A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
-Status: milestones 1, 2 and 2b are done. Next is netplay (3), after the owner has tried the swing. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. Next are the owner's notes on the swing, then the rest of the movement (2c) and netplay (3). Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -23,7 +23,12 @@ The rest of this document already follows each of these six.
 
 | Question | Answer |
 |---|---|
-| How many players, and which modes? | 1 to 4 players. There will be several modes for 1 to 4, like waves of enemies, plus versus for 2 to 4. **Versus comes first**, and nothing else gets built before it's good. Which modes and features follow is being researched and decided separately. |
+| How many players, and which modes? | 1 to 4 players. There will be several modes for 1 to 4, like waves of enemies, plus versus for 2 to 4. **Versus comes first**, and nothing else gets built before it's good. |
+| Which features do we take from SpiderHeck? | Most of them. Section 13 lists what's in, when it comes, and what stays out. |
+| How do you aim? | The left stick moves and aims webs, the right stick aims the weapon, so your weapon stays on an enemy while you web away. There's no switch for another layout. |
+| More weapons and maps | Only once netplay works, so that each one is tested online from its first day. Until then it's blades on one map. |
+| Modifiers | Right after the first version, once the feel is settled. |
+| Hats and colors | All open from the start, with nothing to earn. |
 | How should it look? | Neon on black: glowing colors, strong light, big explosions and lots of particles. Section 10 has the details. |
 | What are "mods"? | Match modifiers like SpiderHeck's, added by the owner as data files. Players don't write their own. Section 6 is built on this. |
 | Maps | Easy to add, but very low priority. One file per map is enough for now, with no editor. |
@@ -137,13 +142,16 @@ Internally there are three parts. **State** is copied and hashed. **Scratch** is
 
 ### Input
 
-Six bytes per player per frame:
+Eight bytes per player per frame:
 
 | Field | Size | Meaning |
 |---|---|---|
 | `move_x`, `move_y` | 1 byte each | Left stick |
-| `aim` | 2 bytes | Direction, in 1,024 steps |
+| `aim` | 2 bytes | Where the weapon points, in 1,024 steps |
+| `web` | 2 bytes | Where the next web goes, in the same steps |
 | `buttons` | 2 bytes | Jump, web, use, throw, grab, spare bits, and one bit for "player has left" |
+
+`aim` and `web` are separate on purpose: shooting, reeling in and letting go of a web never moves the weapon. A test holds the weapon on an enemy while the spider webs away, and the blade stays within 4 degrees. How a device fills in the two directions is up to the client (section 10).
 
 The client rounds the sticks before the sim sees them. Coarser aim also means fewer wrong guesses during rollback.
 
@@ -154,7 +162,7 @@ The "has left" bit travels as an input, so a replay reproduces a disconnect exac
 - **Body:** one round collider that doesn't spin. The legs are drawn by the client and have no physics. That keeps the state small and rollback cheap. Gravity is part of each spider's own values, not of the world.
 - **Crawling:** the sim finds the nearest point of every solid within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls, ceilings and corners all work the same way. In a corner, the legs take the surface that lets the spider go where the stick points.
 - **Jumping:** away from the surface, tilted by the stick. A jump still counts a moment after leaving an edge, or a moment before landing.
-- **Web:** press to shoot along the aim direction. If it hits a solid within range, it becomes a stretchy rope to that point. It only pulls when it's tight, which is what makes a swing keep its speed. Holding the button reels in. Releasing it lets go and keeps the momentum. The legs let go while a web is out. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned.
+- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it becomes a stretchy rope to that point. It only pulls when it's tight, which is what makes a swing keep its speed. Holding the button reels in. Releasing it lets go and keeps the momentum. The legs let go while a web is out. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned.
 - **Blade:** a separate body on a free hinge, turned towards the aim with limited strength. Because it's a real object, blades clash, block each other and get knocked aside. When a wall is closer than the blade is long, it leans over, and it swings around the free side instead of through the floor.
 - **Knockout:** a blade that moves towards a body faster than a set speed knocks that spider out in one hit, but never through a wall. The number of hits is a value in the feel file.
 
@@ -216,7 +224,9 @@ None of these get built in the first six milestones. The last column is what mil
 | More levels | One file per map. Moving parts follow a path driven by the frame counter. | The map loader knows nothing about any specific map. |
 | Saved players | A profile file holds a name, a spider and colors. The parts that affect play go into the match setup, which everyone receives. | `MatchConfig` holds one `PlayerSetup` per slot from the start. |
 | Characters with trade-offs | A spider file changes feel values: heavier body, shorter web, stronger blade. | Each spider has **its own copy of the feel values** in the state. No rule reads the shared file directly. |
-| More weapons and guns | Each weapon type is one module in `sim` plus a data file. | The blade goes through the same weapon interface that guns will use. |
+| More weapons and guns | Each weapon type is one module in `sim` plus a data file. Before the second one, weapons have to become things of their own that lie around, get picked up and fly, because today the blade is part of the spider. | The blade goes through the same weapon interface that guns will use. |
+| Things that move, like hanging platforms | A web that sticks to one remembers the object and the spot on it, and lets go when the object breaks. | A web remembers a point on the map. |
+| Freezes and slow motion in a match | Online, time has to slow down for everyone in the same frame, so the rules get a clock of their own that can run slower. | Slow motion is only for tuning, on one machine. |
 | Modes for 1 to 4 players, like waves of enemies | Each mode is one file in `sim/src/modes` that decides when a round ends and, later, what appears in it. Enemies are sim objects with their own logic. | The mode is part of the match setup. The state separates "spider" from "player", so an enemy can use the same body. |
 | Consoles | A new client and new file and network layers around the same `sim`. | `sim` has no operating system calls at all. |
 
@@ -308,6 +318,17 @@ Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the v
 
 There's no menu yet. Two spiders are in from the start, and any device joins by pressing jump: the keyboard with the mouse, or a gamepad. A seat that nobody took stands still, as something to practice on. A third device starts a new match with three.
 
+### Controls
+
+| | Gamepad | Keyboard and mouse |
+|---|---|---|
+| Move | Left stick | W A S D |
+| Aim the weapon | Right stick | Mouse |
+| Jump | Left bumper, left trigger or A | Space |
+| Web | Right bumper or right trigger, goes where the left stick points | Left button goes where the keys point, right button goes to the mouse |
+
+The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. Guns will need a button of their own, which gets picked when the first one arrives.
+
 ### The look
 
 Black background, and everything that matters glows. The rules for it:
@@ -335,10 +356,12 @@ Pause, single frames, slow motion and live feel values are there from the first 
 | 1 | This file and `CLAUDE.md` | Approved, 26 December 2026 |
 | 2 | `sim` with crawling, swinging, one blade, one map | Tests show a spider circling a room by floor, wall and ceiling, a swing that keeps its speed, a blade knockout, and a save and load that changes nothing. Hashes match for 1, 2, 4 and 8 spiders. |
 | 2b | A rough playable client: two players on one screen, a first neon look, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
+| 2c | The rest of the movement, after the owner's first notes on the swing: a wait between webs that grows with every web in the air and resets on landing, and a charged leap | Both have their numbers in the feel file and a test, and the owner likes them. They come before netplay because they change how moving feels. |
 | 3 | `net` with netspike ported, and CI | Four peers stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss. Windows, macOS (ARM) and Linux (x86-64 and ARM) print the same hashes, or CI fails. A deliberate one-bit nudge makes CI fail, which proves that the check works. |
 | 4 | Replays | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
 | 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. It takes the harness commands. |
+| 7 | The first full versus version (section 13) | Gets split into smaller steps when it starts, one feature at a time. |
 
 From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, which joins in milestone 3.
 
@@ -349,6 +372,36 @@ From milestone 2 on, every change runs a "roll back every frame" test: save, ste
 - **Real home connections are unproven.** The netspike results came from four peers on one computer.
 - **Rapier may hide more traps like the hinge limit.** That's why CI compares systems on every push, and why new physics features get a hash run before we build on them.
 - **Playing more than 270 ms apart** will slow the game down. Netspike ran about 15% slow at that distance.
+
+## 13. What goes into the game, and when
+
+Settled with the owner on 27 December 2026, after going through SpiderHeck feature by feature. This is a plan, not permission to start: the scope rules in `CLAUDE.md` still hold. Every creature, weapon, map and modifier gets a name and a look of its own.
+
+### The first full versus version
+
+- **Players:** 2 to 4, on one couch, online, or both at once. A match with one player is practice.
+- **Rules:** one hit knocks you out, the last one standing wins the round, and 5 rounds win the match. After about 30 seconds, deadly walls creep in so that nobody can hide.
+- **Movement:** crawling, jumping and swinging as they are, plus the wait between webs and the charged leap. For the leap you hold attack and the blade shrinks, then let go and it snaps out and launches you.
+- **Weapons:** the blade, a spear, a piercing pistol, a shotgun and a grenade. Everyone starts with a blade.
+- **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. A grenade sticks to a blade, and blasts set off other explosives.
+- **Maps:** the one we have, a pit with bounce pads, a room of loose crates, platforms hanging on chains, and one without gravity. Each round picks another one, with no repeats until all were played. Webs stick to things that move.
+- **Colors:** you choose yours.
+
+### Right after it
+
+- **Modifiers**, each with a normal and a strong level. Most only change a number that's already in the feel file. A few need a small rule, like a shield that takes one hit.
+- **Versus settings and presets:** score to win, speed of the walls, which maps, which weapons.
+- **Waves for 1 to 4 players:** three lives, three waves per map, an upgrade to pick in between. The first enemies are a flyer that charges with a blade, an armored ball that chases you, and a darting shooter. Hurting your friends can be switched off.
+- **More weapons and maps:** a bigger and a double blade, a mine, a rocket launcher, bouncing saws and a laser. Platforms that move, spin and break.
+- **Around the match:** a plain menu, a practice room while you wait, a replay of the last knockout in slow motion, and settings for screen shake and flashes.
+
+### Later
+
+Themed fights and obstacle courses for 1 to 4 players, more variants of guns, a gravity grenade, homing orbs, portals, turrets and wind, more and tougher enemies, difficulty levels that are all open, hats, saved spiders with stats and trade-offs, and room codes.
+
+### Not at all
+
+Teams, public lobbies, chat votes, leaderboards, a map editor, playing across consoles, unlocking things, webs that stick to thin air, and beams that go through every wall.
 
 ## Sources
 

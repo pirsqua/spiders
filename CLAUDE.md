@@ -7,7 +7,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - A physics brawler for 1 to 4 players with web swinging, blades and guns. Several modes later, versus first. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
 - Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
-- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **3, netplay.** The rough client (2b) works, and the owner's notes on how it feels come first.
+- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **2b, the rough client.** It works, and the owner's notes on how it feels come next. After that 2c, then 3, netplay.
 
 ## Rules that are never broken
 
@@ -25,6 +25,8 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 ## Scope
 
 - Don't add weapons, enemies, maps, modes or modifiers until the owner asks for them. Versus is the only mode for now, and a new one is a new file in `sim/src/modes`.
+- `DESIGN.md` section 13 says which features come when. More weapons and maps wait until netplay works.
+- The left stick aims webs and the right stick aims the weapon. A web never moves the weapon, and there's no switch for another layout.
 - Build only the current milestone. Leave room for later features the way `DESIGN.md` section 6 describes, and no further.
 - Don't use names, sprites, sounds, level layouts or text from SpiderHeck or any other game.
 - After a milestone, report what works and what to look at. Whether the game feels good is the owner's call, so give them something to play before changing the feel in a big way.

@@ -51,7 +51,7 @@ cargo run -p client --release                 the game, rough version [2b], fini
 
 1. `cargo test --workspace` and clippy pass. Paste the result, don't summarize from memory.
 2. The "roll back every frame" test passes.
-3. The check on GitHub is green on Windows and Linux for every push. macOS joins on every push once the repo is public. Until then its minutes are limited, so start it by hand once per milestone. A pass on your own machine isn't enough.
+3. The check on GitHub is green on Windows, Linux and macOS for every push. A pass on your own machine isn't enough.
 4. New behaviour in `sim` has a test that fails without it.
 5. `DESIGN.md` still matches the code. Update it in the same change when it doesn't.
 

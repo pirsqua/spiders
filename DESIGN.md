@@ -35,7 +35,7 @@ The rest of this document already follows each of these six.
 | When can we feel the swing? | A rough playable client comes right after milestone 2, before netplay. Whether swinging is fun is the biggest risk, and it's cheaper to change early. |
 | How do three friends connect? | Typed addresses first, over the same network or a free private-network app such as Tailscale. Room codes come later through matchbox, which needs a small server. |
 | Branches | Everything goes straight to `main` until there's a big change to a big project. |
-| Public or private repo? | The owner will make it public. Test minutes are free then, so the Mac check runs on every push like the others. Until then Mac minutes are limited, and it runs by hand, once per milestone. The workflow notices by itself which of the two it is. |
+| Public or private repo? | Public since 27 December 2026. Test minutes are free for public repos, so Windows, Linux and Mac are all checked on every push. If it's ever private again, the workflow notices by itself and leaves the Mac out, because its minutes are limited then. |
 
 ## 2. How the code is split
 

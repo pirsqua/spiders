@@ -11,8 +11,8 @@ knock each other out with a blade. The name is a placeholder.
 **Without installing anything (Windows):** on GitHub, open Actions, then the newest
 "check" run that has a `spiders-windows` file at the bottom. Download it, unzip it and start
 `spiders.exe`. Keep the `data` folder next to it. To get a newer one, choose
-Run workflow and tick "Build the game for Windows instead". It takes about 20
-minutes and uses about 40 of the month's free minutes.
+Run workflow and tick "Build the game for Windows instead". It takes about 15
+minutes.
 
 **From this folder:**
 

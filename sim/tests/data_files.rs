@@ -132,7 +132,7 @@ fn new_values_apply_while_the_match_runs() {
 }
 
 #[test]
-fn an_input_is_six_bytes_and_survives_the_trip() {
+fn an_input_is_eight_bytes_and_survives_the_trip() {
     let mut bot = common::Bot::new(5);
     for _ in 0..500 {
         let input = bot.next();
@@ -142,13 +142,13 @@ fn an_input_is_six_bytes_and_survives_the_trip() {
 
 #[test]
 fn sticks_are_rounded_the_same_way_in_every_direction() {
-    let aim = |x: f32, y: f32| Input::from_sticks(Vec2::ZERO, Vec2::new(x, y), 77, 0).aim;
+    let aim = |x: f32, y: f32| Input::steps(Vec2::new(x, y), 77);
     assert_eq!(aim(1.0, 0.0), 0);
     assert_eq!(aim(0.0, 1.0), AIM_STEPS / 4);
     assert_eq!(aim(-1.0, 0.0), AIM_STEPS / 2);
     assert_eq!(aim(0.0, -1.0), AIM_STEPS / 4 * 3);
     assert_eq!(aim(1.0, -0.0001), 0, "just below right is still right");
     assert_eq!(aim(0.1, 0.1), 77, "a stick at rest keeps the old direction");
-    let full = Input::from_sticks(Vec2::new(5.0, 0.0), Vec2::ZERO, 0, Buttons::WEB);
+    let full = Input::new(Vec2::new(5.0, 0.0), 0, 0, Buttons::WEB);
     assert_eq!((full.move_x, full.move_y, full.buttons), (127, 0, Buttons::WEB));
 }

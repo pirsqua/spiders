@@ -45,8 +45,15 @@ pub fn real_match(players: usize, seed: u64) -> Sim {
 
 const EMPTY_MAP: &str = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
 
+/// Aims the weapon and the web in the same direction.
 pub fn input(stick: [f32; 2], aim: [f32; 2], buttons: u16) -> Input {
-    Input::from_sticks(Vec2::from(stick), Vec2::from(aim), 0, buttons)
+    let aim = Input::steps(Vec2::from(aim), 0);
+    Input::new(Vec2::from(stick), aim, aim, buttons)
+}
+
+/// Shoots webs in another direction than the weapon points.
+pub fn web_input(stick: [f32; 2], aim: [f32; 2], web: [f32; 2], buttons: u16) -> Input {
+    Input { web: Input::steps(Vec2::from(web), 0), ..input(stick, aim, buttons) }
 }
 
 pub fn spider(sim: &Sim, i: usize) -> SpiderView {
@@ -100,6 +107,7 @@ impl Bot {
             self.now.move_x = self.number() as i8;
             self.now.move_y = self.number() as i8;
             self.now.aim = self.number() as u16;
+            self.now.web = self.number() as u16;
             // Webs are held more often than not, so bots get around.
             let jump = if self.number().is_multiple_of(3) { Buttons::JUMP } else { 0 };
             let web = if self.number() % 5 < 3 { Buttons::WEB } else { 0 };

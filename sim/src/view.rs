@@ -27,7 +27,7 @@ pub struct SpiderView {
     pub at: Vec2,
     pub velocity: Vec2,
     pub radius: f32,
-    /// Length 1, where the player points.
+    /// Length 1, where the player wants the weapon to point.
     pub aim: Vec2,
     /// Point and direction of the surface the legs hold, while they hold one.
     pub grip: Option<(Vec2, Vec2)>,
@@ -35,6 +35,8 @@ pub struct SpiderView {
     pub reach: f32,
     /// Where the web sticks, while there is one.
     pub web: Option<Vec2>,
+    /// How far a web can shoot.
+    pub web_range: f32,
     pub blade: BladeView,
     pub hits_left: u8,
     pub limp: bool,
@@ -71,6 +73,7 @@ impl Sim {
                 grip: spider.grip.map(|grip| (grip.point, grip.normal)),
                 reach: spider.feel.crawl.reach,
                 web: spider.web.map(|web| web.anchor),
+                web_range: spider.feel.web.max_length,
                 blade: BladeView { handle, tip, width: spider.feel.blade.width },
                 hits_left: spider.hits_left,
                 limp: spider.limp,

@@ -41,6 +41,8 @@ struct Session {
     /// A different number for every match, so rounds don't repeat.
     seed: u64,
     show_details: bool,
+    /// What everyone pressed last.
+    inputs: Vec<sim::Input>,
 }
 
 /// For testing without a player: `--demo` lets the game play itself,
@@ -113,6 +115,7 @@ fn start(players: usize) -> Result<Session, String> {
         next_look: 0.0,
         seed,
         show_details: false,
+        inputs: Vec::new(),
     })
 }
 
@@ -305,6 +308,7 @@ fn play(
         events.extend(session.game.one_frame(&inputs));
     }
     events.extend(session.game.advance(time.delta_secs(), &inputs));
+    session.inputs = inputs;
     let view = session.game.view();
     session.stage.react(&events, &view);
 }
@@ -321,20 +325,17 @@ fn demo_inputs(view: &sim::View) -> Vec<sim::Input> {
             .unwrap_or(sim::Vec2::X);
         let beat = view.frame + player as u32 * 37;
         let side = there.x.signum();
-        let (aim, buttons) = if there.length() < 5.0 {
-            // Close enough: wave the blade past the other one.
-            let wave = there.y.atan2(there.x) + (beat as f32 * 0.22).sin() * 1.3;
-            let jump = if beat % 50 < 3 { sim::Buttons::JUMP } else { 0 };
-            (sim::Vec2::new(wave.cos(), wave.sin()), jump)
-        } else {
-            let buttons = match beat % 90 {
-                0..=3 => sim::Buttons::JUMP,
-                10..=70 => sim::Buttons::WEB,
-                _ => 0,
-            };
-            (sim::Vec2::new(side * 0.7, 0.7), buttons)
+        // The weapon waves past the other one, and webs go up and towards it.
+        let wave = there.y.atan2(there.x) + (beat as f32 * 0.22).sin() * 1.3;
+        let aim = sim::Input::steps(sim::Vec2::new(wave.cos(), wave.sin()), 0);
+        let web = sim::Input::steps(sim::Vec2::new(side * 0.6, 0.8), 0);
+        let buttons = match beat % 90 {
+            0..=3 => sim::Buttons::JUMP,
+            10..=70 if there.length() > 5.0 => sim::Buttons::WEB,
+            _ => 0,
         };
-        Some(sim::Input::from_sticks(sim::Vec2::new(side, there.y.signum() * 0.4), aim, 0, buttons))
+        let movement = sim::Vec2::new(side, there.y.signum() * 0.4);
+        Some(sim::Input::new(movement, aim, web, buttons))
     };
     (0..view.players.len()).map(|player| input(player).unwrap_or_default()).collect()
 }
@@ -352,9 +353,11 @@ fn paint(
     let seconds = if session.game.paused { 0.0 } else { time.delta_secs().min(0.1) * slow };
     let view = session.game.view();
     let solids = session.game.sim().solids();
-    let aims: Vec<bool> = (0..view.players.len()).map(|i| i < seats.devices.len()).collect();
+    // Everyone who plays on this screen sees where their next web would go.
+    let here = session.inputs.iter().take(seats.devices.len());
+    let next_webs: Vec<sim::Vec2> = here.map(sim::Input::web_direction).collect();
     let room = session.game.sim().room();
-    session.stage.paint(&view, &solids, room, &aims, seconds);
+    session.stage.paint(&view, &solids, room, &next_webs, seconds);
 
     // Show the whole room and a bit of its walls, whatever the window's shape.
     let (mut place, mut projection) = camera.into_inner();
@@ -437,13 +440,15 @@ fn winner(phase: Phase) -> Option<usize> {
 }
 
 fn help(seats: &Seats) -> String {
-    let keyboard = "Keyboard: W A S D to move, mouse to aim, Space to jump, left button for a web";
-    let gamepad = "Gamepad: left stick to move, right stick to aim, left bumper to jump, right bumper for a web";
+    let keyboard = "Keyboard: W A S D to move, Space to jump, mouse to aim the blade\n\
+        Left button: web where the keys point. Right button: web to the mouse.";
+    let gamepad = "Gamepad: left stick to move and aim the web, right stick to aim the blade\n\
+        Left bumper: jump. Right bumper: web.";
     let web = "Hold the web button to swing and reel in. Let go to fly.";
     let join = "Press Space or A to join as";
     let keys = "P pause   . one frame   T slow motion   R restart   F1 details   F11 full screen";
     match seats.devices.len() {
-        0 => format!("{join} {}\n\n{keyboard}\n{gamepad}\n{web}\n\n{keys}", PLAYERS[0].0),
+        0 => format!("{join} {}\n\n{keyboard}\n\n{gamepad}\n\n{web}\n\n{keys}", PLAYERS[0].0),
         1 => format!("{join} {}   |   {keys}", PLAYERS[1].0),
         _ => keys.into(),
     }

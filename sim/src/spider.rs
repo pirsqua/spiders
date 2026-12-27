@@ -184,7 +184,7 @@ impl Spider {
                 events.push(EventKind::WebReleased { spider: me });
             }
         } else if pressed & Buttons::WEB != 0 && self.web.is_none() && self.timers.reload == 0 {
-            events.push(self.shoot_web(me, world));
+            events.push(self.shoot_web(me, input.web_direction(), world));
         }
     }
 
@@ -202,20 +202,20 @@ impl Spider {
         self.set_velocity(world, along * jump.keep + direction * jump.speed);
     }
 
-    fn shoot_web(&mut self, me: usize, world: &mut World) -> EventKind {
+    fn shoot_web(&mut self, me: usize, towards: Vec2, world: &mut World) -> EventKind {
         let from = self.position(world);
         let feel = &self.feel.web;
-        match world.first_solid(from, self.aim, feel.max_length) {
+        match world.first_solid(from, towards, feel.max_length) {
             Some(Surface { point: anchor, .. }) => {
                 let length = math::length(anchor - from).max(feel.min_length);
                 self.web = Some(Web { anchor, length });
-                let tugged = self.velocity(world) + self.aim * feel.tug;
+                let tugged = self.velocity(world) + towards * feel.tug;
                 self.set_velocity(world, tugged);
                 EventKind::WebStuck { spider: me, at: anchor }
             }
             None => {
                 self.timers.reload = math::frames(feel.reload);
-                EventKind::WebMissed { spider: me, towards: self.aim }
+                EventKind::WebMissed { spider: me, towards }
             }
         }
     }

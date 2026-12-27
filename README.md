@@ -31,9 +31,12 @@ After that it starts in a few seconds.
 |---|---|---|
 | Join | Space | A |
 | Move and crawl | W A S D | Left stick |
-| Aim | Mouse | Right stick |
+| Aim the blade | Mouse | Right stick |
 | Jump | Space | Left bumper, left trigger or A |
-| Web: hold to swing and reel in, let go to fly | Left mouse button | Right bumper or trigger |
+| Web: hold to swing and reel in, let go to fly | Left button: where the keys point. Right button: to the mouse | Right bumper or trigger, goes where the left stick points |
+
+The blade stays where you aim it while you web around. With no direction held,
+the web goes straight up. A small ring shows where it would stick.
 
 P pauses, `.` plays one frame while paused, T is slow motion, R restarts, F1
 shows details, F11 is full screen and Esc quits.

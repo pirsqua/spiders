@@ -3,7 +3,6 @@
 use bevy::prelude::*;
 use sim::{Buttons, Input};
 
-/// The mouse aims from the spider, the right stick just points.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Device {
     KeyboardAndMouse,
@@ -14,7 +13,7 @@ pub enum Device {
 #[derive(Resource, Default)]
 pub struct Seats {
     pub devices: Vec<Device>,
-    /// Where each player aimed last, for when the stick is let go.
+    /// Where each player's weapon pointed last, for when the stick is let go.
     aims: Vec<u16>,
 }
 
@@ -70,6 +69,12 @@ impl Seats {
     }
 }
 
+/// Where a web goes when the stick or the keys point nowhere: straight up.
+const WEB_AT_REST: u16 = sim::AIM_STEPS / 4;
+
+/// The mouse aims the weapon, and never anything else unless you ask for it:
+/// the left button shoots a web where the keys point, so the weapon can stay on
+/// an enemy. The right button shoots it at the mouse, for a precise shot.
 fn read_keyboard(
     keys: &ButtonInput<KeyCode>,
     mouse: &ButtonInput<MouseButton>,
@@ -83,13 +88,16 @@ fn read_keyboard(
         axis([KeyCode::KeyA, KeyCode::ArrowLeft], [KeyCode::KeyD, KeyCode::ArrowRight]),
         axis([KeyCode::KeyS, KeyCode::ArrowDown], [KeyCode::KeyW, KeyCode::ArrowUp]),
     );
-    let web = mouse.pressed(MouseButton::Left) || keys.pressed(KeyCode::ShiftLeft);
+    let to_keys = mouse.pressed(MouseButton::Left) || keys.pressed(KeyCode::ShiftLeft);
+    let to_mouse = mouse.pressed(MouseButton::Right) && !to_keys;
+    let aim = Input::steps(aim, previous_aim);
+    let web = if to_mouse { aim } else { Input::steps(movement, WEB_AT_REST) };
     let buttons = pressed(Buttons::JUMP, keys.pressed(KeyCode::Space))
-        | pressed(Buttons::WEB, web)
-        | pressed(Buttons::USE, mouse.pressed(MouseButton::Right));
-    Input::from_sticks(movement, aim, previous_aim, buttons)
+        | pressed(Buttons::WEB, to_keys || to_mouse);
+    Input::new(movement, aim, web, buttons)
 }
 
+/// The left stick moves and aims the web, the right stick aims the weapon.
 fn read_gamepad(pad: &Gamepad, previous_aim: u16) -> Input {
     let stick = |x, y| {
         let read = |axis| pad.get(axis).unwrap_or(0.0);
@@ -100,12 +108,13 @@ fn read_gamepad(pad: &Gamepad, previous_aim: u16) -> Input {
     movement.x += dpad(GamepadButton::DPadLeft, GamepadButton::DPadRight);
     movement.y += dpad(GamepadButton::DPadDown, GamepadButton::DPadUp);
     let aim = stick(GamepadAxis::RightStickX, GamepadAxis::RightStickY);
+    let (aim, web) = (Input::steps(aim, previous_aim), Input::steps(movement, WEB_AT_REST));
 
     let jump = [GamepadButton::LeftTrigger, GamepadButton::LeftTrigger2, GamepadButton::South];
-    let web = [GamepadButton::RightTrigger, GamepadButton::RightTrigger2];
-    let buttons =
-        pressed(Buttons::JUMP, pad.any_pressed(jump)) | pressed(Buttons::WEB, pad.any_pressed(web));
-    Input::from_sticks(movement, aim, previous_aim, buttons)
+    let shoot = [GamepadButton::RightTrigger, GamepadButton::RightTrigger2];
+    let buttons = pressed(Buttons::JUMP, pad.any_pressed(jump))
+        | pressed(Buttons::WEB, pad.any_pressed(shoot));
+    Input::new(movement, aim, web, buttons)
 }
 
 fn pressed(button: u16, is_pressed: bool) -> u16 {
@@ -137,6 +146,30 @@ mod tests {
         assert_eq!((input.move_x, input.move_y), (-127, 0));
         assert_eq!(input.aim, sim::AIM_STEPS / 4);
         assert!(input.holds(Buttons::WEB) && input.holds(Buttons::JUMP));
+    }
+
+    #[test]
+    fn a_gamepad_webs_one_way_and_keeps_the_weapon_on_the_other() {
+        let enemy = (GamepadAxis::RightStickX, 1.0);
+        let away = [(GamepadAxis::LeftStickX, -0.7), (GamepadAxis::LeftStickY, 0.7), enemy];
+        let input = read_gamepad(&pad(&[GamepadButton::RightTrigger], &away), 0);
+        assert_eq!((input.aim, input.web), (0, sim::AIM_STEPS / 8 * 3));
+        let input = read_gamepad(&pad(&[GamepadButton::RightTrigger], &[enemy]), 0);
+        assert_eq!((input.aim, input.web), (0, WEB_AT_REST));
+    }
+
+    #[test]
+    fn the_left_button_webs_along_the_keys_and_the_right_one_to_the_mouse() {
+        let enemy = sim::Vec2::new(5.0, 0.0);
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::KeyA);
+        for (button, web) in [(MouseButton::Left, sim::AIM_STEPS / 2), (MouseButton::Right, 0)] {
+            let mut mouse = ButtonInput::default();
+            mouse.press(button);
+            let input = read_keyboard(&keys, &mouse, enemy, 0);
+            assert!(input.holds(Buttons::WEB));
+            assert_eq!((input.aim, input.web), (0, web), "{button:?}");
+        }
     }
 
     #[test]

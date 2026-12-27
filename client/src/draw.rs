@@ -145,14 +145,15 @@ impl Stage {
         }
     }
 
-    /// Paints one picture. `seconds` is how much time passed since the last
-    /// one, 0 while the game is paused.
+    /// Paints one picture. `next_webs` is where the players on this screen would
+    /// shoot a web right now. `seconds` is how much time passed since the last
+    /// picture, 0 while the game is paused.
     pub fn paint(
         &mut self,
         view: &View,
         solids: &[SolidView],
         room: Vec2,
-        aims: &[bool],
+        next_webs: &[Vec2],
         seconds: f32,
     ) {
         if self.walls.solids != solids {
@@ -183,15 +184,30 @@ impl Stage {
             let player = owner(view, i);
             let ink = PLAYERS[player % PLAYERS.len()].1;
             paint_spider(&mut painter, spider, &self.memories[i].legs, ink);
-            if aims.get(player).copied().unwrap_or(false) && !spider.limp {
+            if let Some(direction) = next_webs.get(player).filter(|_| !spider.limp) {
                 for step in 0..4 {
                     let dot = spider.at + spider.aim * (3.2 + 0.7 * step as f32);
                     painter.glow(dot, 0.16, ink.bright(1.6 - 0.35 * step as f32));
+                }
+                if spider.web.is_none() {
+                    self.paint_next_web(&mut painter, spider, *direction, ink);
                 }
             }
         }
         self.effects.paint(&mut painter);
         self.painter = painter;
+    }
+
+    /// A small target where the next web would stick, if it's close enough.
+    fn paint_next_web(&self, painter: &mut Painter, spider: &SpiderView, to: Vec2, ink: Ink) {
+        let distance = self.walls.distance(spider.at, to, spider.web_range);
+        let end = spider.at + to * distance;
+        if distance < spider.web_range {
+            painter.ring(end, 0.3, 0.14, ink.mix(WHITE, 0.4).bright(1.4));
+            painter.circle(end, 0.05, ink.mix(WHITE, 0.6).bright(1.6));
+        }
+        let start = spider.at + to * (spider.radius * 1.8).min(distance);
+        painter.beam(start, end, 0.05, ink.bright(0.5), ink.bright(0.12));
     }
 
     /// Everything that shines right now.

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{input, run, scene, spider};
+use common::{input, run, scene, spider, web_input};
 use sim::{Buttons, EventKind, Vec2};
 
 const HOLD: u16 = Buttons::WEB;
@@ -26,6 +26,34 @@ fn a_swing_keeps_its_height() {
     assert!(tops.len() >= 8, "it didn't swing: {tops:?}");
     let lost = tops[0] - tops[tops.len() - 1];
     assert!(lost.abs() < 0.1, "tops went from {} to {}", tops[0], tops[tops.len() - 1]);
+}
+
+/// You need to be able to keep the weapon on an enemy while you web away.
+#[test]
+fn a_web_never_moves_the_weapon() {
+    let mut sim = scene([60.0, 24.0], &[[20.0, 0.0]], "", "");
+    let to_the_enemy = Vec2::X;
+    // It starts pointing at the middle of the room, so let it turn first.
+    run(&mut sim, 30, &[input([0.0, 0.0], [1.0, 0.0], 0)]);
+    let mut stuck = 0;
+    for frame in 0..240 {
+        // Shoots, reels in and lets go, again and again, to the upper left.
+        let buttons = if frame % 55 < 40 { HOLD } else { 0 };
+        let away = web_input([-1.0, 0.0], [1.0, 0.0], [-1.0, 1.0], buttons);
+        for event in run(&mut sim, 1, &[away]) {
+            if let EventKind::WebStuck { at, .. } = event {
+                assert!(at.x < spider(&sim, 0).at.x, "the web went the wrong way");
+                stuck += 1;
+            }
+        }
+        let spider = spider(&sim, 0);
+        assert_eq!(spider.aim, to_the_enemy);
+        let blade = (spider.blade.tip - spider.blade.handle).normalize();
+        let off = blade.dot(to_the_enemy).clamp(-1.0, 1.0).acos();
+        assert!(off < 0.06, "the blade was {off} off in frame {frame}");
+    }
+    assert!(stuck >= 3, "only {stuck} webs");
+    assert!(spider(&sim, 0).at.x < 0.0, "it should be far away by now");
 }
 
 #[test]

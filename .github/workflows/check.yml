@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       windows_game:
-        description: Also build the game for Windows
+        description: Build the game for Windows instead
         type: boolean
         default: false
 
@@ -24,11 +24,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.event_name }}-${{ inputs.mac }}-${{ inputs.windows_game }}
   cancel-in-progress: true
 
 jobs:
   same-result:
+    if: ${{ !inputs.windows_game }}
     strategy:
       fail-fast: false
       matrix:

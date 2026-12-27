@@ -29,6 +29,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - Don't use names, sprites, sounds, level layouts or text from SpiderHeck or any other game.
 - After a milestone, report what works and what to look at. Whether the game feels good is the owner's call, so give them something to play before changing the feel in a big way.
 - Commit to `main`. The owner doesn't want branches until there's a big change to a big project.
+- Commits carry the owner's name and the email already used in this repo, as author and committer. No Claude author, no `Co-Authored-By`, no "Generated with" line and no session link, in commits, tags or pull requests.
 
 ## Commands
 

@@ -1,8 +1,9 @@
 # Checks that every system gets the same result, and builds the Windows game.
 #
-# Linux and Windows run on every push that touches code. The repo is private and
-# a Mac minute counts ten times, so the Mac only runs when it's asked for:
-# Actions > check > Run workflow > tick "mac". Do that once per milestone.
+# Linux and Windows run on every push that touches code. So does the Mac when the
+# repo is public, because then it's free. In a private repo a Mac minute counts
+# ten times, so there it only runs when it's asked for, once per milestone:
+# Actions > check > Run workflow > tick "mac".
 name: check
 
 on:
@@ -33,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON(inputs.mac && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        system: ${{ fromJSON((inputs.mac || !github.event.repository.private) && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     steps:

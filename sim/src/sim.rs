@@ -3,8 +3,9 @@
 use crate::data::{Feel, GameData, Map, RoundRules};
 use crate::event::{Event, EventKind};
 use crate::input::{Buttons, Input};
+use crate::modes::{Mode, Outcome};
 use crate::rng::Rng;
-use crate::round::{self, Phase, Player};
+use crate::round::{Phase, Player};
 use crate::spider::Spider;
 use crate::weapons::{self, Before};
 use crate::world::{Scratch, World};
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchConfig {
     pub seed: u64,
+    pub mode: Mode,
     /// File name of the map, without `.toml`.
     pub map: String,
     /// One entry per player, in the order of the inputs. Any number works.
@@ -320,11 +322,16 @@ impl Sim {
             return;
         }
         let State { players, spiders, .. } = &mut self.state;
-        let standing = players.iter().enumerate().filter_map(|(i, player)| {
+        let is_standing = |(i, player): (usize, &Player)| {
             let spider = &spiders[player.spider?];
             (!spider.limp).then_some(i)
-        });
-        let Some(winner) = round::decide(standing, players.len()) else { return };
+        };
+        let standing: Vec<usize> = players.iter().enumerate().filter_map(is_standing).collect();
+        let winner = match self.config.mode.decide(&standing, players.len()) {
+            None => return,
+            Some(Outcome::Won(player)) => Some(player),
+            Some(Outcome::Draw) => None,
+        };
         events.push(EventKind::RoundOver { winner });
         if let Some(winner) = winner {
             players[winner].wins += 1;

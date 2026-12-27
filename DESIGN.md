@@ -1,8 +1,8 @@
 # Design
 
-A physics brawler for 2 to 4 players: spiders that swing on webs, crawl on any surface and fight with blades and guns, against each other or together against waves. The mechanics are heavily inspired by SpiderHeck. Every name, drawing, map and sound is our own.
+A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any surface and fight with blades and guns, against each other or together against waves. The mechanics are heavily inspired by SpiderHeck. Every name, drawing, map and sound is our own.
 
-This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is one spider type, one blade and one map that feel good and stay in sync online. More content comes after that.
+This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
 Status: milestones 1, 2 and 2b are done. Next is netplay (3), after the owner has tried the swing. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
@@ -19,16 +19,18 @@ The rest of this document already follows each of these six.
 5. **"One spider" means one spider type.** Milestone 2 still runs two of them, because a blade needs something to hit.
 6. **Bevy's GGRS plugin is out.** The newest `bevy_ggrs` (0.22.0) supports Bevy 0.19, not 0.20. We don't need it: `net` drives GGRS directly and Bevy only draws.
 
-### Settled with the owner on 26 December 2026
+### Settled with the owner on 26 and 27 December 2026
 
 | Question | Answer |
 |---|---|
+| How many players, and which modes? | 1 to 4 players. There will be several modes for 1 to 4, like waves of enemies, plus versus for 2 to 4. **Versus comes first**, and nothing else gets built before it's good. Which modes and features follow is being researched and decided separately. |
+| How should it look? | Neon on black: glowing colors, strong light, big explosions and lots of particles. Section 10 has the details. |
 | What are "mods"? | Match modifiers like SpiderHeck's, added by the owner as data files. Players don't write their own. Section 6 is built on this. |
 | Maps | Easy to add, but very low priority. One file per map is enough for now, with no editor. |
 | When can we feel the swing? | A rough playable client comes right after milestone 2, before netplay. Whether swinging is fun is the biggest risk, and it's cheaper to change early. |
 | How do three friends connect? | Typed addresses first, over the same network or a free private-network app such as Tailscale. Room codes come later through matchbox, which needs a small server. |
 | Branches | Everything goes straight to `main` until there's a big change to a big project. |
-| Mac test minutes | The repo is private, so Mac minutes on GitHub are limited. Windows and Linux run on every push, and the Mac check runs by hand, once per milestone. |
+| Public or private repo? | The owner will make it public. Test minutes are free then, so the Mac check runs on every push like the others. Until then Mac minutes are limited, and it runs by hand, once per milestone. The workflow notices by itself which of the two it is. |
 
 ## 2. How the code is split
 
@@ -127,6 +129,8 @@ sim.events() -> &[Event]      // web stuck, blade clash, knockout
 sim.reload(&GameData)         // new feel values, offline only
 ```
 
+`MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the map and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice.
+
 Internally there are three parts. **State** is copied and hashed. **Scratch** is Rapier's memory, which can be thrown away at any time. **Rules** are the data files, which don't change during a round.
 
 ### Input
@@ -211,7 +215,7 @@ None of these get built in the first six milestones. The last column is what mil
 | Saved players | A profile file holds a name, a spider and colors. The parts that affect play go into the match setup, which everyone receives. | `MatchConfig` holds one `PlayerSetup` per slot from the start. |
 | Characters with trade-offs | A spider file changes feel values: heavier body, shorter web, stronger blade. | Each spider has **its own copy of the feel values** in the state. No rule reads the shared file directly. |
 | More weapons and guns | Each weapon type is one module in `sim` plus a data file. | The blade goes through the same weapon interface that guns will use. |
-| Co-op waves | Enemies are sim objects with their own logic. | The state separates "spider" from "player", so an enemy can use the same body. |
+| Modes for 1 to 4 players, like waves of enemies | Each mode is one file in `sim/src/modes` that decides when a round ends and, later, what appears in it. Enemies are sim objects with their own logic. | The mode is part of the match setup. The state separates "spider" from "player", so an enemy can use the same body. |
 | Consoles | A new client and new file and network layers around the same `sim`. | `sim` has no operating system calls at all. |
 
 For one player's values, the order is: feel file, then spider type, then the player's own setup, then match modifiers. The result is worked out at the start of a round and is part of the hashed state, so a mismatch shows up at once.
@@ -261,7 +265,7 @@ The client may see a hit that turns out not to have happened. Every event carrie
 
 ```
 header      format version, build version, compiler, target
-match       seed, map, players, modifiers
+match       seed, mode, map, players, modifiers
 data        a copy of every data file used
 inputs      one entry per frame, only what changed, compressed
 hashes      one every 60 frames, plus the last frame
@@ -302,7 +306,17 @@ Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the v
 
 There's no menu yet. Two spiders are in from the start, and any device joins by pressing jump: the keyboard with the mouse, or a gamepad. A seat that nobody took stands still, as something to practice on. A third device starts a new match with three.
 
-All shapes go through a small painter of our own (`client/src/paint.rs`) that turns circles, lines and boxes into one list of colored triangles. Bevy only puts that list on the screen. That keeps us independent of most of Bevy's drawing code, which changes with every version.
+### The look
+
+Black background, and everything that matters glows. The rules for it:
+
+- **Light comes from things that happen.** Blades, webs, spiders, sparks and explosions are light sources. The map itself is dark, and its edges light up in the color of whatever is near.
+- **Each player has one neon color**, used for the body, the blade, its trail and the explosion when that spider goes down. You should always be able to find yourself.
+- **Big moments are loud:** a knockout is a flash, a shockwave and a rain of sparks. Small ones, like a landing, are quiet, so the screen stays readable with four players on it.
+- **It's only for show.** Effects read the view and the events, and never flow back into the sim. Nobody's game may depend on what a spark does.
+- **The drawing is ours.** The style is the one we like in SpiderHeck, but no shape, map or effect is copied from it.
+
+All shapes go through a small painter of our own (`client/src/paint.rs`) that turns circles, lines and boxes into one list of colored triangles. A color can be brighter than white, and Bevy's bloom filter turns that extra brightness into glow. Apart from that, Bevy only puts the list on the screen. That keeps us independent of most of its drawing code, which changes with every version.
 
 Pause, single frames, slow motion and live feel values are there from the first version, because tuning the feel is the point of it.
 
@@ -312,8 +326,8 @@ Pause, single frames, slow motion and live feel values are there from the first 
 |---|---|---|
 | 1 | This file and `CLAUDE.md` | Approved, 26 December 2026 |
 | 2 | `sim` with crawling, swinging, one blade, one map | Tests show a spider circling a room by floor, wall and ceiling, a swing that keeps its speed, a blade knockout, and a save and load that changes nothing. Hashes match for 1, 2, 4 and 8 spiders. |
-| 2b | A rough playable client: two players on one screen, plain shapes, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
-| 3 | `net` with netspike ported, and CI | Four peers stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss. Windows, macOS (ARM) and Linux (x86-64 and ARM) print the same hashes, or CI fails. The Mac part runs once per milestone. A deliberate one-bit nudge makes CI fail, which proves that the check works. |
+| 2b | A rough playable client: two players on one screen, a first neon look, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
+| 3 | `net` with netspike ported, and CI | Four peers stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss. Windows, macOS (ARM) and Linux (x86-64 and ARM) print the same hashes, or CI fails. A deliberate one-bit nudge makes CI fail, which proves that the check works. |
 | 4 | Replays | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
 | 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. It takes the harness commands. |
@@ -325,7 +339,7 @@ From milestone 2 on, every change runs a "roll back every frame" test: save, ste
 - **Feel is the biggest risk, and tests can't judge it.** I can't tell you whether swinging is fun. That's why the rough client comes before netplay.
 - **Windows, Mac and Linux agree today**, but only for what the test matches do. Anything new, like a second weapon, has to join those matches.
 - **Real home connections are unproven.** The netspike results came from four peers on one computer.
-- **Rapier may hide more traps like the hinge limit.** That's why CI compares systems on every push, with the Mac joining once per milestone, and why new physics features get a hash run before we build on them.
+- **Rapier may hide more traps like the hinge limit.** That's why CI compares systems on every push, and why new physics features get a hash run before we build on them.
 - **Playing more than 270 ms apart** will slow the game down. Netspike ran about 15% slow at that distance.
 
 ## Sources

@@ -1,7 +1,9 @@
 //! Helpers for the tests: small scenes, simple inputs, and bots.
 #![allow(dead_code)] // every test file uses a different part of this
 
-use sim::{Buttons, EventKind, GameData, Input, MatchConfig, PlayerSetup, Sim, SpiderView, Vec2};
+use sim::{
+    Buttons, EventKind, GameData, Input, MatchConfig, Mode, PlayerSetup, Sim, SpiderView, Vec2,
+};
 
 const FEEL: &str = include_str!("../fixtures/feel.toml");
 const MAP: &str = include_str!("../fixtures/map.toml");
@@ -27,7 +29,7 @@ pub fn data(map: &str, changes: &str) -> GameData {
 
 pub fn config(map: &str, players: usize, seed: u64) -> MatchConfig {
     let player = PlayerSetup { spider: "basic".into() };
-    MatchConfig { seed, map: map.into(), players: vec![player; players] }
+    MatchConfig { seed, mode: Mode::Versus, map: map.into(), players: vec![player; players] }
 }
 
 /// A match on a map written in the test itself. `spawns` decides how many play.

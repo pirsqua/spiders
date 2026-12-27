@@ -18,8 +18,8 @@ pub struct Seats {
     aims: Vec<u16>,
 }
 
-/// As many as the first map has places for.
-const MOST_PLAYERS: usize = 8;
+/// The sim can take more. The game is meant for up to four.
+const MOST_PLAYERS: usize = 4;
 
 impl Seats {
     /// Gives a seat to every device that just pressed its jump button.

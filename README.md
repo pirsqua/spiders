@@ -1,6 +1,6 @@
 # Spiders
 
-A physics brawler for a few friends: swing on webs, crawl on every surface, and
+A physics brawler for 1 to 4 players: swing on webs, crawl on every surface, and
 knock each other out with a blade. The name is a placeholder.
 
 - [DESIGN.md](DESIGN.md) explains how the game is built and why.

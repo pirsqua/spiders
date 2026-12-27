@@ -15,6 +15,7 @@ mod hash;
 mod input;
 mod joints;
 mod math;
+mod modes;
 mod rng;
 mod round;
 mod sim;
@@ -29,6 +30,7 @@ pub use data::{
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};
+pub use modes::Mode;
 pub use round::Phase;
 pub use sim::{MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
 pub use view::{BladeView, PlayerView, SolidView, SpiderView, View};

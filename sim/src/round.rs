@@ -1,4 +1,4 @@
-//! Who is in the match, who is still standing, and who won.
+//! Who is in the match, and what the match is doing right now.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,15 +28,4 @@ pub struct Player {
     pub spider: Option<usize>,
     pub wins: u32,
     pub gone: bool,
-}
-
-/// Whether the last knockouts decided the round, and who won it. With a single
-/// player there's nobody to beat, so a round lasts until they're out.
-pub fn decide(standing: impl Iterator<Item = usize>, players: usize) -> Option<Option<usize>> {
-    let mut standing = standing.fuse();
-    match (standing.next(), standing.next()) {
-        (None, _) => Some(None),
-        (Some(last), None) if players > 1 => Some(Some(last)),
-        _ => None,
-    }
 }

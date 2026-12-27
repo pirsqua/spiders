@@ -1,7 +1,7 @@
 //! Runs the sim at its own fixed speed, whatever the screen does.
 
 use sim::{BladeView, SpiderView};
-use sim::{Event, GameData, Input, MatchConfig, Phase, PlayerSetup, SetupError, Sim, View};
+use sim::{Event, GameData, Input, MatchConfig, Mode, Phase, PlayerSetup, SetupError, Sim, View};
 
 const FRAME: f32 = 1.0 / sim::FRAMES_PER_SECOND as f32;
 
@@ -109,7 +109,7 @@ impl Game {
 
 fn setup(players: usize, seed: u64) -> MatchConfig {
     let player = PlayerSetup { spider: "basic".into() };
-    MatchConfig { seed, map: "first".into(), players: vec![player; players] }
+    MatchConfig { seed, mode: Mode::Versus, map: "first".into(), players: vec![player; players] }
 }
 
 fn between(before: &SpiderView, now: &SpiderView, share: f32) -> SpiderView {

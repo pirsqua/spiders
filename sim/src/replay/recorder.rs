@@ -10,7 +10,9 @@ use alloc::vec::Vec;
 const AFTER_THE_MATCH: u32 = FRAMES_PER_SECOND;
 
 /// Gets every frame of a match and hands out bytes. Joined together, they're the
-/// replay, so a file can be written bit by bit.
+/// replay, so a file can be written bit by bit. A copy goes on by itself, for a
+/// match that goes back in time.
+#[derive(Clone)]
 pub struct Recorder {
     players: usize,
     /// How many frames have been recorded.

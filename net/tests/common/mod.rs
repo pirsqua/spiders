@@ -1,0 +1,249 @@
+//! Several machines in one test, on a pretend network. Time only passes when a
+//! test says so, so a minute of play takes a few seconds.
+#![allow(dead_code)] // every test file uses a different part of this
+
+/// The frozen data and the bots of the sim's own tests.
+#[path = "../../../sim/tests/common/mod.rs"]
+pub mod sim_tests;
+
+pub use net::Conditions;
+use net::{Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
+use net::{Stage, Table, Transport};
+use sim::{Event, GameData, Input, Mode, PlayerSetup};
+use sim_tests::Bot;
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+/// How finely time is cut. Every machine draws its pictures at its own pace.
+const TICK: Duration = Duration::from_millis(1);
+const PICTURES_PER_SECOND: [f64; 4] = [60.0, 144.0, 90.0, 75.0];
+
+pub const BUILD: &str = "test build";
+
+pub const fn ms(milliseconds: u64) -> Duration {
+    Duration::from_millis(milliseconds)
+}
+
+/// The connections from the plan: about 100, 175 and 270 ms there and back.
+pub const GOOD: Conditions =
+    Conditions { delay: ms(40), jitter: ms(20), loss: 0.03, repeats: 0.01 };
+pub const FAIR: Conditions =
+    Conditions { delay: ms(75), jitter: ms(30), loss: 0.08, repeats: 0.01 };
+pub const BAD: Conditions =
+    Conditions { delay: ms(120), jitter: ms(40), loss: 0.10, repeats: 0.01 };
+
+pub fn data() -> GameData {
+    const EMPTY_MAP: &str = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
+    sim_tests::data(EMPTY_MAP, "")
+}
+
+pub fn address(machine: usize) -> SocketAddr {
+    SocketAddr::from(([10, 0, 0, machine as u8 + 1], 7777))
+}
+
+pub fn me(name: &str, players: usize) -> Me {
+    let player = PlayerSetup { spider: "basic".into() };
+    Me { name: name.into(), build: BUILD.into(), players: vec![player; players] }
+}
+
+pub fn table(seats: usize) -> Table {
+    Table { seed: 5, mode: Mode::Versus, map: "first".into(), seats }
+}
+
+/// One computer, with bots at the controls.
+pub struct Machine {
+    pub game: OnlineGame,
+    bots: Vec<Bot>,
+    /// A person instead of the bots: what they press right now.
+    pub hands: Option<Input>,
+    /// How fast its clock runs. Real ones differ a little.
+    pub clock: f64,
+    /// Stands still when this is off, like someone who pulled the plug.
+    pub on: bool,
+    picture_every: Duration,
+    next_picture: Duration,
+    last_picture: Duration,
+    pub frames: u32,
+    /// The most frames that were played for one picture.
+    pub most_at_once: u32,
+    /// The hash of every final frame.
+    pub hashes: BTreeMap<u32, u64>,
+    pub events: Vec<Event>,
+    pub departures: Vec<Departure>,
+}
+
+impl Machine {
+    pub fn new(game: OnlineGame, number: usize, players: usize) -> Self {
+        let pictures = PICTURES_PER_SECOND[number % PICTURES_PER_SECOND.len()];
+        Machine {
+            game,
+            bots: (0..players).map(|i| Bot::new((number * 100 + i + 1) as u64)).collect(),
+            hands: None,
+            clock: 1.0,
+            on: true,
+            picture_every: Duration::from_secs_f64(1.0 / pictures),
+            next_picture: ms(3 * number as u64),
+            last_picture: Duration::ZERO,
+            frames: 0,
+            most_at_once: 0,
+            hashes: BTreeMap::new(),
+            events: Vec::new(),
+            departures: Vec::new(),
+        }
+    }
+
+    fn picture(&mut self, now: Duration) {
+        self.next_picture += self.picture_every;
+        // The bots turn their aim all the time, so every guess is wrong.
+        let bots = self.bots.iter_mut().map(Bot::next);
+        let inputs: Vec<Input> = bots.map(|bot| self.hands.unwrap_or(bot)).collect();
+        let elapsed = (now - self.last_picture).mul_f64(self.clock);
+        let update = self.game.update(elapsed, &inputs);
+        self.last_picture = now;
+        self.frames += update.frames;
+        self.most_at_once = self.most_at_once.max(update.frames);
+        self.events.extend(update.events);
+        self.departures.extend(update.departures);
+        if let Stage::Playing(session) = self.game.stage() {
+            let known = self.hashes.last_key_value().map_or(0, |(frame, _)| frame + 1);
+            let new = known..=session.final_frame();
+            self.hashes.extend(new.filter_map(|it| Some((it, session.final_hash(it)?))));
+        }
+    }
+
+    /// The running match.
+    pub fn session(&self) -> &Session {
+        match self.game.stage() {
+            Stage::Playing(session) => session,
+            Stage::Ended(reason) => panic!("the match is over: {reason}"),
+            _ => panic!("the match hasn't started"),
+        }
+    }
+
+    pub fn end(&self) -> Option<&EndReason> {
+        match self.game.stage() {
+            Stage::Ended(reason) => Some(reason),
+            _ => None,
+        }
+    }
+}
+
+/// All machines together, and the network between them.
+pub struct Party {
+    pub network: FakeNetwork,
+    pub machines: Vec<Machine>,
+    pub now: Duration,
+}
+
+impl Party {
+    /// An empty room. Machines get in through `open` and `join`.
+    pub fn new(seed: u64, conditions: Conditions) -> Self {
+        let network = FakeNetwork::new(seed, conditions);
+        Party { network, machines: Vec::new(), now: Duration::ZERO }
+    }
+
+    pub fn open(&mut self, players: usize, seats: usize, settings: Settings) {
+        let me = me("Opener", players);
+        let transport = Box::new(self.network.connect(address(0)));
+        let game = OnlineGame::open(transport, data(), me, table(seats), settings);
+        self.machines.push(Machine::new(game, 0, players));
+    }
+
+    pub fn join(&mut self, me: Me, data: GameData, settings: Settings) {
+        let transport = Box::new(self.network.connect(address(self.machines.len())));
+        self.join_through(transport, me, data, settings);
+    }
+
+    pub fn join_through(
+        &mut self,
+        transport: Box<dyn Transport>,
+        me: Me,
+        data: GameData,
+        settings: Settings,
+    ) {
+        let (number, players) = (self.machines.len(), me.players.len());
+        let game = OnlineGame::join(transport, data, me, address(0), settings);
+        let mut machine = Machine::new(game, number, players);
+        machine.last_picture = self.now;
+        machine.next_picture = self.now;
+        self.machines.push(machine);
+    }
+
+    /// A match that has started, with this many players on each machine.
+    pub fn playing(players: &[usize], conditions: Conditions) -> Self {
+        Self::playing_with(players, 1, conditions, |_| Settings::default())
+    }
+
+    pub fn playing_with(
+        players: &[usize],
+        seed: u64,
+        conditions: Conditions,
+        settings: impl Fn(usize) -> Settings,
+    ) -> Self {
+        let mut party = Party::new(seed, conditions);
+        party.open(players[0], players.iter().sum(), settings(0));
+        for (i, players) in players.iter().enumerate().skip(1) {
+            party.join(me(&format!("Guest {i}"), *players), data(), settings(i));
+        }
+        party.run_until("everyone is in the lobby", |party| party.in_lobby() == players.len());
+        party.machines[0].game.start();
+        party.run_until("the match has started", |party| {
+            party.machines.iter().all(|it| matches!(it.game.stage(), Stage::Playing(_)))
+        });
+        party
+    }
+
+    pub fn in_lobby(&self) -> usize {
+        match self.machines[0].game.stage() {
+            Stage::Lobby(lobby) => lobby.len(),
+            _ => 0,
+        }
+    }
+
+    pub fn tick(&mut self) {
+        self.now += TICK;
+        self.network.pass_time(TICK);
+        for machine in &mut self.machines {
+            if machine.on && machine.next_picture <= self.now {
+                machine.picture(self.now);
+            }
+        }
+    }
+
+    pub fn run(&mut self, time: Duration) {
+        let end = self.now + time;
+        while self.now < end {
+            self.tick();
+        }
+    }
+
+    pub fn run_until(&mut self, what: &str, done: impl Fn(&Party) -> bool) {
+        let limit = self.now + Duration::from_secs(20);
+        while !done(self) {
+            assert!(self.now < limit, "waited 20 seconds, but not yet: {what}");
+            self.tick();
+        }
+    }
+
+    pub fn end_of(&self, machine: usize) -> String {
+        self.machines[machine].end().map(ToString::to_string).unwrap_or_default()
+    }
+
+    /// Checks that these machines had the same game in every final frame, and
+    /// returns how many frames that were.
+    pub fn assert_in_sync(&self, machines: &[usize]) -> u32 {
+        let first = &self.machines[machines[0]].hashes;
+        let mut last = u32::MAX;
+        for other in machines {
+            let hashes = &self.machines[*other].hashes;
+            let end = *hashes.last_key_value().expect("nothing was played").0;
+            assert_eq!(hashes.len() as u32, end + 1, "machine {other} skipped a frame");
+            let differs =
+                first.iter().find(|(it, hash)| hashes.get(it).is_some_and(|h| h != *hash));
+            assert_eq!(differs, None, "machines {} and {other} differ", machines[0]);
+            last = last.min(end);
+        }
+        last
+    }
+}

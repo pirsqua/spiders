@@ -5,8 +5,11 @@
 //! once the real one is there. That's called rollback, and the GGRS library
 //! does the bookkeeping for it.
 //!
-//! A match passes through these files:
+//! From the outside there's one thing to use, [`OnlineGame`]. Inside, a match
+//! passes through these files:
 //!
+//! - `lobby.rs`: one player opens the match, the others join.
+//! - `check.rs`: everyone makes sure to reach everyone and to have the same game.
 //! - `session.rs`: the running match, with `peer.rs` for each other machine.
 //! - `rollback.rs`: the only file that talks to GGRS.
 //! - `timeline.rs`: plays the frames, saves them and goes back. `events.rs`
@@ -15,9 +18,12 @@
 //! `net` knows nothing about the rules of the game. It never opens a file, and
 //! it doesn't look at the clock: the caller says how much time has passed.
 
+mod check;
 mod events;
 mod fake;
+mod game;
 mod inputs;
+mod lobby;
 pub mod packet;
 mod peer;
 mod reason;
@@ -29,6 +35,8 @@ mod timeline;
 mod transport;
 
 pub use fake::{Conditions, FakeNetwork, FakeTransport};
+pub use game::{OnlineGame, Stage};
+pub use lobby::{Me, Table};
 pub use packet::{Drift, LobbyEntry, MatchMessage, Refusal};
 pub use reason::EndReason;
 pub use report::DriftReport;

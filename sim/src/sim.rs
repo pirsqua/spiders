@@ -65,6 +65,10 @@ pub(crate) struct State {
 pub struct Snapshot(State);
 
 impl Snapshot {
+    pub fn frame(&self) -> u32 {
+        self.0.frame
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         postcard::to_allocvec(&self.0).expect("writing to memory never fails")
     }
@@ -78,6 +82,7 @@ impl Snapshot {
 
 /// The parts of the data that this match uses. They don't change during a
 /// match, except when a feel file is reloaded offline.
+#[derive(Clone)]
 pub(crate) struct Rules {
     pub map: Map,
     round: RoundRules,
@@ -86,7 +91,7 @@ pub(crate) struct Rules {
 }
 
 impl Rules {
-    fn new(config: &MatchConfig, data: &GameData) -> Result<Self, SetupError> {
+    pub fn new(config: &MatchConfig, data: &GameData) -> Result<Self, SetupError> {
         let map = data
             .maps
             .get(&config.map)
@@ -196,6 +201,11 @@ impl Sim {
         &self.config
     }
 
+    /// Rounds that win the match.
+    pub fn wins_needed(&self) -> u32 {
+        self.rules.round.wins_needed
+    }
+
     /// What happened during the last step.
     pub fn events(&self) -> &[Event] {
         &self.events
@@ -205,13 +215,18 @@ impl Sim {
     /// only: online, everyone would have to do it on the same frame. A changed
     /// map shows up in the next round.
     pub fn reload(&mut self, data: &GameData) -> Result<(), SetupError> {
-        self.rules = Rules::new(&self.config, data)?;
+        self.adopt(Rules::new(&self.config, data)?);
+        Ok(())
+    }
+
+    /// Goes on with other rules. They have to be made for this match.
+    pub(crate) fn adopt(&mut self, rules: Rules) {
+        self.rules = rules;
         for (player, (feel, _)) in self.state.players.iter().zip(&self.rules.spiders) {
             if let Some(spider) = player.spider {
                 self.state.spiders[spider].retune(&mut self.state.world, feel);
             }
         }
-        Ok(())
     }
 
     fn keep_events(&mut self, events: Vec<EventKind>) {

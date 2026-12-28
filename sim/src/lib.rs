@@ -16,23 +16,29 @@ mod input;
 mod joints;
 mod math;
 mod modes;
+mod replay;
 mod rng;
 mod round;
 mod sim;
 mod spider;
+mod trial;
 mod view;
 mod weapons;
 mod world;
 
 pub use data::{
-    AirFeel, BladeFeel, BodyFeel, CrawlFeel, DataError, Feel, GameData, JumpFeel, Map, RoundRules,
-    Solid, SpiderType, WeaponKind, WeaponType, WebFeel,
+    AirFeel, BladeFeel, BodyFeel, CrawlFeel, DataError, DataFiles, Feel, GameData, JumpFeel, Map,
+    RoundRules, Solid, SpiderType, WeaponKind, WeaponType, WebFeel,
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};
 pub use modes::Mode;
+pub use replay::{
+    About, Difference, Knockout, MOST_REPLAY_BYTES, Origin, Playback, Recorder, Replay, ReplayError,
+};
 pub use round::Phase;
 pub use sim::{MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
+pub use trial::trial_match;
 pub use view::{BladeView, PlayerView, SolidView, SpiderView, View};
 
 /// A position, a direction or a speed: `x` to the right, `y` up.

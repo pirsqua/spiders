@@ -4,14 +4,11 @@
 
 use crate::lobby::Outgoing;
 use crate::packet::{Check, Difference, MatchPlan, Packet, Problem};
-use sim::{GameData, Input, SetupError, Sim};
+use sim::{GameData, SetupError};
 use std::net::SocketAddr;
 use std::time::Duration;
 
 const REPEAT: Duration = Duration::from_millis(100);
-
-/// Long enough to land, crawl and swing. It takes a few milliseconds.
-const TRIAL_FRAMES: u32 = 240;
 
 pub struct Checking {
     pub plan: MatchPlan,
@@ -45,7 +42,7 @@ impl Checking {
             build: build.into(),
             data: data.hash(),
             setup: hash_of(&plan),
-            rules: trial_match(&plan, data)?,
+            rules: sim::trial_match(&plan.config, data)?,
             heard,
         };
         let mut addresses: Vec<_> = plan.machines.iter().map(|it| it.address).collect();
@@ -154,23 +151,4 @@ fn hash_of(plan: &MatchPlan) -> u64 {
     bytes.unwrap_or_default().iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     })
-}
-
-/// Plays a few seconds with made-up inputs and returns the result. Two builds
-/// can have the same version number and still differ in the rules. This notices.
-fn trial_match(plan: &MatchPlan, data: &GameData) -> Result<u64, SetupError> {
-    let mut sim = Sim::new(&plan.config, data)?;
-    let mut number = plan.config.seed | 1;
-    let mut inputs = vec![Input::default(); plan.config.players.len()];
-    for frame in 0..TRIAL_FRAMES {
-        for input in &mut inputs {
-            if frame.is_multiple_of(12) {
-                number = number.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
-                *input = Input::from_bytes(number.rotate_left(29).to_le_bytes());
-                input.buttons &= sim::Buttons::JUMP | sim::Buttons::WEB;
-            }
-        }
-        sim.step(&inputs);
-    }
-    Ok(sim.hash())
 }

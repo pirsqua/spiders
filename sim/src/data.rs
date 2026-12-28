@@ -22,7 +22,15 @@ pub struct GameData {
     pub spiders: BTreeMap<String, SpiderType>,
     pub weapons: BTreeMap<String, WeaponType>,
     pub maps: BTreeMap<String, Map>,
+    /// The files that all of this comes from, for replays. They don't count for
+    /// the hash, because comments and spaces don't change a match.
+    #[serde(skip)]
+    pub files: DataFiles,
 }
+
+/// Data files as text: each with its path inside the `data` folder, with
+/// forward slashes.
+pub type DataFiles = Vec<(String, String)>;
 
 /// How one spider feels to play. Each spider in a match has its own copy, so
 /// one can be heavier or have a longer web than another.
@@ -224,6 +232,7 @@ impl GameData {
             spiders: BTreeMap::new(),
             weapons: BTreeMap::new(),
             maps: BTreeMap::new(),
+            files: alloc::vec![("feel.toml".into(), feel_file.1.as_ref().into())],
         };
         for (path, text) in files {
             let (path, text) = (path.as_ref(), text.as_ref());
@@ -240,8 +249,9 @@ impl GameData {
                 "maps" => {
                     data.maps.insert(name, read_map(path, text)?);
                 }
-                _ => {}
+                _ => continue,
             }
+            data.files.push((path.into(), text.into()));
         }
         for (name, spider) in &data.spiders {
             if !data.weapons.contains_key(&spider.weapon) {

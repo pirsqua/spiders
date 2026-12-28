@@ -73,6 +73,8 @@ pub struct Scene<'a> {
     pub aspect: f32,
     /// Time since the last picture, 0 while the game is paused.
     pub seconds: f32,
+    /// The same, but it also goes on during a pause.
+    pub real_seconds: f32,
 }
 
 /// Everything that's only there to look at. It never flows back into the sim.
@@ -195,7 +197,7 @@ impl Stage {
                     effects.explosion(spider.at, colors_of(i), way, &legs, haze, lens);
                 }
             }
-            EventKind::MatchOver { winner } => effects.fireworks(self.attic.room, colors(winner)),
+            EventKind::MatchOver { winner } => effects.fireworks(colors(winner)),
             EventKind::RoundOver { winner: Some(player) } => {
                 let spider = view.players.get(player).and_then(|player| player.spider);
                 if let Some(spider) = spider.and_then(|i| view.spiders.get(i)) {
@@ -218,11 +220,12 @@ impl Stage {
         self.stir(view, seconds);
         self.haze.update(seconds);
         self.lantern.update(self.haze.wind(self.lantern.at()), seconds);
+        self.effects.set_off(&self.lens, seconds);
         self.effects.update(&self.walls, &self.haze, room, seconds);
         let standing = view.spiders.iter().filter(|spider| !spider.limp);
         let spots: Vec<Vec2> = standing.map(|spider| spider.at).collect();
         self.lens.update(&spots, room, scene.aspect, seconds);
-        self.sign.update(scene.words.0, scene.words.1, seconds);
+        self.sign.update(scene.words.0, scene.words.1, scene.real_seconds);
 
         let mut lamps = std::mem::take(&mut self.lamps);
         lamps.clear();

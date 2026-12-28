@@ -53,7 +53,8 @@ struct Ring {
 
 /// Fireworks that go off a little later.
 struct Rocket {
-    at: Vec2,
+    /// Where on the screen: 0 is the middle, and 0.5 the edge.
+    share: Vec2,
     colors: Colors,
     wait: f32,
 }
@@ -204,29 +205,31 @@ impl Effects {
         }
     }
 
-    /// Fireworks all over the room, for whoever wins the match.
-    pub fn fireworks(&mut self, room: Vec2, colors: Colors) {
+    /// Fireworks all over the screen, for whoever wins the match.
+    pub fn fireworks(&mut self, colors: Colors) {
         for i in 0..14 {
-            let share = Vec2::new(self.next() - 0.5, self.next() * 0.62 - 0.2);
+            let share = Vec2::new(self.next() - 0.5, self.next() * 0.65 - 0.22) * 0.8;
             let wait = 0.35 + 0.33 * i as f32 + 0.25 * self.next();
-            self.rockets.push(Rocket { at: room * 0.84 * share, colors, wait });
+            self.rockets.push(Rocket { share, colors, wait });
         }
     }
 
-    fn set_off(&mut self, seconds: f32) {
+    /// Sets off the rockets whose time has come, where the camera looks.
+    pub fn set_off(&mut self, lens: &Lens, seconds: f32) {
         self.rockets.iter_mut().for_each(|rocket| rocket.wait -= seconds);
         let (now, later) =
             std::mem::take(&mut self.rockets).into_iter().partition(|rocket| rocket.wait <= 0.0);
         self.rockets = later;
         let now: Vec<Rocket> = now;
-        for (i, Rocket { at, colors, .. }) in now.into_iter().enumerate() {
+        for Rocket { share, colors, .. } in now {
+            let at = lens.center + lens.size() * share;
             let (one, other) = if self.next() > 0.5 {
                 (colors.body, colors.tips)
             } else {
                 (colors.tips, colors.body)
             };
             self.flash(at, one.bright(5.0), 13.0, 0.7);
-            self.star(at, WHITE.bright(4.0), 3.0 + i as f32);
+            self.star(at, WHITE.bright(4.0), 3.0);
             let before = self.sparks.len();
             for (ink, count, speed) in [(one, 64, 30.0), (other, 30, 14.0)] {
                 let (ink, towards) = (ink.bright(4.5), Vec2::ZERO);
@@ -273,7 +276,7 @@ impl Effects {
     ) {
         let hot = colors.body.mix(WHITE, 0.6);
         self.count = self.count.wrapping_add(5);
-        self.blasts.push(Blast { at, colors, size: 3.7, seed: self.count, age: 0.0 });
+        self.blasts.push(Blast { at, colors, size: 4.5, seed: self.count, age: 0.0 });
         self.flash(at, colors.body.mix(WHITE, 0.10).bright(13.0), 19.0, 0.55);
         self.flash(at, colors.body.bright(1.6), 9.0, 1.7);
         self.star(at, hot.bright(5.0), 6.5);
@@ -378,7 +381,6 @@ impl Effects {
     pub fn update(&mut self, walls: &Walls, haze: &Haze, room: Vec2, seconds: f32) {
         self.time += seconds;
         self.turn += seconds * 6.0;
-        self.set_off(seconds);
         self.move_motes(walls, haze, room, seconds);
         let extra = self.sparks.len().saturating_sub(MOST_SPARKS);
         self.sparks.drain(..extra);
@@ -587,7 +589,7 @@ fn paint_blast(painter: &mut Painter, blast: &Blast) {
     // The hole starts a moment later and catches up.
     let eaten = ((age - 0.025) / 0.34).clamp(0.0, 1.0).powf(0.62);
     let left = (1.0 - age / BLAST_LIFE).max(0.0);
-    let (body, hot) = (blast.colors.body, blast.colors.body.mix(WHITE, 0.55));
+    let (body, hot) = (blast.colors.body, blast.colors.body.mix(WHITE, 0.32));
     let turn = chance(blast.seed) * TAU;
     // Round bubbles all along the edge of the hole.
     let bubble = |angle: f32| {
@@ -717,13 +719,17 @@ mod tests {
         haze.update(0.1);
         let mut effects = Effects::default();
         let ink = Ink(1.0, 0.2, 0.0, 1.0);
-        effects.fireworks(room, Colors { body: ink, tips: ink, marks: 0 });
+        effects.fireworks(Colors { body: ink, tips: ink, marks: 0 });
         assert!(effects.flashes.is_empty());
+        let mut lens = Lens::default();
+        lens.update(&[], room, 1.6, 0.1);
         for _ in 0..50 {
+            effects.set_off(&lens, 1.0 / 60.0);
             effects.update(&walls, &haze, room, 1.0 / 60.0);
         }
         assert!(!effects.flashes.is_empty() && !effects.rockets.is_empty());
         for _ in 0..60 * 9 {
+            effects.set_off(&lens, 1.0 / 60.0);
             effects.update(&walls, &haze, room, 1.0 / 60.0);
         }
         assert!(effects.rockets.is_empty() && effects.sparks.is_empty());

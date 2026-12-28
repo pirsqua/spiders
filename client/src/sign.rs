@@ -3,6 +3,9 @@
 use crate::paint::{Ink, Painter, chance};
 use sim::Vec2;
 
+/// Seconds until the light in the tubes is gone.
+const SWITCH_OFF: f32 = 0.35;
+
 /// How to bend the tubes for a letter: points on a grid that's 4 wide and 6
 /// high, two digits each. A space starts another tube.
 fn tubes(letter: char) -> &'static str {
@@ -50,26 +53,31 @@ fn tubes(letter: char) -> &'static str {
     }
 }
 
-/// Words that go on like a sign on a wall: letter by letter, with a flicker.
+/// Words that go on and off like a sign on a wall: with a flicker.
 #[derive(Default)]
 pub struct Sign {
     words: String,
     ink: Ink,
     age: f32,
+    /// How long ago it was switched off.
+    off: f32,
 }
 
 impl Sign {
     pub fn update(&mut self, words: &str, ink: Ink, seconds: f32) {
-        if self.words != words {
-            self.words = words.into();
-            self.ink = ink;
-            self.age = 0.0;
-        }
         self.age += seconds;
+        if words.is_empty() {
+            self.off += seconds;
+        } else if self.words != words || self.off > 0.0 {
+            *self = Sign { words: words.into(), ink, ..Sign::default() };
+        }
     }
 
     /// `at` is the middle of the first line, and `high` how high a letter is.
     pub fn paint(&self, painter: &mut Painter, at: Vec2, high: f32) {
+        if self.off > SWITCH_OFF {
+            return;
+        }
         let unit = high / 6.0;
         for (row, line) in self.words.lines().enumerate() {
             let unit = if row == 0 { unit } else { unit * 0.42 };
@@ -80,13 +88,20 @@ impl Sign {
             for (n, letter) in line.chars().enumerate() {
                 let corner = start + Vec2::X * step * n as f32;
                 let power = self.power(n as u32 + 40 * row as u32);
-                letter_tubes(painter, letter, corner, unit, self.ink, power);
+                if power > 0.0 {
+                    letter_tubes(painter, letter, corner, unit, self.ink, power);
+                }
             }
         }
     }
 
     /// A tube needs a moment to start, and stutters while it does.
     fn power(&self, letter: u32) -> f32 {
+        if self.off > 0.0 {
+            let blink = chance((self.off * 30.0) as u32 * 11 + letter);
+            let left = 1.0 - self.off / SWITCH_OFF;
+            return if blink < left { 0.25 + 0.75 * left } else { 0.0 };
+        }
         let age = self.age - 0.022 * letter as f32 - 0.16 * chance(letter * 7 + 3);
         if age < 0.0 {
             return 0.0;
@@ -209,6 +224,29 @@ mod tests {
                 assert_eq!(tube.len() % 2, 0, "{letter}: {tube}");
             }
         }
+    }
+
+    #[test]
+    fn a_sign_goes_on_and_off() {
+        let ink = Ink(1.0, 0.5, 0.0, 1.0);
+        let mut sign = Sign::default();
+        let bright = |sign: &Sign| {
+            let mut painter = Painter::default();
+            sign.paint(&mut painter, Vec2::ZERO, 1.0);
+            painter.colors.iter().any(|color| color[0] > 1.0)
+        };
+        assert!(!bright(&sign));
+        for _ in 0..60 {
+            sign.update("Round 1", ink, 1.0 / 60.0);
+        }
+        assert!(bright(&sign));
+        for _ in 0..60 {
+            sign.update("", ink, 1.0 / 60.0);
+        }
+        assert!(!bright(&sign));
+        sign.update("Round 1", ink, 1.0);
+        sign.update("Round 1", ink, 1.0);
+        assert!(bright(&sign));
     }
 
     #[test]

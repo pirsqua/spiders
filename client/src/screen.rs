@@ -136,6 +136,7 @@ pub fn show(
         needed: session.game.wins_needed(),
         aspect: window.width() / window.height().max(1.0),
         seconds,
+        real_seconds: clock.seconds.min(0.1),
     });
 
     let stage = &session.stage;
@@ -165,7 +166,7 @@ pub fn show(
         *slot = Vec4::new(on_screen.x + 0.5, 0.5 - on_screen.y, radius / high, strength);
     }
     finish.aspect = lens.aspect;
-    finish.split = 0.005 * lens.trouble().powi(2);
+    finish.split = 0.0035 * lens.trouble().powi(2);
     finish.corners = 0.45;
     finish.time = clock.pictures as f32 / 60.0;
 

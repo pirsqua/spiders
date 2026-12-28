@@ -17,7 +17,6 @@ pub struct Attic {
     /// From far to near.
     pub layers: [Painter; 3],
     pub moonbeam: Option<Moonbeam>,
-    pub room: Vec2,
 }
 
 /// How much of the camera's movement each layer follows. 1 would be glued to
@@ -37,7 +36,7 @@ const NEAR: Look = Look { fill: 0.07, edge: 0.55, line: 0.055 };
 
 impl Attic {
     pub fn new(room: Vec2) -> Self {
-        let mut attic = Attic { room, ..Attic::default() };
+        let mut attic = Attic::default();
         let half = room / 2.0;
         let window = Vec2::new(-0.40 * half.x, 0.54 * half.y);
         let size = 0.25 * half.y;

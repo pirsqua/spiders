@@ -1,4 +1,5 @@
-//! Runs the sim at its own fixed speed, whatever the screen does.
+//! The match on this computer: runs the sim at its own fixed speed, whatever
+//! the screen does. An online one is in `online.rs`.
 
 use sim::{BladeView, SpiderView};
 use sim::{Event, GameData, Input, MatchConfig, Mode, Phase, PlayerSetup, SetupError, Sim, View};
@@ -21,7 +22,7 @@ pub struct Game {
 
 impl Game {
     pub fn new(data: GameData, players: usize, seed: u64) -> Result<Self, SetupError> {
-        let sim = Sim::new(&setup(players, seed), &data)?;
+        let sim = Sim::new(&versus(players, seed), &data)?;
         let now = sim.view();
         Ok(Game {
             sim,
@@ -58,9 +59,8 @@ impl Game {
         if self.paused {
             return Vec::new();
         }
-        let speed = if self.slow_motion { 0.25 } else { 1.0 };
         // After a long hiccup the game slows down instead of racing to catch up.
-        self.waiting = (self.waiting + seconds * speed).min(5.0 * FRAME);
+        self.waiting = (self.waiting + seconds * self.speed()).min(5.0 * FRAME);
         let mut events = Vec::new();
         while self.waiting >= FRAME {
             self.waiting -= FRAME;
@@ -80,6 +80,11 @@ impl Game {
         self.sim.events().to_vec()
     }
 
+    /// The data files of this match, with all changes since it began.
+    pub fn data(&self) -> &GameData {
+        &self.data
+    }
+
     pub fn sim(&self) -> &Sim {
         &self.sim
     }
@@ -97,24 +102,41 @@ impl Game {
         self.now.phase
     }
 
+    /// How fast time passes: 1 is normal, and 0 means it stands still.
+    pub fn speed(&self) -> f32 {
+        match (self.paused, self.slow_motion) {
+            (true, _) => 0.0,
+            (_, true) => 0.25,
+            _ => 1.0,
+        }
+    }
+
     /// What to draw: between the last two frames, so that motion looks smooth
     /// on fast screens too.
     pub fn view(&self) -> View {
-        let mut view = self.now.clone();
-        if self.before.round != self.now.round || self.paused {
-            return view;
+        if self.paused {
+            return self.now.clone();
         }
-        let share = (self.waiting / FRAME).clamp(0.0, 1.0);
-        for (spider, before) in view.spiders.iter_mut().zip(&self.before.spiders) {
-            *spider = between(before, spider, share);
-        }
-        view
+        blend(&self.before, &self.now, self.waiting / FRAME)
     }
 }
 
-fn setup(players: usize, seed: u64) -> MatchConfig {
+/// The only setup there is so far. Online, the one who opens the match picks it.
+pub fn versus(players: usize, seed: u64) -> MatchConfig {
     let player = PlayerSetup { spider: "basic".into() };
     MatchConfig { seed, mode: Mode::Versus, map: "first".into(), players: vec![player; players] }
+}
+
+/// A picture between two frames. `share` goes from 0, the first one, to 1.
+pub fn blend(before: &View, now: &View, share: f32) -> View {
+    let mut view = now.clone();
+    // Between two rounds everyone jumps to a new place.
+    if before.round == now.round {
+        for (spider, before) in view.spiders.iter_mut().zip(&before.spiders) {
+            *spider = between(before, spider, share.clamp(0.0, 1.0));
+        }
+    }
+    view
 }
 
 fn between(before: &SpiderView, now: &SpiderView, share: f32) -> SpiderView {

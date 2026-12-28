@@ -3,19 +3,28 @@
 //! This only shows the match and passes on what players press. Every rule is
 //! in the `sim` crate.
 
+mod address;
 mod attic;
 mod controls;
 mod draw;
 mod effects;
 mod files;
+mod flow;
 mod game;
+mod hands;
 mod haze;
 mod lantern;
 mod lens;
 mod light;
+mod menu;
+mod menu_screen;
 mod neon;
+mod online;
 mod paint;
+mod remembered;
+mod score;
 mod screen;
+mod shown;
 mod sign;
 mod spider;
 mod walls;
@@ -27,14 +36,30 @@ use controls::{MOST_PLAYERS, Seats};
 use draw::{PLAYERS, Stage};
 use files::DataFolder;
 use game::Game;
+use menu::{Goal, Menu, Screen};
 use neon::{Eye, NeonPlugin};
+use online::{Online, Plan};
+use remembered::Remembered;
+use shown::Shown;
 use sim::Phase;
 
 /// Everything the game keeps between two pictures.
 #[derive(Resource)]
 struct Session {
+    /// The match on this computer. Behind the menu, spiders fight on their own.
     game: Game,
+    /// Seconds since the fight behind the menu was decided.
+    show_is_over: f32,
+    menu: Menu,
+    /// From the lobby until everyone is back in the menu.
+    online: Option<Online>,
+    /// How to get into the last online match again.
+    plan: Option<Plan>,
+    /// Nothing if the options said what to do. Those aren't worth remembering.
+    remembered: Option<Remembered>,
     stage: Stage,
+    /// Whether the stage shows the online match.
+    stage_is_online: bool,
     folder: DataFolder,
     /// What's wrong with a data file, until it's fixed.
     problem: Option<String>,
@@ -42,8 +67,25 @@ struct Session {
     /// A different number for every match, so rounds don't repeat.
     seed: u64,
     show_details: bool,
-    /// What everyone pressed last.
+    /// What everyone at this computer pressed last.
     inputs: Vec<sim::Input>,
+}
+
+impl Session {
+    /// The match that's on the screen.
+    fn shown(&self) -> Shown<'_> {
+        let online = self.online.as_ref().and_then(|online| Some((online, online.session()?)));
+        match online {
+            Some((online, session)) => Shown::Online(online, session),
+            None => Shown::Here(&self.game),
+        }
+    }
+
+    /// Whether people play on this computer only. Then they can pause, start
+    /// over and change the data files.
+    fn is_local_match(&self) -> bool {
+        self.online.is_none() && !self.menu.is_open()
+    }
 }
 
 /// For testing without a player: `--demo` lets the game play itself,
@@ -52,13 +94,42 @@ struct Session {
 /// and the game quits after the last one. `--seed 7` always plays the same
 /// match. `--film folder from to` saves every frame between two seconds, and
 /// the game waits for each of them, so a slow computer films smoothly too.
-#[derive(Resource)]
+/// All of these skip the menu.
+///
+/// `--open 7777` and `--join address` go straight to an online match, under the
+/// name from `--name`. With `--demo` nobody has to press anything: the opener
+/// starts once somebody is there, and `--players` says how many play here.
+#[derive(Resource, Default)]
 struct Options {
     demo: bool,
-    players: usize,
+    players: Option<usize>,
+    /// The port to open a match on.
+    open: Option<u16>,
+    /// The address to join.
+    join: Option<String>,
+    name: Option<String>,
     pictures: Vec<(String, f32)>,
     seed: Option<u64>,
     film: Option<Film>,
+}
+
+impl Options {
+    /// Whether to go straight to an online match, and how.
+    fn goal(&self) -> Option<Goal> {
+        match (self.open, &self.join) {
+            (Some(_), _) => Some(Goal::Open),
+            (_, Some(_)) => Some(Goal::Join),
+            _ => None,
+        }
+    }
+
+    fn skip_menu(&self) -> bool {
+        self.demo
+            || self.players.is_some()
+            || self.seed.is_some()
+            || self.film.is_some()
+            || !self.pictures.is_empty()
+    }
 }
 
 struct Film {
@@ -108,12 +179,18 @@ fn main() {
         .insert_resource(options)
         .init_resource::<Seats>()
         .init_resource::<Clock>()
-        .add_systems(Startup, (screen::set_up, set_up))
+        .add_systems(Startup, (screen::set_up, set_up, score::set_up, menu_screen::set_up))
         .add_systems(
             Update,
             (tick, shortcuts, watch_files, play, screen::show, write_labels).chain(),
         )
+        // The menu comes last, so the press that closes it isn't a jump as well.
+        .add_systems(
+            Update,
+            (flow::use_menu, menu_screen::show, score::show).chain().after(write_labels),
+        )
         .add_systems(Update, take_pictures)
+        .add_systems(Last, flow::say_goodbye)
         .run();
 }
 
@@ -122,31 +199,61 @@ fn start(options: &Options) -> Result<Session, String> {
     let data = folder.read()?;
     let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let seed = options.seed.unwrap_or(clock.map_or(1, |time| time.as_secs()));
-    let game = Game::new(data, options.players, seed).map_err(|error| error.to_string())?;
-    Ok(Session {
+    let players = options.players.unwrap_or(2);
+    let game = Game::new(data, players, seed).map_err(|error| error.to_string())?;
+    let remembered = Remembered::read(folder.beside("online.txt"));
+    let name = options.name.as_ref().unwrap_or(&remembered.name);
+    let address = options.join.as_ref().unwrap_or(&remembered.address);
+    let mut menu = Menu::new(name, address);
+    menu.port = options.open.unwrap_or(menu.port);
+    match options.goal() {
+        Some(goal) => menu.show(Screen::Players(goal)),
+        None if options.skip_menu() => menu.show(Screen::Closed),
+        None => {}
+    }
+    let has_options = options.goal().is_some() || options.name.is_some();
+    let mut session = Session {
         game,
+        show_is_over: 0.0,
+        menu,
+        online: None,
+        plan: None,
+        remembered: (!has_options).then_some(remembered),
         stage: Stage::default(),
+        stage_is_online: false,
         folder,
         problem: None,
         next_look: 0.0,
         seed,
         show_details: false,
         inputs: Vec::new(),
-    })
+    };
+    if let Some(goal) = options.goal().filter(|_| options.demo) {
+        flow::connect_from_menu(&mut session, goal, options.players.unwrap_or(1));
+    }
+    Ok(session)
 }
 
 fn read_options() -> Options {
-    // Two spiders from the start, so that there's always someone to hit.
-    let mut options =
-        Options { demo: false, players: 2, pictures: Vec::new(), seed: None, film: None };
-    let mut words = std::env::args().skip(1);
+    let mut options = Options::default();
+    let mut words = std::env::args().skip(1).peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--demo" => options.demo = true,
             "--players" => {
                 let count = words.next().and_then(|text| text.parse().ok()).unwrap_or(2);
-                options.players = count.clamp(1, MOST_PLAYERS);
+                options.players = Some(count.clamp(1, MOST_PLAYERS));
             }
+            "--open" => {
+                let port = words.next_if(|text| !text.starts_with("--"));
+                let port = port.map_or(Ok(address::PORT), |text| address::read_port(&text));
+                match port {
+                    Ok(port) => options.open = Some(port),
+                    Err(problem) => eprintln!("--open: {problem}"),
+                }
+            }
+            "--join" => options.join = Some(words.next().unwrap_or_default()),
+            "--name" => options.name = words.next(),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());
                 let seconds = words.next().and_then(|text| text.parse().ok()).unwrap_or(3.0);
@@ -205,17 +312,18 @@ fn shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
     mut session: ResMut<Session>,
     mut window: Single<&mut Window>,
-    mut exit: MessageWriter<AppExit>,
 ) {
     let session = &mut *session;
-    if keys.just_pressed(KeyCode::KeyP) {
-        session.game.paused = !session.game.paused;
-    }
-    if keys.just_pressed(KeyCode::KeyT) {
-        session.game.slow_motion = !session.game.slow_motion;
-    }
-    if keys.just_pressed(KeyCode::KeyR) {
-        restart(session, session.game.players());
+    if session.is_local_match() {
+        if keys.just_pressed(KeyCode::KeyP) {
+            session.game.paused = !session.game.paused;
+        }
+        if keys.just_pressed(KeyCode::KeyT) {
+            session.game.slow_motion = !session.game.slow_motion;
+        }
+        if keys.just_pressed(KeyCode::KeyR) {
+            restart(session, session.game.players());
+        }
     }
     if keys.just_pressed(KeyCode::F1) {
         session.show_details = !session.show_details;
@@ -225,9 +333,6 @@ fn shortcuts(
             WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
             _ => WindowMode::Windowed,
         };
-    }
-    if keys.just_pressed(KeyCode::Escape) {
-        exit.write(AppExit::Success);
     }
 }
 
@@ -239,13 +344,18 @@ fn restart(session: &mut Session, players: usize) {
     session.stage = Stage::default();
 }
 
-/// Picks up saved data files while the game runs.
+/// Picks up saved data files while the game runs. Not online: there, everyone
+/// has to play by the same numbers until the match is over.
 fn watch_files(mut session: ResMut<Session>, time: Res<Time<Real>>) {
     let session = &mut *session;
-    if time.elapsed_secs() < session.next_look {
+    if session.online.is_some() || time.elapsed_secs() < session.next_look {
         return;
     }
     session.next_look = time.elapsed_secs() + 0.25;
+    reload_files(session);
+}
+
+fn reload_files(session: &mut Session) {
     if !session.folder.changed() {
         return;
     }
@@ -266,12 +376,93 @@ fn play(
     mouse: Res<ButtonInput<MouseButton>>,
     pads: Query<(Entity, &Gamepad)>,
     clock: Res<Clock>,
+    time: Res<Time<Real>>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<Eye>>,
 ) {
     let session = &mut *session;
+    if session.is_local_match() {
+        join_or_restart(session, &mut seats, &keys, &pads);
+    }
+
+    let shown = session.shown();
+    let (view, first) = (shown.view(), shown.first_here());
+    let is_online = matches!(shown, Shown::Online(..));
+    let (camera, place) = *camera;
+    let mouse_at =
+        window.cursor_position().and_then(|at| camera.viewport_to_world_2d(place, at).ok());
+    let from_spider_to_mouse = |player: usize| {
+        let spider = &view.spiders[view.players.get(first + player)?.spider?];
+        // Further than a stick can go, so that it always counts.
+        Some((sim::Vec2::from(mouse_at?.to_array()) - spider.at) * 10.0)
+    };
+    let players_here = match &session.online {
+        Some(online) if is_online => online.plan.players,
+        _ => session.game.players(),
+    };
+    let nobody_plays = session.menu.is_open() && !is_online;
+    let inputs = if options.demo || nobody_plays {
+        demo_inputs(&view).into_iter().skip(first).take(players_here).collect()
+    } else if session.menu.is_open() {
+        // Someone thinks about leaving. Their spider keeps its weapon up.
+        let still = |input: &sim::Input| sim::Input { aim: input.aim, ..default() };
+        session.inputs.iter().map(still).collect()
+    } else {
+        seats.read(players_here, &keys, &mouse, &pads, from_spider_to_mouse)
+    };
+
+    let mut events = Vec::new();
+    // Online play also needs its turn in the lobby and after the end.
+    if let Some(online) = &mut session.online {
+        events = online.update(time.delta(), &inputs);
+    }
+    if !is_online {
+        let one_frame = session.game.paused && keys.just_pressed(KeyCode::Period);
+        if one_frame {
+            events.extend(session.game.one_frame(&inputs));
+        }
+        events.extend(session.game.advance(clock.seconds, &inputs));
+    }
+    if nobody_plays {
+        repeat_show(session, clock.seconds);
+    }
+    session.inputs = inputs;
+
+    // From the lobby to the match or back, everything is somewhere else.
+    let is_online = matches!(session.shown(), Shown::Online(..));
+    if is_online != session.stage_is_online {
+        session.stage_is_online = is_online;
+        session.stage = Stage::default();
+        // They happened in the match that was on the screen until now.
+        events.clear();
+    }
+    // Before its first picture a stage has no air that anything could stir up.
+    // All it needs to know then is that a round starts.
+    if session.stage.map_version == 0 {
+        events.retain(|event| matches!(event.kind, sim::EventKind::RoundStarted { .. }));
+    }
+    let view = session.shown().view();
+    session.stage.react(&events, &view);
+}
+
+/// The fight behind the menu starts over after a while, so there's always one.
+fn repeat_show(session: &mut Session, seconds: f32) {
+    let is_over = matches!(session.game.phase(), Phase::MatchOver { .. });
+    session.show_is_over = if is_over { session.show_is_over + seconds } else { 0.0 };
+    if session.show_is_over > 4.0 {
+        restart(session, session.game.players());
+    }
+}
+
+/// In a match on this computer, any device can join at any time.
+fn join_or_restart(
+    session: &mut Session,
+    seats: &mut Seats,
+    keys: &ButtonInput<KeyCode>,
+    pads: &Query<(Entity, &Gamepad)>,
+) {
     let already_joined = seats.devices.len();
-    seats.join(&keys, &pads);
+    seats.join(keys, pads);
     let joined = seats.devices.len();
     if joined > session.game.players() {
         restart(session, joined);
@@ -282,29 +473,6 @@ fn play(
     {
         restart(session, session.game.players());
     }
-
-    let view = session.game.view();
-    let (camera, place) = *camera;
-    let mouse_at =
-        window.cursor_position().and_then(|at| camera.viewport_to_world_2d(place, at).ok());
-    let from_spider_to_mouse = |player: usize| {
-        let spider = &view.spiders[view.players.get(player)?.spider?];
-        // Further than a stick can go, so that it always counts.
-        Some((sim::Vec2::from(mouse_at?.to_array()) - spider.at) * 10.0)
-    };
-    let mut inputs = seats.read(session.game.players(), &keys, &mouse, &pads, from_spider_to_mouse);
-    if options.demo {
-        inputs = demo_inputs(&view);
-    }
-
-    let mut events = Vec::new();
-    if session.game.paused && keys.just_pressed(KeyCode::Period) {
-        events.extend(session.game.one_frame(&inputs));
-    }
-    events.extend(session.game.advance(clock.seconds, &inputs));
-    session.inputs = inputs;
-    let view = session.game.view();
-    session.stage.react(&events, &view);
 }
 
 /// Everyone goes for the nearest other spider, to have something to look at.
@@ -335,21 +503,34 @@ fn demo_inputs(view: &sim::View) -> Vec<sim::Input> {
 }
 
 /// The big words on the screen, and whose color they have.
-fn message(game: &Game) -> (String, Option<usize>) {
-    let view = game.view();
-    let name = |player: usize| PLAYERS[player % PLAYERS.len()].0;
-    if game.paused {
+fn message(session: &Session) -> (String, Option<usize>) {
+    let shown = session.shown();
+    let view = shown.view();
+    // The menu needs the whole screen.
+    if session.menu.is_open() {
+        return (String::new(), None);
+    }
+    if session.is_local_match() && session.game.paused {
         return ("Paused".into(), None);
     }
     match view.phase {
         Phase::GetReady { .. } => (format!("Round {}", view.round), None),
         Phase::Fight => (String::new(), None),
         Phase::RoundOver { winner: Some(winner), .. } => {
-            (format!("{} wins", name(winner)), Some(winner))
+            (wins(&shown.name(winner), ""), Some(winner))
         }
         Phase::RoundOver { winner: None, .. } => ("Nobody wins".into(), None),
-        Phase::MatchOver { winner } => (format!("{} wins\nthe match", name(winner)), Some(winner)),
+        Phase::MatchOver { winner } => (wins(&shown.name(winner), "the match"), Some(winner)),
     }
+}
+
+/// The first line has big letters, and a long name fills it alone.
+fn wins(name: &str, what: &str) -> String {
+    let words = match name.chars().count() {
+        ..=10 => format!("{name} wins\n{what}"),
+        _ => format!("{name}\nwins {what}"),
+    };
+    words.trim_end().into()
 }
 
 fn write_labels(
@@ -359,14 +540,14 @@ fn write_labels(
     time: Res<Time<Real>>,
     mut labels: Query<(&Label, &mut Text)>,
 ) {
-    let game = &session.game;
-    let view = game.view();
+    let shown = session.shown();
+    let view = shown.view();
+    let is_over = matches!(view.phase, Phase::MatchOver { .. });
     for (label, mut text) in &mut labels {
         let new = match label {
-            Label::Help if options.demo => String::new(),
-            Label::Help if matches!(view.phase, Phase::MatchOver { .. }) => {
-                "Enter or Start to play again".into()
-            }
+            Label::Help if options.demo || session.menu.is_open() => String::new(),
+            Label::Help if is_over => shown.what_next(),
+            Label::Help if !session.is_local_match() => String::new(),
             Label::Help => help(&seats),
             Label::Problem => session.problem.clone().unwrap_or_default(),
             Label::Details if session.show_details => {
@@ -376,10 +557,10 @@ fn write_labels(
                     "{:.0} pictures per second\nframe {}\nstate {:016x}\n{} at {:.1} m/s{}",
                     1.0 / time.delta_secs().max(0.0001),
                     view.frame,
-                    game.sim().hash(),
-                    PLAYERS[0].0,
+                    shown.sim().hash(),
+                    shown.name(0),
                     speed,
-                    if game.slow_motion { "\nslow motion" } else { "" },
+                    more_details(shown),
                 )
             }
             Label::Details => String::new(),
@@ -390,16 +571,35 @@ fn write_labels(
     }
 }
 
-fn help(seats: &Seats) -> String {
+fn more_details(shown: Shown) -> String {
+    match shown {
+        Shown::Here(game) if game.slow_motion => "\nslow motion".into(),
+        Shown::Here(_) => String::new(),
+        Shown::Online(online, session) => {
+            let same = online.hash.map(|(at, hash)| format!("\nframe {at} had {hash:016x}"));
+            let longest = session.longest_rollback();
+            let same = same.unwrap_or_default();
+            format!("\nfinal until {}{same}\nlongest rollback {longest}", session.final_frame())
+        }
+    }
+}
+
+/// Who presses what, for the first time someone plays.
+fn controls_help() -> String {
     let keyboard = "Keyboard: W A S D to move, Space to jump, mouse to aim the blade\n\
         Left button: web where the keys point. Right button: web to the mouse.";
     let gamepad = "Gamepad: left stick to move and aim the web, right stick to aim the blade\n\
         Left bumper: jump. Right bumper: web.";
     let web = "Hold the web button to swing and reel in. Let go to fly.";
+    format!("{keyboard}\n\n{gamepad}\n\n{web}")
+}
+
+fn help(seats: &Seats) -> String {
     let join = "Press Space or A to join as";
-    let keys = "P pause   . one frame   T slow motion   R restart   F1 details   F11 full screen";
+    let keys = "P pause   . one frame   T slow motion   R restart   F1 details   F11 full screen   \
+        Esc menu";
     match seats.devices.len() {
-        0 => format!("{join} {}\n\n{keyboard}\n\n{gamepad}\n\n{web}\n\n{keys}", PLAYERS[0].0),
+        0 => format!("{join} {}\n\n{}\n\n{keys}", PLAYERS[0].0, controls_help()),
         1 => format!("{join} {}   |   {keys}", PLAYERS[1].0),
         _ => keys.into(),
     }

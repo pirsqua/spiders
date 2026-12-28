@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 bevy.workspace = true
+net.workspace = true
 sim.workspace = true
 
 [lints]

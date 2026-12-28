@@ -30,6 +30,11 @@ impl DataFolder {
         &self.path
     }
 
+    /// Where a file goes that belongs next to the data folder.
+    pub fn beside(&self, name: &str) -> PathBuf {
+        self.path.with_file_name(name)
+    }
+
     /// Reads every data file. The sim checks what's in them.
     pub fn read(&mut self) -> Result<GameData, String> {
         self.seen = self.look();

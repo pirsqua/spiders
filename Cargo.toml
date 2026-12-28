@@ -23,6 +23,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
   "mouse",
   "multi_threaded",
   "std",
+  "system_clipboard",
   "ui_bevy_render",
   "wayland",
   "x11",
@@ -30,6 +31,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 ggrs = { version = "=0.13.0", features = ["sync-send"] }
 rapier2d = { version = "=0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
 libm = "=0.2.16"
+net = { path = "net" }
 postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }
 sim = { path = "sim" }
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc"] }

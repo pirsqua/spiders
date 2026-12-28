@@ -1,0 +1,506 @@
+//! An online match on this computer: opens or joins it, keeps it going, and
+//! turns every way it can end into a sentence for the screen. How the computers
+//! stay in step is the business of the `net` crate.
+
+use crate::address::{self, Address, Own};
+use crate::controls::MOST_PLAYERS;
+use crate::game::{blend, versus};
+use net::packet::{Difference, Problem};
+use net::{Departure, DriftReport, EndReason, LobbyEntry, Me, OnlineGame, Refusal};
+use net::{Settings, Stage, Table, UdpTransport};
+use sim::{Event, EventKind, GameData, Input, Phase, View};
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::thread::JoinHandle;
+use std::time::{Duration, SystemTime};
+
+/// After a match, everyone sees the result for this long and then meets in the
+/// lobby again.
+const RESULT_SHOWN: Duration = Duration::from_secs(8);
+/// Nobody can skip the result before that. The others may still need our last
+/// inputs to see the same one.
+const RESULT_AT_LEAST: Duration = Duration::from_millis(1500);
+/// How long to wait in the lobby for whoever is still looking at the result.
+const WAIT_FOR_OPENER: Duration = Duration::from_secs(20);
+/// How long it says that somebody left.
+const NEWS_SHOWN: Duration = Duration::from_secs(5);
+/// After every ten seconds of play there's a number to compare.
+const FRAMES_BETWEEN_HASHES: u32 = 600;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum How {
+    Open { port: u16 },
+    Join(Address),
+}
+
+/// All it takes to get into a match, kept to do it again after the match.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub how: How,
+    /// Who sits here. With several players on this computer, they share it.
+    pub name: String,
+    /// How many play on this computer.
+    pub players: usize,
+    /// Only the opener's counts.
+    pub seed: u64,
+    /// Whether we've just played with the same people.
+    pub again: bool,
+    pub settings: Settings,
+}
+
+pub struct Online {
+    pub plan: Plan,
+    data: GameData,
+    /// Where to put a report if the computers get different results.
+    reports: PathBuf,
+    /// Finds the computer behind a name. The system can take seconds for that,
+    /// so it happens on the side.
+    look_up: Option<JoinHandle<Result<SocketAddr, String>>>,
+    game: Option<OnlineGame>,
+    /// What to tell the others, for the one who opened the match.
+    pub own_addresses: Vec<Own>,
+    /// Why there's no match, or not anymore.
+    over: Option<String>,
+    /// Time since the match was won.
+    since_result: Option<Duration>,
+    /// The last round whose winner is certain.
+    decided_round: Option<u32>,
+    news: Option<(String, Duration)>,
+    /// A final frame and what the game looked like in it, as a number. It has
+    /// to be the same on every computer.
+    pub hash: Option<(u32, u64)>,
+    /// How many computers are in the lobby, and since when it's that many.
+    lobby: (usize, Duration),
+}
+
+/// Where things stand, for the screen.
+pub enum Now<'a> {
+    LookingUp,
+    /// Empty until the opener has answered.
+    Lobby(Vec<LobbyEntry>),
+    Checking,
+    Playing,
+    Over(&'a str),
+}
+
+impl Online {
+    pub fn start(plan: Plan, data: GameData, reports: &Path) -> Self {
+        let mut online = Online {
+            data,
+            reports: reports.into(),
+            look_up: None,
+            game: None,
+            own_addresses: Vec::new(),
+            over: None,
+            since_result: None,
+            decided_round: None,
+            news: None,
+            hash: None,
+            lobby: (0, Duration::ZERO),
+            plan,
+        };
+        match online.plan.how.clone() {
+            How::Open { port } => online.open(port),
+            How::Join(address) => {
+                online.look_up = Some(std::thread::spawn(move || address.look_up()));
+            }
+        }
+        online
+    }
+
+    fn open(&mut self, port: u16) {
+        let transport = match bind(port) {
+            Ok(transport) => transport,
+            Err(problem) => return self.over = Some(problem),
+        };
+        // Port 0 means any free one, so this says which one it is.
+        let port = transport.local_address().map_or(port, |address| address.port());
+        self.plan.how = How::Open { port };
+        self.own_addresses = address::own_addresses();
+        let setup = versus(self.plan.players, self.plan.seed);
+        let table =
+            Table { seed: setup.seed, mode: setup.mode, map: setup.map, seats: MOST_PLAYERS };
+        let (data, settings) = (self.data.clone(), self.plan.settings.clone());
+        let game = OnlineGame::open(Box::new(transport), data, self.me(), table, settings);
+        self.game = Some(game);
+    }
+
+    fn join(&mut self, opener: SocketAddr) {
+        let transport = match bind(0) {
+            Ok(transport) => transport,
+            Err(problem) => return self.over = Some(problem),
+        };
+        let mut settings = self.plan.settings.clone();
+        if self.plan.again {
+            settings.lobby_limit = settings.lobby_limit.max(WAIT_FOR_OPENER);
+        }
+        let data = self.data.clone();
+        self.game = Some(OnlineGame::join(Box::new(transport), data, self.me(), opener, settings));
+    }
+
+    fn me(&self) -> Me {
+        Me {
+            name: self.plan.name.clone(),
+            build: env!("CARGO_PKG_VERSION").into(),
+            players: versus(self.plan.players, 0).players,
+        }
+    }
+
+    pub fn now(&self) -> Now<'_> {
+        if let Some(over) = &self.over {
+            return Now::Over(over);
+        }
+        match self.game.as_ref().map(OnlineGame::stage) {
+            None => Now::LookingUp,
+            Some(Stage::Lobby(lobby)) => Now::Lobby(lobby),
+            Some(Stage::Playing(_)) => Now::Playing,
+            // The next update finds out why it ended.
+            Some(Stage::Checking | Stage::Ended(_)) => Now::Checking,
+        }
+    }
+
+    /// Has to be called for every picture, also in the lobby and for a while
+    /// after the end. `inputs` has one entry per player on this computer.
+    pub fn update(&mut self, elapsed: Duration, inputs: &[Input]) -> Vec<Event> {
+        self.finish_look_up();
+        let Some(game) = &mut self.game else { return Vec::new() };
+        let update = game.update(elapsed, inputs);
+        let lobby = match game.stage() {
+            Stage::Lobby(lobby) => lobby.len(),
+            _ => 0,
+        };
+        let same = lobby == self.lobby.0;
+        self.lobby = (lobby, if same { self.lobby.1 + elapsed } else { Duration::ZERO });
+        for time in self.since_result.iter_mut().chain(self.news.iter_mut().map(|it| &mut it.1)) {
+            *time += elapsed;
+        }
+        self.news.take_if(|(_, shown)| *shown > NEWS_SHOWN);
+        self.notice_results(&update.events);
+        self.notice_departures(&update.departures);
+        self.notice_hash();
+        self.notice_end();
+        update.events
+    }
+
+    fn finish_look_up(&mut self) {
+        let Some(look_up) = self.look_up.take_if(|look_up| look_up.is_finished()) else { return };
+        match look_up.join() {
+            Ok(Ok(opener)) => self.join(opener),
+            Ok(Err(problem)) => self.over = Some(problem),
+            Err(_) => self.over = Some("Looking for that computer failed.".into()),
+        }
+    }
+
+    /// These events only come once nothing can change them anymore.
+    fn notice_results(&mut self, events: &[Event]) {
+        for event in events {
+            match event.kind {
+                EventKind::RoundOver { .. } => {
+                    self.decided_round = self.session().map(|session| session.views().1.round);
+                }
+                EventKind::MatchOver { .. } => self.since_result = Some(Duration::ZERO),
+                _ => {}
+            }
+        }
+    }
+
+    fn notice_departures(&mut self, departures: &[Departure]) {
+        // After the match everyone goes, and that's no news.
+        if self.since_result.is_some() {
+            return;
+        }
+        for gone in departures {
+            let news = match gone.said_bye {
+                true => format!("{} left.", gone.name),
+                false => format!("The connection to {} is gone.", gone.name),
+            };
+            self.news = Some((news, Duration::ZERO));
+        }
+        let still_playing = |session: &net::Session| {
+            let others = session.connections().into_iter().filter(|it| !it.gone);
+            session.my_players().len() + others.map(|it| it.players.len()).sum::<usize>()
+        };
+        if !departures.is_empty() && self.session().map(still_playing) == Some(1) {
+            let news = self.news.take().map(|(news, _)| news + "\n").unwrap_or_default();
+            self.over = Some(news + "Nobody else is in the match anymore.");
+            // The spiders stop where they are, instead of winning on their own.
+            self.leave();
+        }
+    }
+
+    fn notice_hash(&mut self) {
+        let Some(session) = self.session() else { return };
+        let frame = session.final_frame() / FRAMES_BETWEEN_HASHES * FRAMES_BETWEEN_HASHES;
+        if frame == 0 || self.hash.is_some_and(|(last, _)| last == frame) {
+            return;
+        }
+        if let Some(hash) = session.final_hash(frame) {
+            println!(
+                "After {frame} frames the match is at {hash:016x}. Everyone has to have this."
+            );
+            self.hash = Some((frame, hash));
+        }
+    }
+
+    fn notice_end(&mut self) {
+        if self.over.is_some() {
+            return;
+        }
+        if let Some(Stage::Ended(reason)) = self.game.as_ref().map(OnlineGame::stage) {
+            self.over = Some(self.explain(reason));
+        }
+    }
+
+    fn explain(&self, reason: &EndReason) -> String {
+        const DATA: &str = "That's usually a changed number in data/feel.toml. Copy the data \
+            folder from one computer to the others and try again.";
+        match reason {
+            EndReason::NoAnswer(_) if self.plan.again => EndReason::Closed.to_string(),
+            EndReason::Refused(Refusal::Data { .. })
+            | EndReason::NotStarted {
+                problem: Problem::Different { what: Difference::Data, .. },
+                ..
+            } => format!("{reason}\n{DATA}"),
+            EndReason::Drifted(report) => {
+                let saved = match save_report(&self.reports, report) {
+                    Ok(path) => format!("What's needed to find out why is in {}", path.display()),
+                    Err(error) => format!("I couldn't save a report about it: {error}"),
+                };
+                format!("{reason}\n{saved}")
+            }
+            _ => reason.to_string(),
+        }
+    }
+
+    /// The match, from its first frame until long after its end.
+    pub fn session(&self) -> Option<&net::Session> {
+        self.game.as_ref()?.session()
+    }
+
+    pub fn has_played(&self) -> bool {
+        self.session().is_some()
+    }
+
+    /// Whether the match is really running, without a result or a problem.
+    pub fn is_playing(&self) -> bool {
+        matches!(self.now(), Now::Playing) && self.since_result.is_none()
+    }
+
+    /// The opener has to wait until somebody has joined. And for a moment
+    /// longer, so that nobody who's just coming back from the last match is left
+    /// out by someone who's still hammering on the jump button.
+    pub fn can_start(&self) -> bool {
+        self.lobby.0 >= 2 && self.lobby.1 > Duration::from_secs(1)
+    }
+
+    pub fn start_match(&mut self) {
+        if self.can_start()
+            && let Some(game) = &mut self.game
+        {
+            game.start();
+        }
+    }
+
+    /// For a demo without anybody at the keyboard: whether everyone seems to be
+    /// here.
+    pub fn is_lobby_quiet(&self) -> bool {
+        self.can_start() && self.lobby.1 > Duration::from_secs(5)
+    }
+
+    /// Whether to meet in the lobby again. `skip` is for people who have seen
+    /// enough of the result.
+    pub fn is_done(&self, skip: bool) -> bool {
+        let Some(shown) = self.since_result else { return false };
+        // Someone who lost the others right after the match doesn't need to
+        // know. But a different result on another computer is worth a look.
+        let ended = self.game.as_ref().map(OnlineGame::stage);
+        let drifted = matches!(ended, Some(Stage::Ended(EndReason::Drifted(_))));
+        !drifted
+            && (shown > RESULT_SHOWN
+                || skip && shown > RESULT_AT_LEAST
+                || matches!(ended, Some(Stage::Ended(_))))
+    }
+
+    /// Tells the others that we're gone.
+    pub fn leave(&mut self) {
+        if let Some(game) = &mut self.game {
+            game.leave();
+        }
+    }
+
+    /// What to draw. The latest frames may still change a little, but a winner
+    /// is only named once that's certain.
+    pub fn view(&self, session: &net::Session) -> View {
+        let (before, now, share) = session.views();
+        let mut view = blend(before, now, share);
+        if self.decided_round != Some(view.round) {
+            let winner = match view.phase {
+                Phase::RoundOver { winner, .. } => winner,
+                Phase::MatchOver { winner } => Some(winner),
+                _ => return view,
+            };
+            view.phase = Phase::Fight;
+            if let Some(player) = winner.and_then(|winner| view.players.get_mut(winner)) {
+                player.wins = player.wins.saturating_sub(1);
+            }
+        }
+        view
+    }
+
+    /// Who plays this spider. Several players at one computer get a number.
+    pub fn name(&self, session: &net::Session, player: usize) -> Option<String> {
+        let here = session.my_players();
+        let (name, seats) = if here.contains(&player) {
+            (self.plan.name.clone(), here)
+        } else {
+            let there =
+                session.connections().into_iter().find(|it| it.players.contains(&player))?;
+            (there.name, there.players)
+        };
+        Some(if seats.len() == 1 { name } else { format!("{name} {}", player - seats.start + 1) })
+    }
+
+    /// Seconds until everyone meets in the lobby again.
+    pub fn seconds_to_lobby(&self) -> u64 {
+        let shown = self.since_result.unwrap_or_default();
+        RESULT_SHOWN.saturating_sub(shown).as_secs() + 1
+    }
+
+    /// Something that just happened, like someone leaving.
+    pub fn news(&self) -> Option<&str> {
+        self.news.as_ref().map(|(news, _)| news.as_str())
+    }
+}
+
+fn bind(port: u16) -> Result<UdpTransport, String> {
+    let everywhere = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
+    UdpTransport::bind(everywhere).map_err(|error| match error.kind() {
+        ErrorKind::AddrInUse => format!(
+            "Another program on this computer already uses port {port}. Is the game open twice?"
+        ),
+        _ => format!("The network doesn't work: {error}"),
+    })
+}
+
+fn save_report(folder: &Path, report: &DriftReport) -> std::io::Result<PathBuf> {
+    let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let seconds = time.map_or(0, |time| time.as_secs());
+    // Several copies of the game on one computer each write their own.
+    let name = format!("drift-{seconds}-computer-{}.report", report.written_by + 1);
+    std::fs::create_dir_all(folder)?;
+    let path = std::path::absolute(folder.join(name))?;
+    std::fs::write(&path, report.to_bytes())?;
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::DataFolder;
+
+    fn data() -> GameData {
+        DataFolder::find().unwrap().read().unwrap()
+    }
+
+    fn plan(how: How, name: &str) -> Plan {
+        // Test machines pause a program now and then.
+        let settings = Settings { silence_limit: Duration::from_secs(60), ..Settings::default() };
+        Plan { how, name: name.into(), players: 1, seed: 1, again: false, settings }
+    }
+
+    fn reports(test: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("spiders-{}-{test}", std::process::id()))
+    }
+
+    fn join(opener: &Online) -> How {
+        let How::Open { port } = opener.plan.how else { panic!("this one joins") };
+        How::Join(Address::read(&format!("127.0.0.1:{port}")).unwrap())
+    }
+
+    /// Time passes a little faster than the real one, but the packets are real.
+    fn run_until(all: &mut [Online], what: &str, done: impl Fn(&[Online]) -> bool) {
+        for _ in 0..10_000 {
+            if done(all) {
+                return;
+            }
+            for one in all.iter_mut() {
+                one.update(Duration::from_millis(16), &[Input::default()]);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("not after a long time either: {what}");
+    }
+
+    fn end(online: &Online) -> &str {
+        match online.now() {
+            Now::Over(why) => why,
+            _ => "",
+        }
+    }
+
+    /// Two computers in a match.
+    fn match_between(open: Plan, joining: Plan, reports: &Path) -> [Online; 2] {
+        let opener = Online::start(open, data(), reports);
+        let guest = Online::start(Plan { how: join(&opener), ..joining }, data(), reports);
+        let mut both = [opener, guest];
+        run_until(&mut both, "the guest is in the lobby", |both| both[0].can_start());
+        both[0].start_match();
+        run_until(&mut both, "the match runs", |both| both.iter().all(Online::is_playing));
+        both
+    }
+
+    #[test]
+    fn everyone_has_a_name_and_can_leave() {
+        let open = Plan { players: 2, ..plan(How::Open { port: 0 }, "Ann") };
+        let mut both = match_between(open, plan(How::Open { port: 0 }, "Bo"), &reports("names"));
+        for online in &both {
+            let session = online.session().unwrap();
+            let names: Vec<_> = (0..3).map(|player| online.name(session, player)).collect();
+            assert_eq!(names, ["Ann 1", "Ann 2", "Bo"].map(|name| Some(name.to_string())));
+        }
+        assert_eq!(both[1].session().unwrap().my_players(), 2..3);
+        both[0].leave();
+        run_until(&mut both, "the guest is alone", |both| !end(&both[1]).is_empty());
+        assert_eq!(end(&both[1]), "Ann left.\nNobody else is in the match anymore.");
+    }
+
+    #[test]
+    fn different_results_end_the_match_and_leave_a_report() {
+        let folder = reports("drift");
+        let mut joining = plan(How::Open { port: 0 }, "Bo");
+        joining.settings.nudge_at = Some(40);
+        let mut both = match_between(plan(How::Open { port: 0 }, "Ann"), joining, &folder);
+        run_until(&mut both, "both noticed", |both| both.iter().all(|it| !end(it).is_empty()));
+        assert!(end(&both[0]).contains("it went differently for player"), "{}", end(&both[0]));
+        assert!(end(&both[0]).contains(&folder.display().to_string()), "{}", end(&both[0]));
+        let files: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().collect();
+        assert_eq!(files.len(), 2);
+        for file in files {
+            DriftReport::from_bytes(&std::fs::read(file.path()).unwrap()).unwrap();
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn other_data_files_get_a_hint_what_to_do() {
+        const SPIDER: &str = include_str!("../../data/spiders/basic.toml");
+        let folder = reports("data");
+        let opener = Online::start(plan(How::Open { port: 0 }, "Ann"), data(), &folder);
+        // One more kind of spider is enough of a difference.
+        let other = GameData::from_files(&[
+            ("feel.toml", include_str!("../../data/feel.toml")),
+            ("maps/first.toml", include_str!("../../data/maps/first.toml")),
+            ("spiders/basic.toml", SPIDER),
+            ("spiders/other.toml", SPIDER),
+            ("weapons/blade.toml", include_str!("../../data/weapons/blade.toml")),
+        ]);
+        let joining = plan(join(&opener), "Bo");
+        let guest = Online::start(joining, other.unwrap(), &folder);
+        let mut both = [opener, guest];
+        run_until(&mut both, "the guest got an answer", |both| !end(&both[1]).is_empty());
+        let guest = &both[1];
+        assert!(end(guest).starts_with("Your data files differ from the ones Ann has."));
+        assert!(end(guest).contains("data/feel.toml"));
+    }
+}

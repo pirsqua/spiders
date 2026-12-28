@@ -117,15 +117,17 @@ pub fn show(
     mut smokes: ResMut<Assets<Smoke>>,
 ) {
     let (session, screen) = (&mut *session, &mut *screen);
-    let slow = if session.game.slow_motion { 0.25 } else { 1.0 };
-    let seconds = if session.game.paused { 0.0 } else { clock.seconds.min(0.1) * slow };
-    let view = session.game.view();
-    let solids = session.game.sim().solids();
-    let room = session.game.sim().room();
+    let shown = session.shown();
+    let seconds = clock.seconds.min(0.1) * shown.speed();
+    let (view, solids, room) = (shown.view(), shown.sim().solids(), shown.sim().room());
     // Everyone who plays on this screen sees where their next web would go.
-    let here = session.inputs.iter().take(seats.devices.len());
+    // The drawing code counts from the first player, so for now this is missing
+    // online where that one sits at another computer.
+    let is_missing = session.menu.is_open() || shown.first_here() > 0;
+    let here = if is_missing { 0 } else { seats.devices.len() };
+    let here = session.inputs.iter().take(here);
     let next_webs: Vec<sim::Vec2> = here.map(sim::Input::web_direction).collect();
-    let (words, whose) = message(&session.game);
+    let (words, whose) = message(session);
     let ink = whose.map_or(SIGN, |player| crate::draw::colors(player).body);
     session.stage.paint(&Scene {
         view: &view,

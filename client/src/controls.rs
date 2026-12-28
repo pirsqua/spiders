@@ -33,11 +33,23 @@ impl Seats {
             }
         }
         for device in pressed {
-            if !self.devices.contains(&device) && self.devices.len() < MOST_PLAYERS {
-                self.devices.push(device);
-                self.aims.push(0);
-            }
+            self.take(device);
         }
+    }
+
+    /// Gives a seat to this device, and says whether it's a new one.
+    pub fn take(&mut self, device: Device) -> bool {
+        let is_new = !self.devices.contains(&device) && self.devices.len() < MOST_PLAYERS;
+        if is_new {
+            self.devices.push(device);
+            self.aims.push(0);
+        }
+        is_new
+    }
+
+    /// Everyone gets up.
+    pub fn clear(&mut self) {
+        *self = Seats::default();
     }
 
     /// One input per player. Seats that nobody took do nothing.

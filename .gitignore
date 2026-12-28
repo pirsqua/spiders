@@ -1,3 +1,8 @@
 /target
 *.replay
 *.log
+
+# What the game writes next to the data folder: your name and the last address,
+# and reports about matches that went differently on two computers.
+/online.txt
+/reports

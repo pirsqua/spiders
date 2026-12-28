@@ -1,16 +1,33 @@
-//! What's behind the fight: an old attic at night. Dark shapes that only show
-//! when something shines on them. They're drawn once and sit at three
-//! distances, so they slide past each other a little when the camera moves.
+//! What's behind the fight: an old attic at night, cut out of dark paper. The
+//! air has a color, and the further away something is, the more of that color
+//! it takes on. So the map in front, which is black, always stands out. It's
+//! drawn once, in three layers that slide past each other a little when the
+//! camera moves.
 
 use crate::light::Moonbeam;
-use crate::paint::{Ink, Painter, chance, towards, wander};
+use crate::paint::{Ink, Painter, chance, towards};
 use sim::Vec2;
 use std::f32::consts::{PI, TAU};
 
+/// The color of the air where it's brightest, a little above the floor, and up
+/// under the roof. Both keep away from all the colors that players have.
+const AIR: Ink = Ink::hex(0x4e3a78);
+const ROOF: Ink = Ink::hex(0x2a2350);
 const DARK: Ink = Ink(0.0, 0.0, 0.0, 1.0);
 const WOOD: Ink = Ink::hex(0x8f7fa6);
 const PALE: Ink = Ink::hex(0xcfd2ff);
 const MOON: Ink = Ink::hex(0xb9c4ff);
+
+/// The air right behind everything. `high` is 1 at the ceiling and -1 at the
+/// floor.
+fn air(high: f32) -> Ink {
+    let up = high + 0.45;
+    if up > 0.0 {
+        AIR.mix(ROOF, (up / 1.3).min(1.0))
+    } else {
+        AIR.bright((1.0 + 0.6 * up).max(0.3))
+    }
+}
 
 #[derive(Default)]
 pub struct Attic {
@@ -23,16 +40,18 @@ pub struct Attic {
 /// the screen, like the moon in the real sky.
 pub const DEPTH: [f32; 3] = [0.20, 0.10, 0.04];
 
-/// How well something shows in light: its surface and its edges.
+/// How a shape looks: how much of the air's color it has, and how much its
+/// surface and its edges show when light falls on it.
 #[derive(Copy, Clone)]
 struct Look {
+    tone: f32,
     fill: f32,
     edge: f32,
     line: f32,
 }
-const FAR: Look = Look { fill: 0.045, edge: 0.15, line: 0.035 };
-const MIDDLE: Look = Look { fill: 0.055, edge: 0.34, line: 0.05 };
-const NEAR: Look = Look { fill: 0.07, edge: 0.55, line: 0.055 };
+const FAR: Look = Look { tone: 0.66, fill: 0.02, edge: 0.14, line: 0.035 };
+const MIDDLE: Look = Look { tone: 0.52, fill: 0.025, edge: 0.30, line: 0.05 };
+const NEAR: Look = Look { tone: 0.33, fill: 0.03, edge: 0.50, line: 0.05 };
 
 impl Attic {
     pub fn new(room: Vec2) -> Self {
@@ -51,7 +70,7 @@ impl Attic {
             from: window,
             towards: along,
             half_width: size,
-            ink: MOON.bright(2.4),
+            ink: MOON.bright(3.4),
         });
         attic
     }
@@ -59,8 +78,10 @@ impl Attic {
 
 /// A flat piece without dents: dark, with edges that catch the light.
 fn piece(painter: &mut Painter, corners: &[Vec2], look: Look, tint: Ink) {
+    painter.neon();
+    painter.shape(corners, AIR.bright(look.tone));
     painter.needs_light(None);
-    painter.shape(corners, Ink(tint.0 * look.fill, tint.1 * look.fill, tint.2 * look.fill, 1.0));
+    painter.shape(corners, tint.bright(look.fill).light());
     let middle = corners.iter().sum::<Vec2>() / corners.len() as f32;
     for (i, from) in corners.iter().enumerate() {
         let to = corners[(i + 1) % corners.len()];
@@ -113,42 +134,37 @@ fn round(painter: &mut Painter, middle: Vec2, radii: Vec2, look: Look, tint: Ink
     piece(painter, &corners, look, tint);
 }
 
+/// The far wall: the air itself, with thin gaps between the boards.
 fn boards(painter: &mut Painter, half: Vec2) {
-    let mut x = -half.x - 3.0;
+    let (wide, high) = (half.x + 4.0, half.y + 2.5);
+    painter.band((0..=24).map(|i| {
+        let y = (i as f32 / 12.0 - 1.0) * high;
+        let ink = air(y / half.y);
+        [(Vec2::new(-wide, y), ink), (Vec2::new(wide, y), ink)]
+    }));
+    let mut x = -wide;
     let mut n = 0;
-    while x < half.x + 3.0 {
+    while x < wide {
         n += 1;
-        let wide = 1.15 + 0.7 * chance(n);
-        let shade = 0.65 + 0.7 * chance(n + 50);
-        let look = Look { fill: FAR.fill * shade, edge: FAR.edge * shade, line: FAR.line };
-        let (low, high) = (-half.y - 1.5, half.y + 1.5);
-        block(
-            painter,
-            Vec2::new(x + wide / 2.0, 0.0),
-            Vec2::new(wide - 0.05, high - low),
-            0.0,
-            look,
-            WOOD,
+        let board = 1.15 + 0.7 * chance(n);
+        let shade = Ink(0.0, 0.0, 0.0, 0.16 * chance(n + 50));
+        painter.block(
+            Vec2::new(x + board / 2.0, 0.0),
+            Vec2::new(board / 2.0, high),
+            Vec2::X,
+            shade,
         );
-        // Grain: long lines that wander a little.
+        painter.block(Vec2::new(x, 0.0), Vec2::new(0.03, high), Vec2::X, Ink(0.0, 0.0, 0.0, 0.34));
         painter.needs_light(None);
-        for line in 0..3 {
-            let start = x + wide * (0.2 + 0.3 * line as f32);
-            let point = |i: u32| {
-                let y = low + (high - low) * i as f32 / 14.0;
-                Vec2::new(start + 0.09 * wander(y * 0.5 + n as f32 * 3.0, line), y)
-            };
-            for i in 0..14 {
-                let size = 0.02 + 0.015 * chance(n * 31 + i + line);
-                painter.taper(point(i), point(i + 1), size, size, WOOD.faded(0.05).light());
-            }
-        }
-        for y in [-0.72, 0.1, 0.78] {
-            painter.circle(Vec2::new(x + 0.16, y * half.y), 0.035, PALE.faded(0.22).light());
-        }
-        x += wide;
+        painter.block(
+            Vec2::new(x + board / 2.0, 0.0),
+            Vec2::new(board / 2.0 - 0.03, high),
+            Vec2::X,
+            WOOD.bright(0.022).light(),
+        );
+        painter.neon();
+        x += board;
     }
-    painter.neon();
 }
 
 fn frames(painter: &mut Painter, half: Vec2) {
@@ -164,7 +180,7 @@ fn frames(painter: &mut Painter, half: Vec2) {
     {
         let at = Vec2::new(x, y) * half;
         block(painter, at, Vec2::new(wide, high), lean, MIDDLE, WOOD);
-        let inner = Look { fill: 0.09, edge: 0.12, line: 0.03 };
+        let inner = Look { tone: 0.62, fill: 0.03, edge: 0.06, line: 0.03 };
         block(painter, at, Vec2::new(wide - 0.32, high - 0.32), lean, inner, PALE);
         // Something dark and round looks out of each one.
         let face = at + Vec2::new(0.1 * chance(n as u32) - 0.05, -0.08);
@@ -175,7 +191,7 @@ fn frames(painter: &mut Painter, half: Vec2) {
 
 fn round_window(painter: &mut Painter, at: Vec2, size: f32) {
     let hole = Vec2::splat(size);
-    painter.orb(at, hole, Vec2::X, Ink(0.030, 0.034, 0.105, 1.0), Ink(0.012, 0.012, 0.045, 1.0));
+    painter.orb(at, hole, Vec2::X, AIR.mix(MOON, 0.10).bright(1.7), AIR.bright(1.25));
     for n in 0..26 {
         let spot = towards(chance(n) * TAU) * size * chance(n + 40).sqrt() * 0.95;
         painter.circle(at + spot, 0.018 + 0.02 * chance(n + 80), PALE.faded(0.6).light());
@@ -191,7 +207,7 @@ fn round_window(painter: &mut Painter, at: Vec2, size: f32) {
     // The cross and the frame stand dark against the sky.
     for along in [Vec2::X, Vec2::Y] {
         let side = Vec2::new(-along.y, along.x);
-        painter.block(at, Vec2::new(size, 0.09), along, DARK);
+        painter.block(at, Vec2::new(size, 0.09), along, AIR.bright(0.30));
         for way in [-1.0, 1.0f32] {
             painter.needs_light(Some(side * way));
             let edge = side * way * 0.075;
@@ -206,7 +222,7 @@ fn round_window(painter: &mut Painter, at: Vec2, size: f32) {
             [(at + spoke * near, ink), (at + spoke * far, ink)]
         }));
     };
-    ring(painter, size * 0.985, size * 1.17, DARK);
+    ring(painter, size * 0.985, size * 1.17, AIR.bright(0.30));
     ring(painter, size * 0.965, size * 0.99, MOON.bright(0.30));
     painter.needs_light(None);
     ring(painter, size * 0.99, size * 1.17, WOOD.faded(0.10).light());
@@ -275,7 +291,7 @@ fn furniture(painter: &mut Painter, half: Vec2) {
         let middle = at(x, y);
         block(painter, middle, Vec2::new(wide, high), lean, NEAR, WOOD);
         for strap in [-0.3, 0.3f32] {
-            let look = Look { fill: 0.03, edge: 0.3, line: 0.03 };
+            let look = Look { tone: 0.26, fill: 0.02, edge: 0.14, line: 0.03 };
             let along = towards(lean) * wide * strap;
             block(painter, middle + along, Vec2::new(0.16, high - 0.06), lean, look, PALE);
         }
@@ -293,7 +309,7 @@ fn furniture(painter: &mut Painter, half: Vec2) {
     let clock = at(-0.52, 0.0);
     block(painter, clock + Vec2::Y * 0.45, Vec2::new(1.7, 0.9), 0.0, NEAR, WOOD);
     block(painter, clock + Vec2::Y * 2.5, Vec2::new(1.2, 3.2), 0.0, NEAR, WOOD);
-    let glass = Look { fill: 0.02, edge: 0.35, line: 0.03 };
+    let glass = Look { tone: 0.42, fill: 0.02, edge: 0.14, line: 0.03 };
     block(painter, clock + Vec2::Y * 2.45, Vec2::new(0.7, 2.5), 0.0, glass, PALE);
     painter.needs_light(None);
     let bob = clock + Vec2::new(0.13, 1.75);
@@ -308,7 +324,13 @@ fn furniture(painter: &mut Painter, half: Vec2) {
         WOOD,
     );
     let face = clock + Vec2::Y * 4.9;
-    round(painter, face, Vec2::splat(0.6), Look { fill: 0.16, edge: 0.5, line: 0.05 }, PALE);
+    round(
+        painter,
+        face,
+        Vec2::splat(0.6),
+        Look { tone: 0.62, fill: 0.05, edge: 0.2, line: 0.05 },
+        PALE,
+    );
     painter.needs_light(None);
     for hour in 0..12 {
         let spoke = towards(hour as f32 / 12.0 * TAU);
@@ -347,7 +369,7 @@ fn furniture(painter: &mut Painter, half: Vec2) {
             shade + Vec2::new(0.5, 1.25),
             shade + Vec2::new(-0.5, 1.25),
         ],
-        Look { fill: 0.13, ..NEAR },
+        Look { tone: 0.42, ..NEAR },
         PALE,
     );
 
@@ -363,7 +385,7 @@ fn furniture(painter: &mut Painter, half: Vec2) {
     // Shelves full of books. So many small edges sparkle when a blade goes by.
     let shelf = at(0.76, 0.0);
     let (wide, high) = (4.6, 6.6);
-    let back = Look { fill: 0.03, edge: 0.5, line: 0.06 };
+    let back = Look { tone: 0.46, ..NEAR };
     block(painter, shelf + Vec2::Y * high / 2.0, Vec2::new(wide, high), 0.0, back, WOOD);
     let mut n = 200;
     for row in 0..4 {
@@ -378,7 +400,8 @@ fn furniture(painter: &mut Painter, half: Vec2) {
             if chance(n + 900) > 0.14 {
                 let middle = board + Vec2::new(x + thick / 2.0, 0.09 + tall / 2.0);
                 let tint = WOOD.mix(PALE, chance(n + 1200));
-                let look = Look { fill: 0.05 + 0.07 * chance(n + 5), edge: 0.42, line: 0.032 };
+                let tone = 0.24 + 0.14 * chance(n + 5);
+                let look = Look { tone, fill: 0.03, edge: 0.18, line: 0.03 };
                 block(painter, middle, Vec2::new(thick - 0.02, tall), lean, look, tint);
             }
             x += thick + if lean > 0.0 { 0.2 } else { 0.0 };
@@ -397,7 +420,7 @@ fn furniture(painter: &mut Painter, half: Vec2) {
 fn cobweb(painter: &mut Painter, from: Vec2, turn: f32, size: f32, seed: u32) {
     painter.needs_light(None);
     const THREADS: u32 = 6;
-    let ink = PALE.faded(0.75).light();
+    let ink = PALE.faded(0.30).light();
     let spoke = |i: u32| {
         let share = i as f32 / (THREADS - 1) as f32;
         let angle = turn - PI / 2.0 * share + 0.06 * (chance(seed * 10 + i) - 0.5);

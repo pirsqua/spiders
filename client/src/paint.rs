@@ -171,6 +171,26 @@ impl Painter {
         }
     }
 
+    /// The opposite of `glow`: darkness that's strongest in the middle and has a
+    /// soft rim.
+    pub fn shade(&mut self, center: Vec2, radius: f32, ink: Ink) {
+        let sides = sides(radius);
+        for (near, far, strong, weak) in [(0.0, 0.5, 1.0, 0.8), (0.5, 1.0, 0.8, 0.0)] {
+            self.band((0..=sides).map(|i| {
+                let spoke = spoke(i, sides) * radius;
+                [
+                    (center + spoke * near, ink.faded(strong)),
+                    (center + spoke * far, ink.faded(weak)),
+                ]
+            }));
+        }
+    }
+
+    /// The same along a line: a place, a width and a color for each point.
+    pub fn ribbon_shade(&mut self, points: &[(Vec2, f32, Ink)]) {
+        self.ribbon(points, true);
+    }
+
     /// A shockwave: a ring with a sharp front and a long fading tail inside.
     pub fn ring(&mut self, center: Vec2, radius: f32, thickness: f32, ink: Ink) {
         let ink = ink.light();
@@ -256,13 +276,6 @@ impl Painter {
             (center + right * spoke.x + up * spoke.y, rim)
         });
         self.blend(std::iter::once((center, middle)).chain(edge));
-    }
-
-    /// A line with round ends.
-    pub fn line(&mut self, from: Vec2, to: Vec2, thickness: f32, ink: Ink) {
-        self.taper(from, to, thickness, thickness, ink);
-        self.circle(from, thickness / 2.0, ink);
-        self.circle(to, thickness / 2.0, ink);
     }
 
     /// Light along a line that fades out to both sides, and can have another

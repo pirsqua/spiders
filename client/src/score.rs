@@ -3,6 +3,7 @@
 
 use crate::Session;
 use crate::shown::name_and_color;
+use crate::sign::score_width;
 use bevy::prelude::*;
 use net::Connection;
 use std::time::Duration;
@@ -82,7 +83,7 @@ pub fn show(
 }
 
 fn describe(session: &Session) -> Cards {
-    let width = 1.9 * (1.15 * session.game.wins_needed() as f32 + 4.2);
+    let width = score_width(session.game.wins_needed());
     let running = session.online.as_ref().and_then(|online| Some((online, online.session()?)));
     let Some((online, session)) = running else { return Default::default() };
     // After the end everyone is silent, and that's fine.

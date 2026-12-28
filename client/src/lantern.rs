@@ -6,7 +6,7 @@ use crate::paint::{Ink, Painter, towards, wander};
 use sim::Vec2;
 use std::f32::consts::FRAC_PI_2;
 
-const FLAME: Ink = Ink::hex(0xffa05a);
+const FLAME: Ink = Ink::hex(0xcbb8ff);
 const IRON: Ink = Ink::hex(0xcfc4d8);
 const CHAIN: f32 = 2.6;
 
@@ -52,7 +52,7 @@ impl Lantern {
     }
 
     pub fn light(&self) -> Light {
-        Light { at: self.at(), ink: FLAME.bright(1.25 * self.flicker()), reach: 12.0 }
+        Light { at: self.at(), ink: FLAME.bright(0.8 * self.flicker()), reach: 11.0 }
     }
 
     pub fn paint(&self, painter: &mut Painter) {

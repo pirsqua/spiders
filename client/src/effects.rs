@@ -5,7 +5,7 @@ use crate::haze::Haze;
 use crate::lens::Lens;
 use crate::light::Light;
 use crate::paint::{Ink, Painter, chance, side, towards, wander};
-use crate::spider::Colors;
+use crate::spider::{Colors, paint_limb};
 use crate::walls::Walls;
 use sim::Vec2;
 use std::f32::consts::{PI, TAU};
@@ -85,7 +85,7 @@ struct Blast {
     seed: u32,
     age: f32,
 }
-const BLAST_LIFE: f32 = 0.42;
+const BLAST_LIFE: f32 = 0.26;
 
 /// Bends the picture like a lens, see `finish.wgsl`.
 struct Shock {
@@ -120,14 +120,15 @@ const SPLAT_LIFE: f32 = 26.0;
 struct Leg {
     at: Vec2,
     velocity: Vec2,
+    /// Which way it's turned, and how fast it turns.
     angle: f32,
     spin: f32,
-    size: f32,
-    bend: f32,
+    /// Hip and foot, seen from the knee, before it started to turn.
+    ends: [Vec2; 2],
     colors: Colors,
     left: f32,
 }
-const LEG_LIFE: f32 = 2.6;
+const LEG_LIFE: f32 = 1.5;
 
 /// What's left of a web after letting go.
 struct LooseWeb {
@@ -274,44 +275,40 @@ impl Effects {
         haze: &mut Haze,
         lens: &mut Lens,
     ) {
-        let hot = colors.body.mix(WHITE, 0.6);
+        let hot = colors.body.mix(WHITE, 0.5);
         self.count = self.count.wrapping_add(5);
-        self.blasts.push(Blast { at, colors, size: 4.5, seed: self.count, age: 0.0 });
-        self.flash(at, colors.body.mix(WHITE, 0.10).bright(13.0), 19.0, 0.55);
-        self.flash(at, colors.body.bright(1.6), 9.0, 1.7);
-        self.star(at, hot.bright(5.0), 6.5);
-        self.shock(at, 11.0, 0.034);
-        lens.hit(0.85);
-        haze.blast(at, 4.2, 26.0, colors.body.bright(0.55));
+        self.blasts.push(Blast { at, colors, size: 4.2, seed: self.count, age: 0.0 });
+        self.flash(at, colors.body.mix(WHITE, 0.10).bright(4.5), 15.0, 0.30);
+        self.star(at, hot.bright(4.0), 5.0);
+        self.shock(at, 11.0, 0.030);
+        lens.hit(0.75);
+        haze.blast(at, 4.2, 26.0, colors.body.bright(0.10));
 
         let push = way * 0.45;
         for (ink, count, speed, width, life) in [
-            (hot.bright(6.0), 34, 36.0, 0.11, 0.7),
-            (colors.body.bright(4.2), 72, 27.0, 0.14, 1.5),
-            (colors.tips.bright(4.0), 40, 20.0, 0.12, 1.7),
+            (hot.bright(4.0), 14, 46.0, 0.055, 0.34),
+            (colors.body.bright(2.6), 22, 34.0, 0.06, 0.55),
+            (colors.tips.bright(2.6), 12, 26.0, 0.05, 0.60),
         ] {
             self.burst(Burst { at, ink, count, speed, towards: push, width, life });
         }
-        self.embers(at, colors.body.bright(4.0), 46);
 
-        for i in 0..30 {
+        for i in 0..14 {
             let (a, b) = (self.next(), self.next());
-            let velocity = (towards(i as f32 * 2.399_963) + push * 1.3) * (5.0 + 17.0 * a);
-            let size = 0.09 + 0.26 * b * b;
+            let velocity = (towards(i as f32 * 2.399_963) + push * 1.3) * (6.0 + 19.0 * a);
+            let size = 0.06 + 0.13 * b * b;
             let ink = if i % 5 == 4 { colors.tips } else { colors.body };
-            self.drops.push(Drop { at, velocity, size, ink: ink.bright(0.95), age: 0.0 });
+            self.drops.push(Drop { at, velocity, size, ink: ink.bright(0.34), age: 0.0 });
         }
         for [hip, knee, foot] in legs {
             let out = (*knee - at).normalize_or(Vec2::Y);
             let (a, b) = (self.next(), self.next());
-            let apart = *foot - *hip;
             self.legs.push(Leg {
                 at: *knee,
                 velocity: (out + push) * (9.0 + 11.0 * a) + Vec2::Y * 3.0,
-                angle: apart.y.atan2(apart.x),
+                angle: 0.0,
                 spin: (b - 0.5) * 34.0,
-                size: hip.distance(*knee) / 0.74,
-                bend: if b > 0.5 { 1.0 } else { -1.0 },
+                ends: [*hip - *knee, *foot - *knee],
                 colors,
                 left: LEG_LIFE * (0.7 + 0.3 * a),
             });
@@ -501,7 +498,7 @@ impl Effects {
             // It lands bright and wet, and dries.
             let wet = (-splat.age * 1.6).exp();
             let left = ((SPLAT_LIFE - splat.age) / 6.0).min(1.0);
-            let ink = splat.ink.bright(0.60 + 1.5 * wet).faded(left);
+            let ink = splat.ink.bright(0.85 + 0.8 * wet).faded(left);
             // It spreads at once, and then takes its time to run down.
             let spread = 1.0 - (-splat.age * 14.0).exp();
             let ran = 1.0 - (-splat.age * 1.1).exp();
@@ -513,7 +510,7 @@ impl Effects {
                 painter.circle(*at, *size * spread, ink.bright(0.8));
             }
             painter.needs_light(Some(-splat.into));
-            let shine = WHITE.faded(0.42 * left).light();
+            let shine = WHITE.faded(0.20 * left).light();
             let row = |(at, ..): &(Vec2, f32, f32)| (*at - splat.into * 0.01, 0.055, shine);
             painter.ribbon(&splat.rows.iter().map(row).collect::<Vec<_>>(), false);
             painter.neon();
@@ -533,8 +530,6 @@ impl Effects {
             let long = drop.size * (1.0 + (speed * 0.055).min(1.6));
             let shape = Vec2::new(long, drop.size * 0.85);
             painter.orb(drop.at, shape, along, drop.ink.bright(1.25), drop.ink.bright(0.85));
-            let shine = drop.at + Vec2::new(-0.2, 0.32) * drop.size;
-            painter.circle(shine, drop.size * 0.18, WHITE.bright(1.2));
         }
         for blast in &self.blasts {
             paint_blast(painter, blast);
@@ -547,7 +542,7 @@ impl Effects {
         for spark in &self.sparks {
             let left = (spark.left / spark.life).max(0.0);
             // Fast ones become streaks, and slow ones are fat drops of light.
-            let long = (spark.velocity * 0.026).clamp_length_max(1.1);
+            let long = (spark.velocity * 0.040).clamp_length_max(1.5);
             let width = spark.width * (left * 2.2).min(1.0);
             let (tail, head) = (spark.at - long, spark.at);
             // They cool down from white to their own color.
@@ -584,10 +579,10 @@ fn bounce(at: &mut Vec2, velocity: &mut Vec2, walls: &Walls, seconds: f32, keep:
 
 fn paint_blast(painter: &mut Painter, blast: &Blast) {
     let age = blast.age;
-    let grown = 1.0 - (1.0 - (age / 0.26).min(1.0)).powi(3);
+    let grown = 1.0 - (1.0 - (age / 0.13).min(1.0)).powi(3);
     let outer = blast.size * (0.30 + 0.70 * grown);
     // The hole starts a moment later and catches up.
-    let eaten = ((age - 0.025) / 0.34).clamp(0.0, 1.0).powf(0.62);
+    let eaten = ((age - 0.012) / 0.19).clamp(0.0, 1.0).powf(0.62);
     let left = (1.0 - age / BLAST_LIFE).max(0.0);
     let (body, hot) = (blast.colors.body, blast.colors.body.mix(WHITE, 0.32));
     let turn = chance(blast.seed) * TAU;
@@ -618,51 +613,33 @@ fn paint_blast(painter: &mut Painter, blast: &Blast) {
         ]
     }));
     // Rays that shoot out ahead of it.
-    let out = (1.0 - age / 0.30).max(0.0);
+    let out = (1.0 - age / 0.17).max(0.0);
     for i in 0..18u32 {
         let (a, b) = (chance(blast.seed + i * 3), chance(blast.seed + i * 3 + 1));
         let spoke = towards(turn + (i as f32 + 0.7 * a) / 18.0 * TAU);
         let start = outer * (0.80 + 0.55 * grown * b);
         let long = blast.size * (0.25 + 0.95 * b) * out;
         let ink = if i % 3 == 0 { hot } else { body };
-        let wide = 0.05 + 0.13 * a;
+        let wide = 0.03 + 0.06 * a;
         let (from, to) = (blast.at + spoke * start, blast.at + spoke * (start + long));
-        painter.limb(from, to, [wide * out, 0.0], [ink.bright(5.0).light(); 2]);
+        painter.limb(from, to, [wide * out, 0.0], [ink.bright(3.0).light(); 2]);
         painter.limb(
             from,
             from - spoke * wide * 1.5,
             [wide * out, 0.0],
-            [ink.bright(5.0).light(); 2],
+            [ink.bright(3.0).light(); 2],
         );
     }
 }
 
 fn paint_leg(painter: &mut Painter, leg: &Leg) {
-    // The light in it goes out, with a flicker.
+    // The light in it goes out, with a flicker, and at the end it shrinks away.
     let left = (leg.left / LEG_LIFE).clamp(0.0, 1.0);
     let flicker = if chance((leg.left * 22.0) as u32) > left * 2.0 { 0.35 } else { 1.0 };
-    let (body, tips) = (leg.colors.body, leg.colors.tips);
     let gone = (left * 6.0).min(1.0);
-    let along = towards(leg.angle);
-    let bent = towards(leg.angle + 1.15 * leg.bend);
-    let hip = leg.at - along * 0.62 * leg.size;
-    let foot = leg.at + bent * 0.84 * leg.size;
-    let power = (0.25 + 0.75 * left) * flicker;
-    let wide = |width: f32| width * leg.size * gone;
-    painter.limb(
-        hip,
-        leg.at,
-        [wide(0.10), wide(0.09)],
-        [body.bright(0.8 * power), body.bright(power)],
-    );
-    painter.limb(
-        leg.at,
-        foot,
-        [wide(0.09), wide(0.02)],
-        [body.bright(power), tips.bright(3.4 * power)],
-    );
-    painter.circle(leg.at, wide(0.06), body.bright(1.2 * power));
-    painter.beam(leg.at, foot, wide(0.4), tips.bright(0.1 * power), tips.bright(0.4 * power));
+    let [hip, foot] = leg.ends.map(|end| leg.at + towards(leg.angle).rotate(end) * gone);
+    let power = 0.42 * (0.25 + 0.75 * left) * flicker;
+    paint_limb(painter, [hip, leg.at, foot], 1.0, leg.colors, power);
 }
 
 fn paint_loose_web(painter: &mut Painter, web: &LooseWeb) {

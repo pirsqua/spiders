@@ -6,19 +6,17 @@ use sim::{SolidView, Vec2};
 use crate::paint::{Ink, Painter, chance, wander};
 
 /// The inside of a wall.
-const WALL: Ink = Ink::hex(0x050509);
+const WALL: Ink = Ink::hex(0x030208);
 /// Its hand-cut edge, as wood that waits for light, and the little it shines
 /// by itself so that you always see where you can stand.
 const EDGE: Ink = Ink::hex(0xf4ecff);
-const EDGE_GLOW: Ink = Ink::hex(0x857fc4);
+const EDGE_GLOW: Ink = Ink::hex(0xb3a8f0);
 
 /// One side of a wall, as far as it's in the open.
 pub struct Edge {
     pub ends: [Vec2; 2],
     /// Points away from the wall.
     pub out: Vec2,
-    /// How thick the wall is behind it, up to its middle.
-    pub depth: f32,
 }
 
 #[derive(Default)]
@@ -53,7 +51,7 @@ impl Walls {
                     let front = (ends[0] + ends[1]) / 2.0 + out * 0.01;
                     let seen = front.abs().cmple(room / 2.0).all();
                     if seen && walls.surface_around(front).is_none() {
-                        walls.edges.push(Edge { ends, out, depth });
+                        walls.edges.push(Edge { ends, out });
                     }
                 }
             }
@@ -66,31 +64,6 @@ impl Walls {
         painter.neon();
         for solid in &self.solids {
             painter.block(solid.at, solid.half_size, solid.right, WALL);
-        }
-        for (n, edge) in self.edges.iter().enumerate() {
-            let [from, to] = edge.ends;
-            let along = (to - from).normalize_or_zero();
-            // Light sinks a little way into the wood, and shows its grain.
-            painter.needs_light(Some(edge.out));
-            let deep = edge.depth.min(1.1);
-            let (near, far) = (EDGE.faded(0.10), Ink::default());
-            painter.band([
-                [(from, near.light()), (from - edge.out * deep, far)],
-                [(to, near.light()), (to - edge.out * deep, far)],
-            ]);
-            for line in 0..3u32 {
-                let depth = |at: Vec2| {
-                    let place = at.dot(along);
-                    let base = 0.24 + 0.2 * line as f32;
-                    base + 0.05 * wander(place * 0.7 + 9.0 * line as f32, 3) + 0.02 * edge.depth
-                };
-                let share = 0.16 - 0.045 * line as f32;
-                if depth(from).max(depth(to)) < edge.depth {
-                    let (a, b) = (from - edge.out * depth(from), to - edge.out * depth(to));
-                    let size = 0.018 + 0.02 * chance(n as u32 * 3 + line);
-                    painter.taper(a, b, size, size, EDGE.faded(share).light());
-                }
-            }
         }
         // The edge itself: a stroke of uneven width with a nick here and there,
         // like paper cut by hand.
@@ -105,9 +78,9 @@ impl Walls {
             };
             let strokes = [from, to, to - edge.out * cut(to, 0), from - edge.out * cut(from, 1)];
             painter.neon();
-            painter.shape(&strokes, EDGE_GLOW.bright(0.20));
+            painter.shape(&strokes, EDGE_GLOW.bright(0.62));
             painter.needs_light(Some(edge.out));
-            painter.shape(&strokes, EDGE.bright(1.25).light());
+            painter.shape(&strokes, EDGE.bright(0.45).light());
         }
         painter.neon();
     }

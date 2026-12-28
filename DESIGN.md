@@ -425,21 +425,36 @@ The left mouse button keeps the weapon on the mouse, so you can fight one way an
 
 ### The look
 
-Black background, and everything that matters glows. The rules for it:
+Dark, sharp and neon. One rule stands above all others: **you can always see who you're fighting.** An effect that hides a living spider or its blade gets cut back, however good it looks. The other rules follow from it:
 
-- **Light comes from things that happen.** Blades, webs, spiders, sparks and explosions are light sources. The map itself is dark, and its edges light up in the color of whatever is near.
-- **Each player has one neon color**, used for the body, the blade, its trail and the explosion when that spider goes down. You should always be able to find yourself.
-- **Big moments are loud:** a knockout is a flash, a shockwave and a rain of sparks. Small ones, like a landing, are quiet, so the screen stays readable with four players on it.
+- **Fighters lie on top.** Everything that's only for show is painted behind them: sparks, blasts, smoke, paint, flying legs, even the big words. A soft shade behind each spider and blade keeps them easy to see in front of an explosion.
+- **The air has a color, and black belongs to the ground.** The room is dark violet, a color no player has. Platforms are solid black with a pale edge, so you see at a glance where you can stand. A black room would be harder on the eyes, because every flash would jump from nothing to full brightness.
+- **White is rare.** Only the core of a blade and the middle of a blast are white.
+- **Each player has one neon color**, used for the body, the blade, its swing and the explosion when that spider goes down. Its glow stays close and doesn't flood the room.
+- **Short and thin beats big and long.** Two blades that meet give a sharp flash and a few thin sparks that are gone in a quarter of a second. A knockout is the one loud moment, and it clears in about as long. What stays behind, like paint, is dimmer than anything that can hurt you.
 - **It's only for show.** Effects read the view and the events, and never flow back into the sim. Nobody's game may depend on what a spark does.
 - **The drawing is ours.** The style is the one we like in SpiderHeck, but no shape, map or effect is copied from it.
 
-The fight takes place in an old attic at night. It's all there from the start, but you only see it when something shines on it.
+What to aim for, in brightness from 0 to 255: air 14 to 40, platforms under 8, their edges 130 to 200, bodies far above the air, and less than half a percent of the picture pure white in a quiet moment.
+
+**Checking it.** `clarity.rs` measures the first rule. Film the same fight twice, once without the spiders, and compare the two:
+
+```
+mkdir with without
+cargo run -p client --release -- --demo --players 4 --seed 7 --film with 0 8
+cargo run -p client --release -- --demo --players 4 --seed 7 --film without 0 8 --hide-spiders
+cargo run -p client --release -- --judge with without
+```
+
+Where both films look the same, something covers a spider or it has the color of what's behind it. The answer lists every picture where that happens to more than half of a body or blade. A new effect shouldn't make that list longer.
+
+The fight takes place in an old attic at night, cut out like dark paper. The further away something is, the more it takes on the color of the air.
 
 How a picture comes together, all in `client/src`:
 
 1. `draw.rs` holds everything that's only there to look at, and decides what each event sets off. `screen.rs` hands the result to Bevy.
 2. **Light.** Every blade, body, web, explosion, the moon and the lantern paint the area they can see into a small picture of their own (`light.rs`, `shaders/light.wgsl`). Walls stop light, so they throw real shadows, and large lights have soft ones.
-3. **Things that need light.** Walls and the attic look up in that picture how bright it is in front of them, and which way they face (`shaders/neon.wgsl`). So a green spider makes green book spines, without anyone telling the books.
+3. **Things that need light.** Walls and the attic look up in that picture how bright it is in front of them, and which way they face (`shaders/neon.wgsl`). So a green spider puts a green edge on the shelf behind it, without anyone telling the shelf.
 4. **Things that shine** are painted in colors brighter than white. Bevy's bloom turns the extra brightness into glow.
 5. **Air.** `haze.rs` is a small simulation of smoke. Blades and bodies drag it along, explosions push it away, and it glows in the light that falls on it.
 6. **The whole picture** gets shockwaves that bend it, colors that split for a moment on a hard hit, and darker corners (`shaders/finish.wgsl`).
@@ -447,11 +462,11 @@ How a picture comes together, all in `client/src`:
 The other files:
 
 - `paint.rs` turns circles, lines and bands into lists of colored triangles. There are no picture files at all.
-- `spider.rs` has the legs that step, the eyes that follow the weapon and blink, the blade and the fan of light behind a fast swing.
-- `effects.rs` has sparks, explosions, legs that fly off, and paint that sticks to walls and runs down, and fireworks for whoever wins the match.
+- `spider.rs` has the body, the legs that step, brace and trail behind in the air, the blade and the slim arc of light behind a fast swing.
+- `effects.rs` has sparks, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
 - `walls.rs`, `attic.rs` and `lantern.rs` are the map and what's behind it. The map is painted once, not for every picture.
 - `lens.rs` is the camera. It moves in when the spiders are close together, never cuts off a standing one, and shakes.
-- `sign.rs` is the lettering made of neon tubes, and the lamps that count wins. Signs flicker when they go on and off.
+- `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The big words stand behind the spiders, so they never hide one.
 
 Painting one picture took 1.4 ms on average and 4 ms at most, with four spiders fighting on a small test machine that was busy with other things. Handing it to Bevy adds 0.3 ms. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.
 

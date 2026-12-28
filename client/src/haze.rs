@@ -80,6 +80,10 @@ impl Haze {
     }
 
     fn near(&self, at: Vec2, reach: f32, mut each: impl FnMut(usize, Vec2, f32)) {
+        // Before the first picture there's no grid yet.
+        if self.solid.is_empty() {
+            return;
+        }
         let cell = |at: Vec2| (at + self.room / 2.0) / CELL;
         let low = cell(at - reach).max(Vec2::ONE).as_uvec2();
         let high = cell(at + reach).max(Vec2::ONE).as_uvec2();

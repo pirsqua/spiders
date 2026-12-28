@@ -5,6 +5,7 @@
 
 mod address;
 mod attic;
+mod clarity;
 mod controls;
 mod draw;
 mod effects;
@@ -42,6 +43,7 @@ use online::{Online, Plan};
 use remembered::Remembered;
 use shown::Shown;
 use sim::Phase;
+use std::path::Path;
 
 /// Everything the game keeps between two pictures.
 #[derive(Resource)]
@@ -102,6 +104,8 @@ impl Session {
 #[derive(Resource, Default)]
 struct Options {
     demo: bool,
+    /// Leaves out the spiders, to compare with a film that has them.
+    hide_fighters: bool,
     players: Option<usize>,
     /// The port to open a match on.
     open: Option<u16>,
@@ -153,6 +157,10 @@ enum Label {
 }
 
 fn main() {
+    if let Some([with, without]) = films_to_judge() {
+        println!("{}", clarity::judge(Path::new(&with), Path::new(&without)).unwrap_or_else(|e| e));
+        return;
+    }
     let options = read_options();
     let session = match start(&options) {
         Ok(session) => session,
@@ -182,14 +190,13 @@ fn main() {
         .add_systems(Startup, (screen::set_up, set_up, score::set_up, menu_screen::set_up))
         .add_systems(
             Update,
-            (tick, shortcuts, watch_files, play, screen::show, write_labels).chain(),
+            (tick, shortcuts, watch_files, play, screen::show, write_labels, take_pictures).chain(),
         )
         // The menu comes last, so the press that closes it isn't a jump as well.
         .add_systems(
             Update,
             (flow::use_menu, menu_screen::show, score::show).chain().after(write_labels),
         )
-        .add_systems(Update, take_pictures)
         .add_systems(Last, flow::say_goodbye)
         .run();
 }
@@ -234,6 +241,12 @@ fn start(options: &Options) -> Result<Session, String> {
     Ok(session)
 }
 
+/// The two folders after `--judge`, if that's what we were started for.
+fn films_to_judge() -> Option<[String; 2]> {
+    let mut words = std::env::args().skip_while(|word| word != "--judge").skip(1);
+    Some([words.next()?, words.next()?])
+}
+
 fn read_options() -> Options {
     let mut options = Options::default();
     let mut words = std::env::args().skip(1).peekable();
@@ -259,6 +272,7 @@ fn read_options() -> Options {
                 let seconds = words.next().and_then(|text| text.parse().ok()).unwrap_or(3.0);
                 options.pictures.push((file, seconds));
             }
+            "--hide-spiders" => options.hide_fighters = true,
             "--seed" => options.seed = words.next().and_then(|text| text.parse().ok()),
             "--film" => {
                 let folder = words.next().unwrap_or("film".into());
@@ -502,6 +516,10 @@ fn demo_inputs(view: &sim::View) -> Vec<sim::Input> {
     (0..view.players.len()).map(|player| input(player).unwrap_or_default()).collect()
 }
 
+/// How long before the next round the winner's name leaves, in frames, so that
+/// the next words have the place to themselves.
+const LEAVE_EARLY: u16 = 13;
+
 /// The big words on the screen, and whose color they have.
 fn message(session: &Session) -> (String, Option<usize>) {
     let shown = session.shown();
@@ -515,7 +533,9 @@ fn message(session: &Session) -> (String, Option<usize>) {
     }
     match view.phase {
         Phase::GetReady { .. } => (format!("Round {}", view.round), None),
-        Phase::Fight => (String::new(), None),
+        Phase::Fight | Phase::RoundOver { frames_left: 0..=LEAVE_EARLY, .. } => {
+            (String::new(), None)
+        }
         Phase::RoundOver { winner: Some(winner), .. } => {
             (wins(&shown.name(winner), ""), Some(winner))
         }
@@ -606,12 +626,16 @@ fn help(seats: &Seats) -> String {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "Bevy passes everything a system needs this way")]
 fn take_pictures(
     mut commands: Commands,
     options: Res<Options>,
+    session: Res<Session>,
+    window: Single<&Window>,
     time: Res<Time<Real>>,
     clock: Res<Clock>,
     mut taken: Local<usize>,
+    mut marks: Local<String>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if let Some(film) = &options.film {
@@ -619,7 +643,14 @@ fn take_pictures(
         if (film.from..film.to).contains(&now) {
             let file = format!("{}/{:05}.png", film.folder, clock.pictures);
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+            for mark in session.stage.marks(&session.shown().view(), window.size()) {
+                marks.push_str(&mark.line(clock.pictures));
+            }
         } else if now > film.to + 0.5 {
+            let file = Path::new(&film.folder).join(clarity::MARKS);
+            if let Err(error) = std::fs::write(&file, &*marks) {
+                eprintln!("I can't write {}: {error}", file.display());
+            }
             exit.write(AppExit::Success);
         }
         return;

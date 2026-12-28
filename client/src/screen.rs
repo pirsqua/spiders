@@ -6,7 +6,7 @@ use crate::controls::Seats;
 use crate::draw::Scene;
 use crate::neon::{self, Air, Eye, Finish, LIGHT_LAYER, Lamp, LightEye, Neon, Shine, Smoke};
 use crate::paint::{Ink, Painter};
-use crate::{Clock, Session, message};
+use crate::{Clock, Options, Session, message};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::ScalingMode;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -107,6 +107,7 @@ pub fn show(
     mut screen: ResMut<Screen>,
     seats: Res<Seats>,
     clock: Res<Clock>,
+    options: Res<Options>,
     window: Single<&Window>,
     eye: Single<(&mut Transform, &mut Projection, &mut Finish), With<Eye>>,
     light_eye: Single<(&mut Transform, &mut Projection), (With<LightEye>, Without<Eye>)>,
@@ -121,12 +122,11 @@ pub fn show(
     let seconds = clock.seconds.min(0.1) * shown.speed();
     let (view, solids, room) = (shown.view(), shown.sim().solids(), shown.sim().room());
     // Everyone who plays on this screen sees where their next web would go.
-    // The drawing code counts from the first player, so for now this is missing
-    // online where that one sits at another computer.
-    let is_missing = session.menu.is_open() || shown.first_here() > 0;
-    let here = if is_missing { 0 } else { seats.devices.len() };
-    let here = session.inputs.iter().take(here);
-    let next_webs: Vec<sim::Vec2> = here.map(sim::Input::web_direction).collect();
+    // Online, the players before the first one here sit somewhere else.
+    let elsewhere = std::iter::repeat_n(None, shown.first_here());
+    let here = if session.menu.is_open() { 0 } else { seats.devices.len() };
+    let here = session.inputs.iter().take(here).map(|input| Some(input.web_direction()));
+    let next_webs: Vec<_> = elsewhere.chain(here).collect();
     let (words, whose) = message(session);
     let ink = whose.map_or(SIGN, |player| crate::draw::colors(player).body);
     session.stage.paint(&Scene {
@@ -139,6 +139,7 @@ pub fn show(
         aspect: window.width() / window.height().max(1.0),
         seconds,
         real_seconds: clock.seconds.min(0.1),
+        hide_fighters: options.hide_fighters,
     });
 
     let stage = &session.stage;
@@ -169,7 +170,7 @@ pub fn show(
     }
     finish.aspect = lens.aspect;
     finish.split = 0.0035 * lens.trouble().powi(2);
-    finish.corners = 0.45;
+    finish.corners = 0.25;
     finish.time = clock.pictures as f32 / 60.0;
 
     if let Some(mut neon) = neons.get_mut(&screen.neon) {
@@ -181,7 +182,7 @@ pub fn show(
             size: shine.size,
             room: stage.haze.covers(),
             time: (clock.pictures % 216_000) as f32 / 60.0,
-            strength: 0.085,
+            strength: 0.045,
         };
     }
     stage.haze.picture(&mut screen.dots);

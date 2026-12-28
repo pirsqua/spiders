@@ -27,6 +27,8 @@ minutes.
 The first time takes several minutes, because it builds the graphics engine.
 After that it starts in a few seconds.
 
+The menu works with the arrow keys and Enter, a gamepad, or the mouse.
+
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
 | Join | Space | A |
@@ -34,21 +36,64 @@ After that it starts in a few seconds.
 | Aim the blade | Mouse | Right stick |
 | Jump | Space | Left bumper, left trigger or A |
 | Web: hold to get pulled in, let go to fly | Left button: where the keys point. Right button: to the mouse | Right bumper or trigger, goes where the left stick points |
+| Menu | Esc | Back, on a Steam Deck the View button |
 
 The blade stays where you aim it while you web around. With no direction held,
 the web goes straight up. A small ring shows where it would stick.
 
-P pauses, `.` plays one frame while paused, T is slow motion, R restarts, F1
-shows details, F11 is full screen and Esc quits.
+On one computer, P pauses, `.` plays one frame while paused, T is slow motion
+and R restarts. F1 shows details and F11 is full screen everywhere.
 
 A second player joins the same way, with another device. Until then the second
 spider stands still, as something to practice on.
+
+## Play online
+
+For 2 to 4 players. Everyone needs the same version of the game and the same
+`data` folder.
+
+1. One of you picks **Open an online match**. On the next screen, everyone at that
+   computer presses Space, or A on a gamepad.
+2. The lobby then shows an address. Tell it to the others.
+3. The others pick **Join an online match**, type the address and press Space or A
+   as well. The game remembers the address for the next time.
+4. When everyone is in the list, the one who opened the match starts it.
+
+After a match, everyone comes back to the same lobby.
+
+A gamepad gets a keypad for the address: press A on the address line. On a Steam
+Deck, Steam + X also brings up a whole keyboard.
+
+**Windows asks about the firewall** the first time. Allow the game for private
+networks, on every computer. If you said no by accident, search for "Allow an app
+through Windows Firewall" in the Start menu and tick the game there.
+
+**In two different homes**, the address of the local network doesn't work. There
+are two ways:
+
+- [Tailscale](https://tailscale.com) or a similar app on every computer. It
+  connects them like one local network, and the lobby shows the address for it.
+  This is the easy way, and with three homes it's the one that works. If one of
+  you needs that address, all of you use it, because the computers also connect
+  with each other.
+- Without such an app, the opener's router has to forward UDP port 7777 to that
+  computer. The others then join with the public address of that home. With two
+  guests in two homes this can still fail, because they need to reach each other
+  as well. The game says so when that happens.
+
+If something else already uses the port, start the game with `--open 7778`. The
+lobby then shows the address with the port behind it.
+
+A red box around a name means that nothing is coming from that player. After two
+seconds of that, the match goes on without them.
 
 ## Change how it feels
 
 Open `data/feel.toml` in any text editor while the game is running. Change a
 number, save, and the game uses it at once. A typo shows up in red, and the old
 values stay until it's fixed.
+
+Online, a change counts from the next match on, and everyone needs the same file.
 
 `data/maps/first.toml` works too. A changed map shows up in the next round, or
 right away with R.
@@ -57,4 +102,12 @@ right away with R.
 
 ```
 cargo test --workspace
+```
+
+To try online play alone, start the game twice in two terminals. With `--demo` it
+plays by itself, and both have to print the same number every ten seconds:
+
+```
+cargo run -p client --release -- --open --demo --name Ann
+cargo run -p client --release -- --join 127.0.0.1 --demo --name Bo
 ```

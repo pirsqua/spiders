@@ -4,7 +4,7 @@ A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
-Status: milestones 1, 2 and 2b are done. Next are the owner's notes on the swing, then the rest of the movement (2c). Online play (3) works between programs, but the client doesn't use it yet. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. Next are the owner's notes on the swing, then the rest of the movement (2c). Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -255,7 +255,7 @@ Every machine runs the full game. Each sends only its own inputs to the others. 
 
 Nobody is the host during play, so nobody has a better connection than the rest.
 
-All of it is in the crate `net` and tested between programs on one computer. **The client doesn't use it yet**, and nobody has played between two homes.
+The crate `net` does all of this, and the client uses it (section 10). Three copies of the game on one computer have played whole matches with the same hashes. **Nobody has played between two homes yet.**
 
 ### Starting a match
 
@@ -309,8 +309,9 @@ Two, three and eight machines and a couch with two friends online stay in sync a
 
 - **Someone drops:** their last packets may have reached some of us and not others. So everyone stops listening to them, says how many frames of their inputs they have, and passes on what someone else lacks. Once all agree, that player's input is the "has left" bit from the same frame on for everyone. Their spider goes limp and the others keep playing. The frame is always the latest one that anybody has, so nothing that was final ever changes.
 - **Two machines lose each other** while the rest still reaches both: the rest agrees on one of them to go, and that one is told. In a match with four or more it can hit both.
-- **A desync is found:** the match stops with a clear message that names the frames, and `net` hands over a report as bytes: build, setup, both hashes, the state at the last good and the first bad frame, and all inputs in between. That's enough to play the piece again. The client has to write it to a file.
-- **Bad connection:** ping and frames behind can be read for each player, so the client can show them at the name.
+- **A desync is found:** the match stops with a clear message that names the frames, and `net` hands over a report as bytes: build, setup, both hashes, the state at the last good and the first bad frame, and all inputs in between. That's enough to play the piece again. The client writes it into the folder `reports`, next to `data`, and says so.
+- **Bad connection:** the client shows the ping at each name. It turns yellow above 180 ms, and the name gets a red box when nothing has come for 0.35 seconds.
+- **Only one player is left:** the match ends, because there's nobody to beat.
 - **Not built yet: coming back.** Someone who dropped out can't rejoin at the start of the next round. It needs a new session from a shared snapshot. Joining in the middle of a round isn't something GGRS does.
 
 ### Connecting
@@ -327,7 +328,7 @@ The transport is a small interface. Two versions exist, a third is planned:
 - **Real Wi-Fi**, which drops several packets in a row and pauses for a moment. The pretend network loses each packet by itself.
 - **Different computers and systems in one live match.** CI shows that each system gets the same numbers, but only one at a time.
 
-Bots can try a connection before the client can. Both sides have to print the same last line:
+Bots can try a connection without graphics. Both sides have to print the same last line:
 
 ```
 cargo run -p net --release --bin bot_match -- open 0.0.0.0:7777 machines=2
@@ -380,7 +381,29 @@ The client will accept the same commands, so a test written against the harness 
 
 Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the view and draws it, blended between the last two frames so that 90 Hz and 144 Hz screens look smooth. Legs, web wobble, sparks and screen shake are its own invention and never flow back.
 
-There's no menu yet. Two spiders are in from the start, and any device joins by pressing jump: the keyboard with the mouse, or a gamepad. A seat that nobody took stands still, as something to practice on. A third device starts a new match with three.
+On one computer, two spiders are in from the start, and any device joins by pressing jump: the keyboard with the mouse, or a gamepad. A seat that nobody took stands still, as something to practice on. A third device starts a new match with three.
+
+### Menu and online play
+
+The menu has four entries: play here, open, join, quit. Two spiders fight behind it on their own. The files, all in `client/src`:
+
+- `menu.rs` knows the screens and how a press leads from one to the next. It has no graphics, so tests can walk through it.
+- `hands.rs` turns keys, gamepads and the mouse into such presses. `menu_screen.rs` draws the result.
+- `flow.rs` does what someone picked, and follows what happens online.
+- `online.rs` holds the online match: it opens or joins, and turns every way it can end into a sentence.
+- `shown.rs` is what the drawing code asks for the match on the screen. It doesn't know whether that one is local or online.
+- `score.rs` puts names and pings under the score. `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name and address in `online.txt`, next to `data`.
+
+How it behaves, and why:
+
+- **Typing an address:** numbers or a name, with an optional port. The usual one is 7777. Names like the ones Tailscale gives out are looked up on the side, because that can take seconds. IPv6 isn't supported.
+- **Own addresses:** Rust can't list network cards. Instead the system is asked which address it would use to reach the internet, and which one to reach Tailscale. Nothing is sent for that.
+- **After a match** the result stays for 8 seconds. Then the opener opens again and the others join again, all on their own, so they meet in the same lobby. Nobody can skip the first 1.5 seconds, because the others may still need our last inputs to see the same result.
+- **Files that change on disk** don't count until the match is over, or the computers would drift apart.
+- **No pause, slow motion or single frames online.** Esc asks before it leaves, and the match goes on meanwhile.
+- **A winner is named only once that's certain.** The spiders on the screen may be a guess for a few frames, a result never is.
+
+For tests there are options, described at `Options` in `main.rs`. `--open` or `--join` with `--demo` play whole matches without anybody at the keyboard. After every 600 frames each copy prints a number, and all copies have to print the same ones.
 
 ### Controls
 
@@ -390,6 +413,7 @@ There's no menu yet. Two spiders are in from the start, and any device joins by 
 | Aim the weapon | Right stick | Mouse |
 | Jump | Left bumper, left trigger or A | Space |
 | Web | Right bumper or right trigger, goes where the left stick points | Left button goes where the keys point, right button goes to the mouse |
+| Menu, or leave an online match | Back (Select) | Esc |
 
 The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. Guns will need a button of their own, which gets picked when the first one arrives.
 
@@ -437,7 +461,7 @@ Pause, single frames, slow motion and live feel values are there from the first 
 | 2 | `sim` with crawling, swinging, one blade, one map | Tests show a spider circling a room by floor, wall and ceiling, a swing that keeps its speed, a blade knockout, and a save and load that changes nothing. Hashes match for 1, 2, 4 and 8 spiders. |
 | 2b | A rough playable client: two players on one screen, a first neon look, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
 | 2c | The rest of the movement, after the owner's first notes on the swing: a wait between webs that grows with every web in the air and resets on landing, and a charged leap | Both have their numbers in the feel file and a test, and the owner likes them. They come before netplay because they change how moving feels. |
-| 3 | `net` with netspike ported, and CI. **Built, except that the client doesn't use it yet.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
+| 3 | `net` with netspike ported, CI, and a client with a menu and a lobby. **Built. What's missing is the match between two homes.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
 | 4 | Replays | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
 | 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. It takes the harness commands. |
@@ -473,7 +497,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 - **Versus settings and presets:** score to win, speed of the walls, which maps, which weapons.
 - **Waves for 1 to 4 players:** three lives, three waves per map, an upgrade to pick in between. The first enemies are a flyer that charges with a blade, an armored ball that chases you, and a darting shooter. Hurting your friends can be switched off.
 - **More weapons and maps:** a bigger and a double blade, a mine, a rocket launcher, bouncing saws and a laser. Platforms that move, spin and break.
-- **Around the match:** a plain menu, a practice room while you wait, a replay of the last knockout in slow motion, and settings for screen shake and flashes.
+- **Around the match:** a plain menu (that one is in), a practice room while you wait, a replay of the last knockout in slow motion, and settings for screen shake and flashes.
 
 ### Later
 

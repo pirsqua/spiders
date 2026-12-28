@@ -4,6 +4,7 @@
 
 use crate::Session;
 use crate::hints::Tool;
+use crate::look::{EDGE, LIT, QUIET, WORDS};
 use crate::menu::Press;
 use crate::replays::time;
 use crate::shown::name_and_color;
@@ -12,12 +13,8 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::window::CursorMoved;
 
-const WORDS: Color = Color::srgb(0.72, 0.75, 0.9);
-const QUIET: Color = Color::srgb(0.5, 0.53, 0.7);
 const WARNING: Color = Color::srgb(1.0, 0.8, 0.25);
-const EDGE: Color = Color::srgb(0.16, 0.19, 0.38);
 const PAPER: Color = Color::srgba(0.012, 0.014, 0.035, 0.85);
-const LIT: Color = Color::srgb(1.0, 0.54, 0.08);
 
 /// While it plays and nobody touches anything, only the thin bar stays, in
 /// seconds. Text takes longer to read.

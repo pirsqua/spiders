@@ -462,7 +462,7 @@ Before a match, everyone who plays presses A, or Space on the keyboard, and gets
 - **Someone who comes late** can't grow a running match, because its players are part of the setup. Start offers a new match with one more. A stray press on a gamepad that lies around only shows a hint and never ends anything. After the end of a match, joining is enough.
 - **One press counts once.** A button that's still down when a match begins, or when a pause ends, counts after it was let go. Except if the match knew about it before the pause: a charged leap stays charged. Right after somebody joined, and when a screen came up by itself, presses that say "go on" don't count for a moment, because people press twice, or still play.
 - **Who is who:** when a round starts, everyone's gamepad or name stands under their spider for a moment. It's under it because there's the floor, and nothing to hide.
-- **What to press** is on every screen, for whatever was used last, with the names that the buttons of that gamepad have (`hints.rs`).
+- **What to press** is on every screen, for whatever was used last, as drawn buttons that look like the ones on that gamepad or keyboard (`hints.rs` picks them, `look.rs` draws them). In a match they stand in a strip at the bottom, until everyone has had a round to learn them. The camera leaves room for the strip, so nothing of the fight is ever behind it (`strip.rs`).
 - **All sizes** are made for a window of 1280 to 720 and grow with it, because on a television people sit far away.
 
 ### Menu and online play
@@ -474,6 +474,7 @@ The menu has five entries: play here, open, join, watch a replay, quit. Two spid
 - `flow.rs` does what someone picked, and follows what happens online.
 - `couch.rs` has the rules around one screen, from above. `tags.rs` writes the names under the spiders.
 - `hints.rs` says what to press.
+- `look.rs` has what all screens share: their colors, their letters and the drawn buttons. Titles and the words on buttons all come from one function there, so new lettering only has to go into that one. What's chosen is as pale as moonlight, because every strong color belongs to a player.
 - `online.rs` holds the online match: it opens or joins, and turns every way it can end into a sentence.
 - `shown.rs` is what the drawing code asks for the match on the screen. It doesn't know whether that one is local, online or a replay.
 - `recording.rs` writes replays, and `replays.rs` reads them for the list.

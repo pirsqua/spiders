@@ -21,6 +21,12 @@ pub struct Lens {
     /// Width of what it shows, in meters. 0 before the first picture.
     pub wide: f32,
     pub aspect: f32,
+    /// How much of the window is taken away at the bottom, as a share of its
+    /// height, and how much will be. Whatever has to be in view stays above it.
+    pub free: f32,
+    pub wants_free: f32,
+    /// The middle of what's left.
+    middle: Vec2,
     /// How badly it was hit, from 0 to 1. The shaking is the square of this, so
     /// small bumps stay small.
     trouble: f32,
@@ -33,6 +39,13 @@ impl Lens {
         self.time += seconds;
         self.trouble = (self.trouble - 1.7 * seconds).max(0.0);
         self.aspect = aspect;
+        self.free = match (self.wants_free - self.free) * (1.0 - (-6.0 * seconds).exp()) {
+            // At the start of a match it's there right away.
+            step if self.wide == 0.0 || step.abs() < 1.0e-5 && seconds > 0.0 => self.wants_free,
+            step => self.free + step,
+        };
+        // From here on it's only about the part above.
+        let aspect = aspect / (1.0 - self.free);
         let all = room + Vec2::splat(WALLS);
         let widest = all.x.max(all.y * aspect);
         let low = spots.iter().copied().reduce(Vec2::min);
@@ -58,14 +71,15 @@ impl Lens {
         self.wide += (wanted - self.wide) * (1.0 - (-speed * seconds).exp());
         self.wide = self.wide.min(widest);
         let middle = middle.clamp(-limit(wanted), limit(wanted));
-        self.center += (middle - self.center) * (1.0 - (-3.2 * seconds).exp());
+        self.middle += (middle - self.middle) * (1.0 - (-3.2 * seconds).exp());
         if let (Some(low), Some(high)) = (low, high) {
             let size = high - low + Vec2::splat(EDGE * 2.0);
             self.wide = self.wide.max(size.x.max(size.y * aspect).min(widest));
-            let half = self.size() / 2.0 - EDGE;
-            self.center = self.center.max(high - half).min(low + half);
+            let half = Vec2::new(self.wide, self.wide / aspect) / 2.0 - EDGE;
+            self.middle = self.middle.max(high - half).min(low + half);
         }
-        self.center = self.center.clamp(-limit(self.wide), limit(self.wide));
+        self.middle = self.middle.clamp(-limit(self.wide), limit(self.wide));
+        self.center = self.middle - Vec2::Y * self.size().y * self.free / 2.0;
     }
 
     pub fn hit(&mut self, strength: f32) {
@@ -127,6 +141,24 @@ mod tests {
             let apart = (spot - lens.center).abs();
             assert!(apart.cmplt(lens.size() / 2.0 - 0.5).all(), "{spot} in {:?}", lens.size());
         }
+    }
+
+    #[test]
+    fn nobody_is_behind_the_strip_at_the_bottom() {
+        let mut lens = Lens { wants_free: 0.12, ..Lens::default() };
+        for spots in [[Vec2::new(-17.0, -9.0), Vec2::new(3.0, 9.0)], [Vec2::new(9.0, -9.5); 2]] {
+            for _ in 0..200 {
+                lens.update(&spots, ROOM, 16.0 / 9.0, 1.0 / 60.0);
+                let bottom = lens.center.y - lens.size().y * (0.5 - lens.free);
+                assert!(spots.iter().all(|spot| spot.y > bottom + 0.5));
+            }
+        }
+        // It gives the room back when nobody needs it any more.
+        lens.wants_free = 0.0;
+        for _ in 0..200 {
+            lens.update(&[], ROOM, 16.0 / 9.0, 1.0 / 60.0);
+        }
+        assert_eq!(lens.free, 0.0);
     }
 
     #[test]

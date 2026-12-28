@@ -1,5 +1,5 @@
-//! What to press, in words. Every screen talks about the thing that someone used
-//! last: the keyboard, or a gamepad with the names that its own buttons have.
+//! What to press. Every screen shows the thing that someone used last: the
+//! keyboard, or a gamepad with what's on its own buttons. `look.rs` draws them.
 
 use crate::controls::{Device, Seats};
 use crate::menu::{Item, Menu, Screen};
@@ -54,97 +54,167 @@ impl Tool {
         }
     }
 
+    /// The same button, to draw.
+    fn drawn(self, xbox: &'static str) -> Button {
+        let name = self.button(xbox);
+        match xbox {
+            "A" | "B" | "X" | "Y" => Button::Round(name),
+            "LB" | "RB" => Button::Bumper(name),
+            "LT" | "RT" => Button::Trigger(name),
+            _ => Button::Small(name),
+        }
+    }
+
     /// The button for this, on whatever was used last.
-    fn either(self, key: &'static str, xbox: &'static str) -> &'static str {
-        if self.is_gamepad() { self.button(xbox) } else { key }
+    fn either(self, key: &'static str, xbox: &'static str) -> Button {
+        if self.is_gamepad() { self.drawn(xbox) } else { Button::Key(key) }
     }
 }
 
-/// Buttons and what they do, all in one line.
-fn line(hints: &[(&str, &str)]) -> String {
-    let hints: Vec<_> = hints.iter().map(|(button, does)| format!("{button}: {does}")).collect();
-    hints.join("     ")
+/// Something to press, by its shape. The words are what's written on it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Button {
+    Key(&'static str),
+    /// One of the four on the right side of a gamepad.
+    Round(&'static str),
+    /// The upper one behind each corner.
+    Bumper(&'static str),
+    /// The lower one.
+    Trigger(&'static str),
+    /// The ones in the middle, like Start.
+    Small(&'static str),
+    Stick(&'static str),
+    Mouse(Side),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+    /// Moving it, not clicking.
+    Whole,
+}
+
+/// Buttons, and what they do. If there are several, each of them does it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hint {
+    pub buttons: Vec<Button>,
+    pub does: String,
+    /// More about it, where there's room.
+    pub how: &'static str,
+}
+
+fn hint(buttons: impl IntoIterator<Item = Button>, does: impl Into<String>) -> Hint {
+    Hint { buttons: buttons.into_iter().collect(), does: does.into(), how: "" }
 }
 
 /// Under every screen of the menu.
-pub fn in_menu(menu: &Menu, tool: Tool) -> String {
+pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
     let (ok, back) = (tool.either("Enter", "A"), tool.either("Esc", "B"));
-    let choose = if tool.is_gamepad() { "Stick" } else { "Arrows or mouse" };
+    let choose = match tool.is_gamepad() {
+        true => hint([Button::Stick("L")], "choose"),
+        false => hint([Button::Key("Arrows"), Button::Mouse(Side::Whole)], "choose"),
+    };
+    let ok = |does: &str| hint([ok], does);
+    let back = |does: &str| hint([back], does);
     match menu.screen() {
-        Screen::Closed => String::new(),
-        Screen::Start if tool.is_gamepad() => line(&[(choose, "choose"), (ok, "go")]),
-        Screen::Start => line(&[(choose, "choose"), (ok, "go"), ("F11", "full screen")]),
+        Screen::Closed => vec![],
+        Screen::Start if tool.is_gamepad() => vec![choose, ok("go")],
+        Screen::Start => vec![choose, ok("go"), hint([Button::Key("F11")], "full screen")],
         Screen::Form(_) => match (menu.lit(), tool.is_gamepad()) {
-            (Some(Item::Address | Item::Name), true) => {
-                line(&[(ok, "write"), (choose, "choose"), (back, "back")])
-            }
+            (Some(Item::Address | Item::Name), true) => vec![ok("write"), choose, back("back")],
             (Some(Item::Address), false) => {
-                line(&[("Type it, or Ctrl + V", "paste"), (ok, "next"), (back, "back")])
+                vec![hint([Button::Key("Ctrl + V")], "or type it"), ok("next"), back("back")]
             }
             (Some(Item::Name), false) => {
-                line(&[("Type it", "a name"), (ok, "next"), (back, "back")])
+                vec![hint([], "Type a name"), ok("next"), back("back")]
             }
-            _ => line(&[(choose, "choose"), (ok, "go"), (back, "back")]),
+            _ => vec![choose, ok("go"), back("back")],
         },
-        Screen::Keypad | Screen::Letters(_) if tool.is_gamepad() => line(&[
-            (ok, "press the key"),
-            (tool.button("X"), "delete"),
-            (tool.button("Start"), "done"),
-            (back, "back"),
-        ]),
+        Screen::Keypad | Screen::Letters(_) if tool.is_gamepad() => vec![
+            ok("write"),
+            hint([tool.drawn("X")], "delete"),
+            hint([tool.drawn("Start")], "done"),
+            back("back"),
+        ],
         Screen::Keypad | Screen::Letters(_) => {
-            line(&[("Type it, or arrows and Enter", "press a key"), (back, "back")])
+            vec![hint([], "Type it, or"), choose, ok("write"), back("back")]
         }
-        Screen::Replays => line(&[(choose, "choose"), (ok, "watch"), (back, "back")]),
+        Screen::Replays => vec![choose, ok("watch"), back("back")],
         Screen::JoinHere | Screen::Players(_) => {
-            let join = tool.either("Space", "A");
-            line(&[(join, "join, and once more to go on"), (back, "leave, or back")])
+            vec![hint([tool.either("Space", "A")], "again to go on"), back("leave, or back")]
         }
         Screen::Paused => {
-            line(&[(choose, "choose"), (ok, "go"), (tool.either("Esc", "Start"), "go on playing")])
+            vec![choose, ok("go"), hint([tool.either("Esc", "Start")], "play on")]
         }
-        Screen::Leave => line(&[(choose, "choose"), (ok, "go"), (back, "keep playing")]),
-        Screen::Lobby(_) if menu.lit().is_none() => line(&[(back, "leave")]),
-        Screen::Lobby(_) => line(&[(ok, "go"), (back, "leave")]),
-        Screen::Over(_) => line(&[(choose, "choose"), (ok, "go"), (back, "back to the menu")]),
+        Screen::Leave => vec![choose, ok("go"), back("keep playing")],
+        Screen::Lobby(_) if menu.lit().is_none() => vec![back("leave")],
+        Screen::Lobby(_) => vec![ok("go"), back("leave")],
+        Screen::Over(_) => vec![choose, ok("go"), back("back to the menu")],
     }
 }
 
-/// Who presses what, for the first time someone plays.
-pub fn controls(tool: Tool) -> String {
-    let button = |xbox| tool.button(xbox);
-    let keyboard = "Keyboard: W A S D to move, Space to jump, mouse to aim the blade, E to leap\n\
-        Left button: web where the keys point. Right button: web to the mouse.";
-    let gamepad = format!(
-        "Gamepad: left stick to move and aim the web, right stick to aim the blade\n\
-        {} or {}: jump. {}: web. {}: leap.",
-        button("LB"),
-        button("A"),
-        button("RB"),
-        button("RT")
-    );
-    let web = "Hold the web button to get pulled in. Let go to fly.\n\
-        Hold the leap button to charge the blade. Let go to shoot forward with it.";
-    format!("{gamepad}\n\n{keyboard}\n\n{web}")
+/// How somebody who isn't playing yet gets in.
+pub fn join(tool: Tool, does: impl Into<String>) -> Hint {
+    hint([tool.drawn("A"), Button::Key("Space")], does)
+}
+
+/// Everything there is to press in a fight, on all of these.
+pub fn controls(tools: &[Tool]) -> Vec<Hint> {
+    let all = |does: &str, how, keys: &[Button], pad: fn(Tool) -> Vec<Button>| {
+        let mut buttons = Vec::new();
+        for tool in [Tool::Xbox, Tool::PlayStation, Tool::Nintendo, Tool::Keyboard] {
+            if tools.contains(&tool) {
+                buttons.extend(if tool.is_gamepad() { pad(tool) } else { keys.to_vec() });
+            }
+        }
+        // The sticks are the same on all of them.
+        let mut only_once: Vec<Button> = Vec::new();
+        for button in buttons {
+            if !only_once.contains(&button) {
+                only_once.push(button);
+            }
+        }
+        Hint { buttons: only_once, does: does.into(), how }
+    };
+    let clicks = [Button::Mouse(Side::Left), Button::Mouse(Side::Right)];
+    vec![
+        all("move", "and aim the web", &[Button::Key("W A S D")], |_| vec![Button::Stick("L")]),
+        all("jump", "", &[Button::Key("Space")], |tool| vec![tool.drawn("LB")]),
+        all("aim", "the blade", &[Button::Mouse(Side::Whole)], |_| vec![Button::Stick("R")]),
+        all("web", "hold it to get pulled in,\nlet go to fly", &clicks, |tool| {
+            vec![tool.drawn("RB")]
+        }),
+        all("leap", "hold it to charge,\nlet go to shoot forward", &[Button::Key("E")], |tool| {
+            vec![tool.drawn("RT")]
+        }),
+        all("pause", "", &[Button::Key("Esc")], |tool| vec![tool.drawn("Start")]),
+    ]
+}
+
+/// The mouse has a button more than a gamepad needs.
+pub fn clicks() -> Vec<Hint> {
+    vec![
+        hint([Button::Mouse(Side::Left)], "web where the keys point"),
+        hint([Button::Mouse(Side::Right)], "web to the mouse"),
+    ]
 }
 
 /// Under a match on this computer. The buttons only show until everyone has had
 /// a round to learn them.
-pub fn in_match(seats: &Seats, tools: &[Tool], players: usize, is_first_round: bool) -> String {
-    let mut lines = Vec::new();
+pub fn in_match(seats: &Seats, tools: &[Tool], players: usize, is_first_round: bool) -> Vec<Hint> {
+    let mut hints = if is_first_round { controls(tools) } else { Vec::new() };
+    for hint in &mut hints {
+        if hint.does == "web" || hint.does == "leap" {
+            hint.does += " (hold)";
+        }
+    }
     let playing = seats.devices.len();
     if playing < players {
         let color = crate::shown::name_and_color(playing).0;
-        lines.push(format!("Press A on a gamepad, or Space, to join as {color}"));
+        hints.push(join(Tool::Xbox, format!("join as {color}")));
     }
-    if is_first_round {
-        for tool in [Tool::Xbox, Tool::PlayStation, Tool::Nintendo, Tool::Keyboard] {
-            if tools.contains(&tool) {
-                lines.push(all_buttons(tool));
-            }
-        }
-    }
-    lines.join("\n")
+    hints
 }
 
 /// The gamepads and keyboards that people play with.
@@ -156,34 +226,18 @@ pub fn tools(seats: &Seats, pads: &Query<&Gamepad>) -> Vec<Tool> {
     seats.devices.iter().filter_map(tool).collect()
 }
 
-fn all_buttons(tool: Tool) -> String {
-    let button = |xbox| tool.button(xbox);
-    if tool == Tool::Keyboard {
-        return line(&[
-            ("W A S D", "move"),
-            ("Space", "jump"),
-            ("Mouse", "aim"),
-            ("Left button", "web"),
-            ("E", "hold to charge, let go to leap"),
-            ("Esc", "pause"),
-        ]);
-    }
-    line(&[
-        ("Left stick", "move"),
-        (button("LB"), "jump"),
-        ("Right stick", "aim"),
-        (button("RB"), "web"),
-        (button("RT"), "hold to charge, let go to leap"),
-        (button("Start"), "pause"),
-    ])
+/// When a match on this computer is won.
+pub fn after_match(tool: Tool) -> Vec<Hint> {
+    vec![
+        hint([tool.either("Enter", "Start")], "play again"),
+        hint([tool.either("Esc", "B")], "back to the menu"),
+    ]
 }
 
-/// When a match on this computer is won.
-pub fn after_match(tool: Tool) -> String {
-    line(&[
-        (tool.either("Enter", "Start"), "play again"),
-        (tool.either("Esc", "B"), "back to the menu"),
-    ])
+/// When an online match is over.
+pub fn to_the_lobby(tool: Tool, seconds: impl std::fmt::Display) -> Vec<Hint> {
+    let does = format!("to the lobby, which opens in {seconds} s");
+    vec![hint([tool.either("Enter", "Start")], does)]
 }
 
 #[cfg(test)]
@@ -203,11 +257,25 @@ mod tests {
     #[test]
     fn every_screen_says_how_to_go_on() {
         let mut menu = Menu::new("Sam", "");
-        assert!(in_menu(&menu, Tool::Keyboard).contains("Enter: go"));
-        assert!(in_menu(&menu, Tool::Xbox).contains("A: go"));
+        let button = |menu: &Menu, tool, does: &str| {
+            let hints = in_menu(menu, tool);
+            hints.iter().find(|hint| hint.does == does).map(|hint| hint.buttons[0])
+        };
+        assert_eq!(button(&menu, Tool::Keyboard, "go"), Some(Button::Key("Enter")));
+        assert_eq!(button(&menu, Tool::Xbox, "go"), Some(Button::Round("A")));
         menu.show(Screen::Paused);
-        assert!(in_menu(&menu, Tool::PlayStation).contains("Options: go on"));
+        let play_on = button(&menu, Tool::PlayStation, "play on");
+        assert_eq!(play_on, Some(Button::Small("Options")));
         menu.show(Screen::Closed);
-        assert_eq!(in_menu(&menu, Tool::Xbox), "");
+        assert_eq!(in_menu(&menu, Tool::Xbox), []);
+    }
+
+    #[test]
+    fn everyone_finds_their_own_buttons() {
+        let hints = controls(&[Tool::Keyboard, Tool::PlayStation, Tool::Xbox]);
+        let buttons = |does| &hints.iter().find(|hint| hint.does == does).unwrap().buttons;
+        let jump = [Button::Bumper("LB"), Button::Bumper("L1"), Button::Key("Space")];
+        assert_eq!(*buttons("jump"), jump);
+        assert_eq!(*buttons("move"), [Button::Stick("L"), Button::Key("W A S D")], "once");
     }
 }

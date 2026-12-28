@@ -19,6 +19,7 @@ mod hints;
 mod lantern;
 mod lens;
 mod light;
+mod look;
 mod menu;
 mod menu_screen;
 mod neon;
@@ -35,6 +36,7 @@ mod script;
 mod shown;
 mod sign;
 mod spider;
+mod strip;
 mod tags;
 mod walls;
 mod watch;
@@ -210,10 +212,6 @@ struct Clock {
 
 #[derive(Component)]
 enum Label {
-    /// Which buttons there are. At the top, because names stand at the bottom.
-    Help,
-    /// What comes after a match.
-    Next,
     Problem,
     Hint,
     Details,
@@ -258,6 +256,7 @@ fn main() {
             screen::set_up,
             set_up,
             tags::set_up,
+            strip::set_up,
             score::set_up,
             menu_screen::set_up,
             watch_screen::set_up,
@@ -269,6 +268,7 @@ fn main() {
         (screen::show, write_labels, take_pictures).chain().after(play).before(flow::use_menu),
     )
     .add_systems(Update, tags::show.after(screen::show))
+    .add_systems(Update, strip::show.after(play).before(screen::show))
     .add_systems(Update, watch_screen::show.after(play))
     .add_systems(Update, (menu_screen::show, score::show).chain().after(flow::use_menu))
     .add_systems(Last, flow::say_goodbye)
@@ -416,16 +416,14 @@ fn set_up(mut commands: Commands) {
             Node { padding: UiRect::axes(px(12), px(3)), display: Display::None, ..default() },
         )
     };
-    let words = Color::srgb(0.72, 0.75, 0.9);
     // One under the other, so that they never cover each other. They're on top
     // of the menu too, because a mistake in a file matters there as well.
     commands.spawn((Top, across(UNDER_SCORE, auto()), GlobalZIndex(2))).with_children(|top| {
         let paper = BackgroundColor(Color::srgba(0.1, 0.0, 0.0, 0.85));
         top.spawn((label(Label::Problem, 20.0, Color::srgb(1.0, 0.45, 0.4)), paper));
-        top.spawn(label(Label::Hint, 20.0, Color::WHITE));
-        top.spawn(label(Label::Help, 15.0, words));
+        let paper = BackgroundColor(Color::srgba(0.012, 0.014, 0.035, 0.9));
+        top.spawn((label(Label::Hint, 20.0, Color::WHITE), paper));
     });
-    commands.spawn(across(auto(), px(14))).with_child(label(Label::Next, 20.0, words));
     let corner = Node { left: px(14), ..across(auto(), px(40)) };
     let corner = Node { align_items: AlignItems::FlexStart, ..corner };
     commands.spawn(corner).with_children(|corner| {
@@ -712,9 +710,7 @@ fn wins(name: &str, what: &str) -> String {
 
 fn write_labels(
     session: Res<Session>,
-    options: Res<Options>,
     seats: Res<Seats>,
-    pads: Query<&Gamepad>,
     time: Res<Time<Real>>,
     mut labels: Query<(&Label, &mut Text, &mut Node)>,
     mut top: Single<&mut Node, (With<Top>, Without<Label>)>,
@@ -726,21 +722,8 @@ fn write_labels(
         top.top = from_edge;
     }
     let view = shown.view();
-    let is_over = matches!(view.phase, Phase::MatchOver { .. });
     for (label, mut text, mut node) in &mut labels {
         let new = match label {
-            Label::Help | Label::Next
-                if options.demo || session.menu.is_open() || session.game.by_script =>
-            {
-                String::new()
-            }
-            Label::Next if is_over => shown.what_next(session.tool),
-            Label::Next => String::new(),
-            Label::Help if is_over || !session.is_local_match() => String::new(),
-            Label::Help => {
-                let tools = hints::tools(&seats, &pads);
-                hints::in_match(&seats, &tools, view.players.len(), view.round == 1)
-            }
             Label::Hint => hint(&session, &seats),
             Label::Problem => {
                 let news = session.news.as_ref().map(|(news, _)| news);

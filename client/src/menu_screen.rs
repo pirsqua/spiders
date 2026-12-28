@@ -3,7 +3,10 @@
 use crate::Session;
 use crate::address::with_port;
 use crate::controls::{MOST_PLAYERS, Seats};
-use crate::hints::{self, Tool};
+use crate::hints::{self, Hint, Tool};
+use crate::look::{
+    EDGE, LIT, ON_LIT, QUIET, WORDS, glow, letters, spawn_controls, spawn_hints, text,
+};
 use crate::menu::{Goal, Item, Menu, Screen};
 use crate::online::{How, Now, Online};
 use crate::recording::{KEPT, now};
@@ -12,11 +15,7 @@ use crate::shown::name_and_color;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
-const LIT: Color = Color::srgb(1.0, 0.54, 0.08);
-const WORDS: Color = Color::srgb(0.72, 0.75, 0.9);
-const QUIET: Color = Color::srgb(0.42, 0.45, 0.62);
 const WRONG: Color = Color::srgb(1.0, 0.45, 0.4);
-const EDGE: Color = Color::srgb(0.16, 0.19, 0.38);
 
 /// Covers the whole window while there's a menu.
 #[derive(Component)]
@@ -69,6 +68,10 @@ enum Row {
         cells: [String; 4],
         lit: bool,
     },
+    /// What to press, in one line.
+    Hints(Vec<Hint>),
+    /// The same for a whole fight.
+    Controls(Vec<Hint>),
     /// Some room between two groups.
     Gap,
 }
@@ -99,10 +102,12 @@ pub fn show(
     mut commands: Commands,
     session: Res<Session>,
     seats: Res<Seats>,
+    pads: Query<&Gamepad>,
     mut root: Single<(Entity, &mut Visibility), With<Root>>,
     mut last: Local<Page>,
 ) {
-    let page = page(&session.menu, session.online.as_ref(), &seats, session.tool);
+    let used = hints::tools(&seats, &pads);
+    let page = page(&session.menu, session.online.as_ref(), &seats, session.tool, &used);
     if page == *last {
         return;
     }
@@ -112,7 +117,8 @@ pub fn show(
     *last = page;
 }
 
-fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool) -> Page {
+/// `tool` was used last, and `used` is what people play with.
+fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &[Tool]) -> Page {
     let mut rows = Vec::new();
     let title = match menu.screen() {
         Screen::Closed => return Page::default(),
@@ -122,7 +128,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool) -> Page
         Screen::Keypad => "ADDRESS",
         Screen::Letters(_) => "YOUR NAME",
         Screen::Paused => {
-            lost_gamepads(&mut rows, seats);
+            lost_gamepads(&mut rows, seats, tool);
             "PAUSED"
         }
         Screen::Replays => {
@@ -133,16 +139,16 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool) -> Page
             "REPLAYS"
         }
         Screen::Players(_) | Screen::JoinHere => {
-            who_plays(&mut rows, seats, *menu.screen() == Screen::JoinHere);
+            who_plays(&mut rows, seats, tool, *menu.screen() == Screen::JoinHere);
             "WHO PLAYS HERE?"
         }
         Screen::Lobby(goal) => {
             let title = online.map_or("LOBBY", |online| lobby(&mut rows, *goal, online));
-            lost_gamepads(&mut rows, seats);
+            lost_gamepads(&mut rows, seats, tool);
             title
         }
         Screen::Leave => {
-            lost_gamepads(&mut rows, seats);
+            lost_gamepads(&mut rows, seats, tool);
             rows.push(words("The others play on without you.", 18.0, WORDS));
             "LEAVE THE MATCH?"
         }
@@ -151,7 +157,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool) -> Page
             if online.is_some_and(Online::has_played) { "MATCH OVER" } else { "NO MATCH" }
         }
     };
-    let buttons = words(hints::in_menu(menu, tool), 15.0, WORDS);
+    let buttons = Row::Hints(hints::in_menu(menu, tool));
     if let Some(width) = menu.keypad_width() {
         let is_name = *menu.screen() != Screen::Keypad;
         let text = if is_name { &menu.name } else { &menu.address };
@@ -184,17 +190,27 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool) -> Page
     if let Some(note) = &menu.note {
         rows.push(words(note, 16.0, WRONG));
     }
-    let help = match menu.screen() {
-        Screen::JoinHere | Screen::Players(_) | Screen::Paused => Some(hints::controls(tool)),
-        Screen::Replays => Some(format!(
-            "The last {KEPT} stay in {}\nRename one to keep it for good. Whoever you send it to \
-             also gets the names\nand your data files, because they belong to the match.",
-            menu.replay_folder.display()
-        )),
-        _ => None,
-    };
-    if let Some(help) = help {
-        rows.extend([Row::Gap, words(help, 14.0, WORDS)]);
+    match menu.screen() {
+        // Whoever has lost a gamepad has something else to read.
+        Screen::Paused if !seats.lost().is_empty() => {}
+        Screen::JoinHere | Screen::Players(_) | Screen::Paused => {
+            // Before anyone has joined, for whatever they may pick up.
+            let pad = if tool.is_gamepad() { tool } else { Tool::Xbox };
+            let used = if used.is_empty() { &[pad, Tool::Keyboard] } else { used };
+            rows.extend([Row::Gap, Row::Controls(hints::controls(used))]);
+            if used.contains(&Tool::Keyboard) {
+                rows.push(Row::Hints(hints::clicks()));
+            }
+        }
+        Screen::Replays => {
+            let help = format!(
+                "The last {KEPT} stay in {}\nRename one to keep it for good. Whoever you send it \
+                 to also gets the names\nand your data files, because they belong to the match.",
+                menu.replay_folder.display()
+            );
+            rows.extend([Row::Gap, words(help, 14.0, WORDS)]);
+        }
+        _ => {}
     }
     rows.extend([Row::Gap, buttons]);
     Page { title: title.into(), rows }
@@ -271,24 +287,17 @@ fn keypad_label(item: Item) -> String {
 }
 
 /// Whose gamepad is gone, and what they can do.
-fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats) {
+fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats, tool: Tool) {
     for player in seats.lost() {
         let (color, ink) = name_and_color(player);
         rows.push(words(format!("The gamepad of {color} is gone."), 20.0, ink));
-        let help = format!(
-            "Plug it in again, or switch it on. Or press A on another\n\
-             gamepad, or Space on the keyboard, to play {color} with that."
-        );
-        rows.push(words(help, 16.0, WORDS));
+        rows.push(words("Plug it in or switch it on. Or use something else:", 17.0, WORDS));
+        rows.push(Row::Hints(vec![hints::join(tool, format!("play {color} with this one"))]));
     }
 }
 
-fn who_plays(rows: &mut Vec<Row>, seats: &Seats, is_here: bool) {
-    rows.push(words(
-        "Everyone who plays at this computer:\npress A on a gamepad, or Space on the keyboard.",
-        18.0,
-        WORDS,
-    ));
+fn who_plays(rows: &mut Vec<Row>, seats: &Seats, tool: Tool, is_here: bool) {
+    rows.push(Row::Hints(vec![hints::join(tool, "join, everyone who plays here")]));
     for player in 0..seats.devices.len() {
         let (color, ink) = name_and_color(player);
         rows.push(match is_here {
@@ -387,7 +396,7 @@ fn spawn(root: &mut ChildSpawnerCommands, page: &Page) {
     let panel = (panel, paper, BorderColor::all(EDGE), glow(EDGE, 34.0));
     root.spawn(panel).with_children(|panel| {
         let size = if page.title == "SPIDERS" { 60.0 } else { 32.0 };
-        panel.spawn(text(&page.title, size, Color::WHITE));
+        panel.spawn(letters(&page.title, size, Color::WHITE));
         // A neon tube under the title.
         let tube = Node {
             width: px(if size > 40.0 { 300 } else { 180 }),
@@ -396,7 +405,7 @@ fn spawn(root: &mut ChildSpawnerCommands, page: &Page) {
             border_radius: BorderRadius::all(px(2)),
             ..default()
         };
-        panel.spawn((tube, BackgroundColor(Color::srgb(1.0, 0.85, 0.65)), glow(LIT, 14.0)));
+        panel.spawn((tube, BackgroundColor(LIT), glow(LIT, 14.0)));
         for row in &page.rows {
             spawn_row(panel, row);
         }
@@ -408,6 +417,8 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         Row::Words { text: words, size, ink } => {
             panel.spawn(text(words, *size, *ink));
         }
+        Row::Hints(hints) => spawn_hints(panel, hints),
+        Row::Controls(hints) => spawn_controls(panel, hints),
         Row::Gap => {
             panel.spawn(Node { height: px(6), ..default() });
         }
@@ -432,23 +443,24 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Button { item, text: label, lit, works } => {
             let ink = match (*works, *lit) {
+                (false, true) => EDGE,
                 (false, _) => QUIET,
-                (_, true) => Color::WHITE,
+                (_, true) => ON_LIT,
                 _ => WORDS,
             };
-            spawn_item(panel, *item, px(380), *lit).with_child(text(label, 20.0, ink));
+            spawn_item(panel, *item, px(380), *lit).with_child(letters(label, 20.0, ink));
         }
         Row::Field { item, label, text: value, lit } => {
             spawn_item(panel, *item, px(540), *lit).with_children(|field| {
                 let label_node = Node { width: px(130), ..default() };
-                let ink = if *lit { WORDS } else { QUIET };
-                field.spawn(label_node).with_child(text(label, 16.0, ink));
+                let (quiet, ink) = if *lit { (EDGE, ON_LIT) } else { (QUIET, Color::WHITE) };
+                field.spawn(label_node).with_child(text(label, 16.0, quiet));
                 let line = Node { width: px(350), overflow: Overflow::clip(), ..default() };
-                field.spawn(line).with_child(text(value, 20.0, Color::WHITE));
+                field.spawn(line).with_child(text(value, 20.0, ink));
             });
         }
         Row::Replay { item, cells, lit } => {
-            let ink = if *lit { Color::WHITE } else { WORDS };
+            let ink = if *lit { ON_LIT } else { WORDS };
             spawn_item(panel, *item, px(800), *lit).with_children(|line| {
                 for (cell, width) in cells.iter().zip([170, 350, 70, 180]) {
                     let node = Node { width: px(width), overflow: Overflow::clip(), ..default() };
@@ -477,7 +489,7 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
                         _ if *width > 3 => 13.0,
                         _ => 16.0,
                     };
-                    let ink = if i == *lit { Color::WHITE } else { WORDS };
+                    let ink = if i == *lit { ON_LIT } else { WORDS };
                     spawn_item(grid, i, px(key_width), i == *lit).with_child(text(key, size, ink));
                 }
             });
@@ -502,26 +514,11 @@ fn spawn_item<'a>(
         ..default()
     };
     let (edge, inside, light) = match lit {
-        true => (LIT, Color::srgba(0.30, 0.13, 0.01, 0.75), glow(LIT, 16.0)),
+        true => (LIT, LIT, glow(LIT.with_alpha(0.6), 16.0)),
         false => (EDGE, Color::srgba(0.03, 0.035, 0.08, 0.8), glow(Color::NONE, 0.0)),
     };
     let colors = (BackgroundColor(inside), BorderColor::all(edge), light);
     parent.spawn((ItemNode(item), RelativeCursorPosition::default(), node, colors))
-}
-
-fn text(words: &str, size: f32, ink: Color) -> impl Bundle + use<> {
-    (
-        Text::new(words),
-        TextFont { font_size: FontSize::Px(size), ..default() },
-        TextColor(ink),
-        // The name of a folder can be longer than a line, without any space in it.
-        TextLayout::justify(Justify::Center).with_linebreak(LineBreak::WordOrCharacter),
-    )
-}
-
-/// Light around a box.
-fn glow(ink: Color, reach: f32) -> BoxShadow {
-    BoxShadow::new(ink.with_alpha(0.55 * ink.alpha()), px(0), px(0), px(1), px(reach))
 }
 
 #[cfg(test)]
@@ -563,7 +560,7 @@ mod tests {
                 .into();
             menu.show(screen);
             menu.note = Some("Something is wrong.".into());
-            let page = page(&menu, None, &seats, Tool::Xbox);
+            let page = page(&menu, None, &seats, Tool::PlayStation, &[]);
             assert!(!page.title.is_empty());
             world.commands().spawn_empty().with_children(|root| spawn(root, &page));
             world.flush();
@@ -576,6 +573,6 @@ mod tests {
     fn a_running_match_has_no_menu() {
         let mut menu = Menu::new("Sam", "");
         menu.show(Screen::Closed);
-        assert_eq!(page(&menu, None, &Seats::default(), Tool::Xbox), Page::default());
+        assert_eq!(page(&menu, None, &Seats::default(), Tool::Xbox, &[]), Page::default());
     }
 }

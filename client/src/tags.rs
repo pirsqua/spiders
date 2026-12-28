@@ -85,7 +85,7 @@ pub fn show(
         let at = Vec2::from(spider.at.to_array()) - Vec2::Y * BELOW;
         let place = (at - lens.center - lens.shaken().0) / lens.size() * 100.0;
         node.left = percent(place.x + 50.0);
-        node.top = percent((50.0 - place.y).min(96.0));
+        node.top = percent((50.0 - place.y).min(96.0 - lens.free * 100.0));
     }
 }
 

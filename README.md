@@ -27,7 +27,10 @@ minutes.
 The first time takes several minutes, because it builds the graphics engine.
 After that it starts in a few seconds.
 
-The menu works with the arrow keys and Enter, a gamepad, or the mouse.
+The menu works with a gamepad, the arrow keys and Enter, or the mouse. Pick **Play on
+this screen**, then everyone who plays presses A, or Space on the keyboard, and gets
+a color. One more press starts the match. Alone, you get a second spider that stands
+still, to practice on.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
@@ -37,33 +40,42 @@ The menu works with the arrow keys and Enter, a gamepad, or the mouse.
 | Jump | Space | Left bumper, left trigger or A |
 | Web: hold to get pulled in, let go to fly | Left button: where the keys point. Right button: to the mouse | Right bumper, goes where the left stick points |
 | Leap: hold to charge the blade, let go to shoot forward with it | E or the middle button | Right trigger |
-| Menu | Esc | Back, on a Steam Deck the View button |
+| Pause | Esc or P | Start, the small button on the right |
 
 The blade stays where you aim it while you web around. With no direction held,
 the web goes straight up. A small ring shows where it would stick.
 
-On one computer, P pauses, `.` plays one frame while paused, T is slow motion
-and R restarts. F1 shows details and F11 is full screen everywhere.
+The buttons are called like on an Xbox gamepad. On a Steam Deck and a PlayStation
+gamepad, LB, RB and RT are L1, R1 and R2. The game shows the names of the gamepad you use.
 
-A second player joins the same way, with another device. Until then the second
-spider stands still, as something to practice on.
+F11 is full screen.
+
+**Something with a gamepad?**
+
+- When a battery is empty or a cable comes off, the match pauses and says whose it is.
+  Plug it in again and go on. Or press A on another gamepad, or Space, to take its place.
+- Someone who comes later presses Start. That offers a new match with one player more.
+- The match also pauses when another window comes to the front.
+- Online, nothing can pause. The spider stands still until its gamepad is back, or
+  somebody at that computer goes on with another one.
 
 ## Play online
 
 For 2 to 4 players. Everyone needs the same version of the game and the same
 `data` folder.
 
-1. One of you picks **Open an online match**. On the next screen, everyone at that
-   computer presses Space, or A on a gamepad.
+1. One of you picks **Open an online match**. After the name, everyone at that
+   computer presses A on a gamepad, or Space.
 2. The lobby then shows an address. Tell it to the others.
 3. The others pick **Join an online match**, type the address and press Space or A
    as well. The game remembers the address for the next time.
 4. When everyone is in the list, the one who opened the match starts it.
 
-After a match, everyone comes back to the same lobby.
+After a match, everyone comes back to the same lobby. Start or Esc asks whether you
+want to leave, and the match goes on meanwhile.
 
-A gamepad gets a keypad for the address: press A on the address line. On a Steam
-Deck, Steam + X also brings up a whole keyboard.
+A gamepad gets keys on the screen for the address and the name: press A on that
+line. On a Steam Deck, Steam + X also brings up a whole keyboard.
 
 **Windows asks about the firewall** the first time. Allow the game for private
 networks, on every computer. If you said no by accident, search for "Allow an app
@@ -95,10 +107,10 @@ Every match is recorded by itself, here and online. Pick **Watch a replay** in t
 | | Keyboard | Gamepad |
 |---|---|---|
 | Play or pause | Space | A |
-| 5 seconds back or forward | Left, Right | D-pad left, right |
+| 5 seconds back or forward | Left, Right | Left stick or D-pad left, right |
 | One frame back or forward | `,` and `.` | Triggers |
 | Last or next knockout | B, N | Bumpers |
-| Slower or faster | Down, Up | D-pad down, up |
+| Slower or faster | Down, Up | Left stick or D-pad down, up |
 | Back to the list | Esc | B |
 
 The mouse works too: click the buttons, or drag along the time bar. The marks on
@@ -123,13 +135,16 @@ cargo run -p harness --release -- verify replays
 ## Change how it feels
 
 Open `data/feel.toml` in any text editor while the game is running. Change a
-number, save, and the game uses it at once. A typo shows up in red, and the old
-values stay until it's fixed.
+number, save, and the game uses it at once, in the middle of a match or while it's
+paused. A typo shows up in red, and the old values stay until it's fixed.
+
+F1 shows some numbers and turns on keys for this: P lets everything stand still, `.`
+plays one frame, T is slow motion and R begins a new match. F1 turns them off again.
 
 Online, a change counts from the next match on, and everyone needs the same file.
 
 `data/maps/first.toml` works too. A changed map shows up in the next round, or
-right away with R.
+right away with R or **Start over** in the pause menu.
 
 ## Let a script or an agent play
 
@@ -152,6 +167,9 @@ python3 harness/examples/knockout.py target/release/spiders --control
 
 The files go into the folder `knockout`. The script is short and has comments, so
 it's a good start for your own. [DESIGN.md](DESIGN.md#9-harness) lists every command.
+
+In the real game, a script can also plug in pretend gamepads, to go through the menus
+like a person.
 
 This is off unless you start the game with `--control`. Commands only come from
 the program that started it, never from the network, and in an online match a

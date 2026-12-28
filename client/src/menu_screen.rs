@@ -2,8 +2,9 @@
 
 use crate::Session;
 use crate::address::with_port;
-use crate::controls::{Device, MOST_PLAYERS, Seats};
-use crate::menu::{Goal, Item, KEYPAD_WIDTH, Menu, Screen};
+use crate::controls::{MOST_PLAYERS, Seats};
+use crate::hints::{self, Tool};
+use crate::menu::{Goal, Item, Menu, Screen};
 use crate::online::{How, Now, Online};
 use crate::recording::{KEPT, now};
 use crate::replays::{Entry, how_long_ago, time};
@@ -57,7 +58,9 @@ enum Row {
         lit: bool,
     },
     Keypad {
-        keys: Vec<&'static str>,
+        keys: Vec<String>,
+        /// How many there are next to each other.
+        width: usize,
         lit: usize,
     },
     /// When it was, who played, how long, and who won.
@@ -99,7 +102,7 @@ pub fn show(
     mut root: Single<(Entity, &mut Visibility), With<Root>>,
     mut last: Local<Page>,
 ) {
-    let page = page(&session.menu, session.online.as_ref(), &seats.devices);
+    let page = page(&session.menu, session.online.as_ref(), &seats, session.tool);
     if page == *last {
         return;
     }
@@ -109,7 +112,7 @@ pub fn show(
     *last = page;
 }
 
-fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
+fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool) -> Page {
     let mut rows = Vec::new();
     let title = match menu.screen() {
         Screen::Closed => return Page::default(),
@@ -117,6 +120,11 @@ fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
         Screen::Form(Goal::Open) => "OPEN A MATCH",
         Screen::Form(Goal::Join) => "JOIN A MATCH",
         Screen::Keypad => "ADDRESS",
+        Screen::Letters(_) => "YOUR NAME",
+        Screen::Paused => {
+            lost_gamepads(&mut rows, seats);
+            "PAUSED"
+        }
         Screen::Replays => {
             if menu.replays.is_empty() {
                 let text = "There are none yet. Every match gets recorded by itself.";
@@ -124,15 +132,17 @@ fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
             }
             "REPLAYS"
         }
-        Screen::Players(_) => {
-            who_plays(&mut rows, devices);
+        Screen::Players(_) | Screen::JoinHere => {
+            who_plays(&mut rows, seats, *menu.screen() == Screen::JoinHere);
             "WHO PLAYS HERE?"
         }
-        Screen::Lobby(goal) => match online {
-            Some(online) => lobby(&mut rows, *goal, online),
-            None => "LOBBY",
-        },
+        Screen::Lobby(goal) => {
+            let title = online.map_or("LOBBY", |online| lobby(&mut rows, *goal, online));
+            lost_gamepads(&mut rows, seats);
+            title
+        }
         Screen::Leave => {
+            lost_gamepads(&mut rows, seats);
             rows.push(words("The others play on without you.", 18.0, WORDS));
             "LEAVE THE MATCH?"
         }
@@ -141,12 +151,15 @@ fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
             if online.is_some_and(Online::has_played) { "MATCH OVER" } else { "NO MATCH" }
         }
     };
-    if *menu.screen() == Screen::Keypad {
-        rows.push(words(format!("{}_", menu.address), 26.0, Color::WHITE));
+    let buttons = words(hints::in_menu(menu, tool), 15.0, WORDS);
+    if let Some(width) = menu.keypad_width() {
+        let is_name = *menu.screen() != Screen::Keypad;
+        let text = if is_name { &menu.name } else { &menu.address };
+        rows.push(words(format!("{text}_"), 26.0, Color::WHITE));
         let keys = menu.items().iter().map(|item| keypad_label(*item)).collect();
         let lit = menu.items().iter().position(|item| Some(*item) == menu.lit());
-        rows.extend([Row::Gap, Row::Keypad { keys, lit: lit.unwrap_or(0) }, Row::Gap]);
-        rows.push(words("A presses a key, X takes one away, B goes back", 14.0, QUIET));
+        rows.extend([Row::Gap, Row::Keypad { keys, width, lit: lit.unwrap_or(0) }, Row::Gap]);
+        rows.push(buttons);
         return Page { title: title.into(), rows };
     }
     if !rows.is_empty() {
@@ -172,16 +185,18 @@ fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
         rows.push(words(note, 16.0, WRONG));
     }
     let help = match menu.screen() {
-        Screen::Start => "Arrows and Enter, a gamepad, or the mouse      F11 full screen".into(),
-        Screen::Players(_) => crate::controls_help(),
-        Screen::Replays => format!(
+        Screen::JoinHere | Screen::Players(_) | Screen::Paused => Some(hints::controls(tool)),
+        Screen::Replays => Some(format!(
             "The last {KEPT} stay in {}\nRename one to keep it for good. Whoever you send it to \
              also gets the names\nand your data files, because they belong to the match.",
             menu.replay_folder.display()
-        ),
-        _ => return Page { title: title.into(), rows },
+        )),
+        _ => None,
     };
-    rows.extend([Row::Gap, words(help, 13.0, QUIET)]);
+    if let Some(help) = help {
+        rows.extend([Row::Gap, words(help, 14.0, WORDS)]);
+    }
+    rows.extend([Row::Gap, buttons]);
     Page { title: title.into(), rows }
 }
 
@@ -218,6 +233,14 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> String {
         Item::Older => "Older ones",
         Item::Newer => "Newer ones",
         Item::Quit => "Quit",
+        Item::StartHere => "Start",
+        Item::GoOn => "Go on",
+        Item::Restart => "Start over",
+        Item::OneMore => {
+            let players = menu.one_more.unwrap_or(MOST_PLAYERS);
+            return format!("New match with {players} players");
+        }
+        Item::LeaveMatch if *menu.screen() == Screen::Paused => "Back to the menu",
         Item::Next => "Next",
         Item::Connect if *menu.screen() == Screen::Players(Goal::Open) => "Open the match",
         Item::Connect => "Join the match",
@@ -237,38 +260,48 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> String {
     label.into()
 }
 
-fn keypad_label(item: Item) -> &'static str {
+fn keypad_label(item: Item) -> String {
     match item {
-        Item::Key(c) => {
-            let all = "0123456789.:";
-            all.find(c).map_or("", |at| &all[at..at + 1])
-        }
-        Item::Erase => "Delete",
-        Item::Clear => "Clear",
-        _ => "Done",
+        Item::Key(' ') => "Space".into(),
+        Item::Key(c) => c.into(),
+        Item::Erase => "Delete".into(),
+        Item::Clear => "Clear".into(),
+        _ => "Done".into(),
     }
 }
 
-fn who_plays(rows: &mut Vec<Row>, devices: &[Device]) {
+/// Whose gamepad is gone, and what they can do.
+fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats) {
+    for player in seats.lost() {
+        let (color, ink) = name_and_color(player);
+        rows.push(words(format!("The gamepad of {color} is gone."), 20.0, ink));
+        let help = format!(
+            "Plug it in again, or switch it on. Or press A on another\n\
+             gamepad, or Space on the keyboard, to play {color} with that."
+        );
+        rows.push(words(help, 16.0, WORDS));
+    }
+}
+
+fn who_plays(rows: &mut Vec<Row>, seats: &Seats, is_here: bool) {
     rows.push(words(
-        "Everyone who plays at this computer:\npress Space, or A on a gamepad.",
+        "Everyone who plays at this computer:\npress A on a gamepad, or Space on the keyboard.",
         18.0,
         WORDS,
     ));
-    let mut gamepads = 0;
-    for device in devices {
-        let text = match device {
-            Device::KeyboardAndMouse => "Keyboard and mouse".into(),
-            Device::Gamepad(_) => {
-                gamepads += 1;
-                format!("Gamepad {gamepads}")
-            }
-        };
-        // The colors are handed out in the lobby.
-        rows.push(Row::Person { ink: Color::WHITE, text });
+    for player in 0..seats.devices.len() {
+        let (color, ink) = name_and_color(player);
+        rows.push(match is_here {
+            true => Row::Person { ink, text: format!("{color}   {}", seats.name(player)) },
+            // Online, the colors are handed out in the lobby.
+            false => Row::Person { ink: Color::WHITE, text: seats.name(player) },
+        });
     }
-    if devices.is_empty() {
-        rows.push(Row::Person { ink: EDGE, text: "Nobody yet".into() });
+    let nobody = |text: &str| Row::Person { ink: EDGE, text: text.into() };
+    match (seats.devices.len(), is_here) {
+        (0, _) => rows.push(nobody("Nobody yet")),
+        (1, true) => rows.push(nobody("free, to practice on")),
+        _ => {}
     }
 }
 
@@ -341,7 +374,7 @@ fn spawn(root: &mut ChildSpawnerCommands, page: &Page) {
         return;
     }
     let panel = Node {
-        width: px(if page.title == "REPLAYS" { 860 } else { 640 }),
+        width: px(if page.title == "REPLAYS" { 860 } else { 720 }),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         padding: UiRect::axes(px(28), px(26)),
@@ -380,7 +413,7 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Person { ink, text: name } => {
             let line = Node {
-                width: px(300),
+                width: px(360),
                 align_items: AlignItems::Center,
                 column_gap: px(14),
                 ..default()
@@ -426,9 +459,11 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
                 }
             });
         }
-        Row::Keypad { keys, lit } => {
+        Row::Keypad { keys, width, lit } => {
+            // Three wide ones for an address, or ten small ones for a name.
+            let key_width = if *width > 3 { 58 } else { 100 };
             let grid = Node {
-                width: px(110 * KEYPAD_WIDTH as i32),
+                width: px((key_width + 8) * *width as i32),
                 flex_wrap: FlexWrap::Wrap,
                 justify_content: JustifyContent::Center,
                 column_gap: px(8),
@@ -437,9 +472,13 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
             };
             panel.spawn(grid).with_children(|grid| {
                 for (i, key) in keys.iter().enumerate() {
-                    let size = if key.len() > 1 { 16.0 } else { 24.0 };
+                    let size = match key.len() {
+                        1 => 24.0,
+                        _ if *width > 3 => 13.0,
+                        _ => 16.0,
+                    };
                     let ink = if i == *lit { Color::WHITE } else { WORDS };
-                    spawn_item(grid, i, px(100), i == *lit).with_child(text(key, size, ink));
+                    spawn_item(grid, i, px(key_width), i == *lit).with_child(text(key, size, ink));
                 }
             });
         }
@@ -488,6 +527,7 @@ fn glow(ink: Color, reach: f32) -> BoxShadow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::Device;
     use crate::replays::Summary;
 
     /// Bevy only notices at run time when something on a screen doesn't fit
@@ -499,6 +539,9 @@ mod tests {
             Screen::Form(Goal::Open),
             Screen::Form(Goal::Join),
             Screen::Keypad,
+            Screen::JoinHere,
+            Screen::Paused,
+            Screen::Letters(Goal::Open),
             Screen::Replays,
             Screen::Players(Goal::Open),
             Screen::Lobby(Goal::Join),
@@ -506,6 +549,11 @@ mod tests {
             Screen::Over("Gone.".into()),
         ];
         let mut world = World::new();
+        let mut seats = Seats::default();
+        seats.take(Device::KeyboardAndMouse);
+        seats.take(Device::Gamepad(Entity::PLACEHOLDER));
+        seats.notice(&[]);
+        assert_eq!(seats.lost(), [1]);
         for screen in screens {
             let mut menu = Menu::new("Sam", "192.0.2.10");
             let names = vec!["Sam".into(), "Ann".into()];
@@ -515,19 +563,19 @@ mod tests {
                 .into();
             menu.show(screen);
             menu.note = Some("Something is wrong.".into());
-            let page = page(&menu, None, &[Device::KeyboardAndMouse]);
+            let page = page(&menu, None, &seats, Tool::Xbox);
             assert!(!page.title.is_empty());
             world.commands().spawn_empty().with_children(|root| spawn(root, &page));
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 5 + 3 + 4 + 15 + 3 + 2 + 1 + 2 + 2);
+        assert_eq!(items, 5 + 3 + 4 + 15 + 2 + 3 + 40 + 3 + 2 + 1 + 2 + 2);
     }
 
     #[test]
     fn a_running_match_has_no_menu() {
         let mut menu = Menu::new("Sam", "");
         menu.show(Screen::Closed);
-        assert_eq!(page(&menu, None, &[]), Page::default());
+        assert_eq!(page(&menu, None, &Seats::default(), Tool::Xbox), Page::default());
     }
 }

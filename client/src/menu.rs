@@ -11,10 +11,16 @@ pub enum Screen {
     /// No menu, the match is running.
     Closed,
     Start,
+    /// Who plays on this screen.
+    JoinHere,
+    /// A match on this computer stands still.
+    Paused,
     /// Name, and the address when joining.
     Form(Goal),
     /// Digits for people without a keyboard.
     Keypad,
+    /// Letters for them, to write their name in this form.
+    Letters(Goal),
     /// Matches from before, to watch them again.
     Replays,
     /// Which devices play at this computer.
@@ -42,6 +48,12 @@ pub enum Item {
     Join,
     Replays,
     Quit,
+    /// Begins the match on this screen.
+    StartHere,
+    /// Begins a new one, because somebody wants to join.
+    OneMore,
+    GoOn,
+    Restart,
     Address,
     Name,
     /// From the form to the players.
@@ -76,6 +88,8 @@ pub enum Press {
     Confirm {
         gamepad: bool,
     },
+    /// The button on a gamepad that begins, ends a pause and says "done".
+    Start,
     Back,
     Type(char),
     Erase,
@@ -89,6 +103,11 @@ pub enum Press {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     PlayHere,
+    /// Ends the pause.
+    GoOn,
+    /// The same players once more, from the first round on.
+    Restart,
+    OneMore,
     Quit,
     Connect(Goal),
     StartMatch,
@@ -99,6 +118,9 @@ pub enum Order {
     ListReplays,
     Watch(usize),
 }
+
+/// The place of the light when nothing is lit: one before the first item.
+const NOWHERE: usize = usize::MAX;
 
 /// How many replays fit on the screen.
 pub const REPLAYS_PER_PAGE: usize = 7;
@@ -121,8 +143,12 @@ const KEYPAD: [Item; 15] = [
     Item::Clear,
     Item::Done,
 ];
-/// Keys next to each other on the keypad.
-pub const KEYPAD_WIDTH: usize = 3;
+
+/// Everything that a name can have, and most of what it needs.
+fn letters() -> Vec<Item> {
+    let keys = ('A'..='Z').chain('0'..='9').chain([' ']).map(Item::Key);
+    keys.chain([Item::Erase, Item::Clear, Item::Done]).collect()
+}
 
 /// The longest name that a computer on the internet can have.
 const ADDRESS_LENGTH: usize = 253;
@@ -143,6 +169,8 @@ pub struct Menu {
     picked: usize,
     /// What's wrong with what was typed.
     pub note: Option<String>,
+    /// Someone wants to join a full match. That's how many would play then.
+    pub one_more: Option<usize>,
 }
 
 impl Menu {
@@ -158,6 +186,7 @@ impl Menu {
             page: 0,
             picked: 0,
             note: None,
+            one_more: None,
         }
     }
 
@@ -172,13 +201,20 @@ impl Menu {
     pub fn show(&mut self, screen: Screen) {
         if self.screen != screen {
             self.screen = screen;
-            self.at = 0;
+            // Guests in the lobby only wait, and people press buttons while they
+            // do that. So nothing is lit there until somebody moves.
+            self.at = if self.screen == Screen::Lobby(Goal::Join) { NOWHERE } else { 0 };
             self.note = None;
         }
         // Back from watching one, the light is still on it.
         if self.screen == Screen::Replays {
             self.at = self.picked.saturating_sub(self.page * REPLAYS_PER_PAGE);
         }
+    }
+
+    /// Puts the light on this item, if the screen has it.
+    fn light(&mut self, item: Item) {
+        self.at = self.items().iter().position(|other| *other == item).unwrap_or(0);
     }
 
     pub fn show_replays(&mut self, replays: Vec<Entry>, folder: PathBuf) {
@@ -194,9 +230,18 @@ impl Menu {
             Screen::Start => {
                 vec![Item::PlayHere, Item::Open, Item::Join, Item::Replays, Item::Quit]
             }
+            Screen::JoinHere => vec![Item::StartHere, Item::Back],
+            Screen::Paused => {
+                let mut items = vec![Item::GoOn, Item::Restart, Item::LeaveMatch];
+                if self.one_more.is_some() {
+                    items.insert(0, Item::OneMore);
+                }
+                items
+            }
             Screen::Form(Goal::Open) => vec![Item::Name, Item::Next, Item::Back],
             Screen::Form(Goal::Join) => vec![Item::Address, Item::Name, Item::Next, Item::Back],
             Screen::Keypad => KEYPAD.to_vec(),
+            Screen::Letters(_) => letters(),
             Screen::Replays => self.replay_items(),
             Screen::Players(_) => vec![Item::Connect, Item::Back],
             Screen::Lobby(Goal::Open) => vec![Item::StartMatch, Item::LeaveMatch],
@@ -243,10 +288,13 @@ impl Menu {
                     return self.pick(self.lit()?);
                 }
             }
-            Press::Confirm { gamepad: true } if self.lit() == Some(Item::Address) => {
-                self.show(Screen::Keypad);
-            }
-            Press::Confirm { .. } => return self.pick(self.lit()?),
+            Press::Confirm { gamepad: true } => return self.pick_by_gamepad(self.lit()?),
+            Press::Confirm { gamepad: false } => return self.pick(self.lit()?),
+            Press::Start => match self.screen {
+                Screen::Paused | Screen::Leave => return self.go_back(),
+                Screen::Keypad | Screen::Letters(_) => return self.pick(Item::Done),
+                _ => return self.pick_by_gamepad(self.lit()?),
+            },
             Press::Back => return self.go_back(),
             Press::Type(c) => self.write(c),
             Press::Erase => self.erase(),
@@ -255,15 +303,23 @@ impl Menu {
         None
     }
 
+    /// How many keys the keypad has in a row, if this is one.
+    pub fn keypad_width(&self) -> Option<usize> {
+        match self.screen {
+            Screen::Keypad => Some(3),
+            Screen::Letters(_) => Some(10),
+            _ => None,
+        }
+    }
+
     /// Up and down go around. On the keypad they go from row to row.
     fn step(&mut self, by: isize) {
-        let width = if self.screen == Screen::Keypad { KEYPAD_WIDTH } else { 1 };
-        self.move_by(by * width as isize);
+        self.move_by(by * self.keypad_width().unwrap_or(1) as isize);
     }
 
     fn step_sideways(&mut self, by: isize) {
         match self.screen {
-            Screen::Keypad => self.move_by(by),
+            Screen::Keypad | Screen::Letters(_) => self.move_by(by),
             Screen::Replays => self.turn_page(by),
             _ => {}
         }
@@ -276,9 +332,30 @@ impl Menu {
         }
     }
 
+    /// A gamepad can't type, so it needs keys on the screen for that. And if
+    /// everything is filled in from the last time, it goes on at once.
+    fn pick_by_gamepad(&mut self, item: Item) -> Option<Order> {
+        match (item, &self.screen) {
+            (Item::Address, _) => self.show(Screen::Keypad),
+            (Item::Name, Screen::Form(goal)) => self.show(Screen::Letters(*goal)),
+            (Item::Open | Item::Join, _) => {
+                self.pick(item);
+                if self.unfinished().is_none() {
+                    self.light(Item::Next);
+                }
+            }
+            _ => return self.pick(item),
+        }
+        None
+    }
+
     fn pick(&mut self, item: Item) -> Option<Order> {
         match item {
-            Item::PlayHere => return Some(Order::PlayHere),
+            Item::PlayHere => self.show(Screen::JoinHere),
+            Item::StartHere => return Some(Order::PlayHere),
+            Item::OneMore => return Some(Order::OneMore),
+            Item::GoOn => return Some(Order::GoOn),
+            Item::Restart => return Some(Order::Restart),
             Item::Quit => return Some(Order::Quit),
             Item::Open => self.show(Screen::Form(Goal::Open)),
             Item::Join => self.show(Screen::Form(Goal::Join)),
@@ -307,26 +384,48 @@ impl Menu {
             Item::Stay => self.show(Screen::Closed),
             Item::LeaveMatch => return Some(Order::Leave),
             Item::Again => return Some(Order::Again),
-            Item::Key(c) => self.write(c),
+            Item::Key(c) => {
+                // Like people write names: a capital letter, and then small ones.
+                let goes_on = self.name.ends_with(|last: char| last.is_ascii_alphabetic());
+                let is_small = goes_on && matches!(self.screen, Screen::Letters(_));
+                self.write(if is_small { c.to_ascii_lowercase() } else { c });
+            }
             Item::Erase => self.erase(),
-            Item::Clear => self.address.clear(),
-            Item::Done => self.show(Screen::Form(Goal::Join)),
+            Item::Clear => {
+                if let Some((text, _)) = self.field() {
+                    text.clear();
+                }
+            }
+            Item::Done => {
+                self.go_back();
+                // What's still missing, or on to the next screen.
+                match self.unfinished() {
+                    Some((item, _)) => self.light(item),
+                    None => self.light(Item::Next),
+                }
+            }
             Item::Back => return self.go_back(),
         }
         None
     }
 
+    /// The field in the form that isn't right yet, and what's wrong with it.
+    fn unfinished(&self) -> Option<(Item, String)> {
+        if self.screen == Screen::Form(Goal::Join)
+            && let Err(problem) = Address::read(&self.address)
+        {
+            return Some((Item::Address, problem));
+        }
+        let no_name = "Type a name, so that the others know who you are.";
+        clean_name(&self.name).is_empty().then(|| (Item::Name, no_name.into()))
+    }
+
     fn finish_form(&mut self) {
         let Screen::Form(goal) = self.screen else { return };
         self.name = clean_name(&self.name);
-        if goal == Goal::Join
-            && let Err(problem) = Address::read(&self.address)
-        {
-            self.at = 0;
+        if let Some((item, problem)) = self.unfinished() {
+            self.light(item);
             self.note = Some(problem);
-        } else if self.name.is_empty() {
-            self.at = self.items().iter().position(|item| *item == Item::Name).unwrap_or(0);
-            self.note = Some("Type a name, so that the others know who you are.".into());
         } else {
             self.show(Screen::Players(goal));
         }
@@ -336,8 +435,13 @@ impl Menu {
         match self.screen {
             // Escape doesn't quit by accident, but it shows the way out.
             Screen::Start => self.at = self.items().len() - 1,
-            Screen::Form(_) | Screen::Replays => self.show(Screen::Start),
+            Screen::Form(_) | Screen::Replays | Screen::JoinHere => self.show(Screen::Start),
+            Screen::Paused => return Some(Order::GoOn),
             Screen::Keypad => self.show(Screen::Form(Goal::Join)),
+            Screen::Letters(goal) => {
+                self.show(Screen::Form(goal));
+                self.light(Item::Name);
+            }
             Screen::Players(goal) => self.show(Screen::Form(goal)),
             Screen::Leave => self.show(Screen::Closed),
             Screen::Closed | Screen::Lobby(_) | Screen::Over(_) => return Some(Order::Leave),
@@ -347,8 +451,10 @@ impl Menu {
 
     /// The text that's being typed into, and how long it can get.
     fn field(&mut self) -> Option<(&mut String, usize)> {
-        if self.screen == Screen::Keypad {
-            return Some((&mut self.address, ADDRESS_LENGTH));
+        match self.screen {
+            Screen::Keypad => return Some((&mut self.address, ADDRESS_LENGTH)),
+            Screen::Letters(_) => return Some((&mut self.name, NAME_LENGTH)),
+            _ => {}
         }
         match self.lit() {
             Some(Item::Address) => Some((&mut self.address, ADDRESS_LENGTH)),
@@ -363,7 +469,8 @@ impl Menu {
     }
 
     fn write(&mut self, c: char) {
-        let fits = if self.lit() == Some(Item::Name) { fits_in_name(c) } else { can_be_shown(c) };
+        let is_name = self.lit() == Some(Item::Name) || matches!(self.screen, Screen::Letters(_));
+        let fits = if is_name { fits_in_name(c) } else { can_be_shown(c) };
         if let Some((text, longest)) = self.field()
             && fits
             && text.len() < longest
@@ -415,7 +522,28 @@ mod tests {
         menu.press(Press::Up);
         assert_eq!(menu.lit(), Some(Item::Quit));
         menu.press(Press::Down);
+        assert_eq!(menu.press(ENTER), None);
+        assert_eq!(*menu.screen(), Screen::JoinHere);
         assert_eq!(menu.press(ENTER), Some(Order::PlayHere));
+    }
+
+    #[test]
+    fn a_pause_ends_with_start_and_can_offer_a_seat() {
+        let mut menu = menu();
+        menu.show(Screen::Paused);
+        assert_eq!(menu.items(), [Item::GoOn, Item::Restart, Item::LeaveMatch]);
+        assert_eq!(menu.press(A), Some(Order::GoOn));
+        menu.press(Press::Down);
+        // Start always means the same here, wherever the light is.
+        assert_eq!(menu.press(Press::Start), Some(Order::GoOn));
+        assert_eq!(menu.press(Press::Back), Some(Order::GoOn));
+        assert_eq!(menu.press(A), Some(Order::Restart));
+        menu.press(Press::Down);
+        assert_eq!(menu.press(A), Some(Order::Leave));
+        menu.show(Screen::Closed);
+        menu.one_more = Some(3);
+        menu.show(Screen::Paused);
+        assert_eq!(menu.press(A), Some(Order::OneMore));
     }
 
     #[test]
@@ -482,6 +610,43 @@ mod tests {
     }
 
     #[test]
+    fn a_gamepad_writes_a_name_too() {
+        let mut menu = Menu::new("", "192.0.2.10");
+        menu.press(Press::Down);
+        menu.press(A);
+        assert_eq!((menu.screen(), menu.lit()), (&Screen::Form(Goal::Open), Some(Item::Name)));
+        menu.press(A);
+        assert_eq!(*menu.screen(), Screen::Letters(Goal::Open));
+        menu.press(Press::Right);
+        menu.press(A); // B
+        menu.press(Press::Down);
+        for _ in 0..3 {
+            menu.press(Press::Right);
+        }
+        menu.press(A); // O
+        assert_eq!(menu.name, "Bo");
+        menu.press(Press::Up);
+        menu.press(Press::Up);
+        assert_eq!(menu.lit(), Some(Item::Key('8')));
+        menu.press(A);
+        menu.press(Press::Erase);
+        menu.press(Press::Start);
+        assert_eq!((menu.screen(), menu.lit()), (&Screen::Form(Goal::Open), Some(Item::Next)));
+        // The next time, nothing is missing, so the light goes on to the end.
+        menu.press(Press::Back);
+        menu.press(Press::Down);
+        menu.press(Press::Down);
+        menu.press(A);
+        assert_eq!((menu.screen(), menu.lit()), (&Screen::Form(Goal::Join), Some(Item::Next)));
+        // With a keyboard it's quicker to type at once.
+        menu.press(Press::Back);
+        menu.press(Press::Down);
+        menu.press(Press::Down);
+        menu.press(ENTER);
+        assert_eq!(menu.lit(), Some(Item::Address));
+    }
+
+    #[test]
     fn pasting_replaces_the_address_and_leaves_out_the_rest() {
         let mut menu = Menu::new("Sam", "192.0.2.99");
         menu.press(Press::Click(2));
@@ -510,7 +675,10 @@ mod tests {
     fn back_leads_out_of_every_screen() {
         let ways_out = [
             (Screen::Form(Goal::Join), None, Screen::Start),
+            (Screen::JoinHere, None, Screen::Start),
+            (Screen::Paused, Some(Order::GoOn), Screen::Paused),
             (Screen::Keypad, None, Screen::Form(Goal::Join)),
+            (Screen::Letters(Goal::Open), None, Screen::Form(Goal::Open)),
             (Screen::Replays, None, Screen::Start),
             (Screen::Players(Goal::Open), None, Screen::Form(Goal::Open)),
             (Screen::Leave, None, Screen::Closed),
@@ -559,6 +727,18 @@ mod tests {
         menu.press(Press::Right);
         assert_eq!(menu.press(ENTER), None);
         assert_eq!(*menu.screen(), Screen::Start);
+    }
+
+    #[test]
+    fn waiting_guests_do_not_leave_by_accident() {
+        let mut menu = menu();
+        for press in [Press::Down, Press::Up, Press::Point(0)] {
+            menu.show(Screen::Lobby(Goal::Join));
+            assert_eq!((menu.lit(), menu.press(A)), (None, None));
+            menu.press(press);
+            assert_eq!(menu.press(A), Some(Order::Leave));
+            menu.show(Screen::Closed);
+        }
     }
 
     #[test]

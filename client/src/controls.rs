@@ -13,43 +13,155 @@ pub enum Device {
 #[derive(Resource, Default)]
 pub struct Seats {
     pub devices: Vec<Device>,
-    /// Where each player's weapon pointed last, for when the stick is let go.
-    aims: Vec<u16>,
+    /// What else there's to know about each of them.
+    seats: Vec<Seat>,
+    /// Every gamepad that was there in the last picture, whether it plays or not.
+    plugged_in: Vec<Entity>,
+    /// Seconds since somebody sat down.
+    pub quiet_for: f32,
+    /// Someone who came too late, and asks for a new match.
+    pub newcomer: Option<Device>,
 }
+
+struct Seat {
+    /// Where the weapon pointed last, for when the stick is let go.
+    aim: u16,
+    /// The buttons that the match got last.
+    given: u16,
+    /// Buttons that are still down from before. They don't count until they've
+    /// been let go once, or the press that starts a match would be a jump too.
+    stale: u16,
+    /// This player looked at a menu, and the match has to find out what's stale.
+    looked_away: bool,
+    /// The gamepad was pulled out, or its battery is empty.
+    is_lost: bool,
+    make: Make,
+}
+
+/// Who built a gamepad and which one it is, as far as the system tells.
+type Make = (Option<u16>, Option<u16>);
 
 /// The sim can take more. The game is meant for up to four.
 pub const MOST_PLAYERS: usize = 4;
 
 impl Seats {
-    /// Gives a seat to every device that just pressed its jump button.
-    pub fn join(&mut self, keys: &ButtonInput<KeyCode>, pads: &Query<(Entity, &Gamepad)>) {
-        let mut pressed = Vec::new();
-        if keys.just_pressed(KeyCode::Space) || keys.just_pressed(KeyCode::Enter) {
-            pressed.push(Device::KeyboardAndMouse);
-        }
-        for (entity, pad) in pads {
-            if pad.just_pressed(GamepadButton::South) || pad.just_pressed(GamepadButton::Start) {
-                pressed.push(Device::Gamepad(entity));
-            }
-        }
-        for device in pressed {
-            self.take(device);
-        }
-    }
-
     /// Gives a seat to this device, and says whether it's a new one.
     pub fn take(&mut self, device: Device) -> bool {
         let is_new = !self.devices.contains(&device) && self.devices.len() < MOST_PLAYERS;
         if is_new {
             self.devices.push(device);
-            self.aims.push(0);
+            self.seats.push(Seat {
+                // Straight up, until the stick says something else.
+                aim: sim::AIM_STEPS / 4,
+                given: 0,
+                stale: 0,
+                looked_away: true,
+                is_lost: false,
+                make: (None, None),
+            });
+            self.quiet_for = 0.0;
         }
         is_new
     }
 
+    /// Someone gets up again, and everyone after them moves up.
+    pub fn leave(&mut self, device: Device) -> bool {
+        let Some(player) = self.devices.iter().position(|other| *other == device) else {
+            return false;
+        };
+        self.devices.remove(player);
+        self.seats.remove(player);
+        true
+    }
+
     /// Everyone gets up.
     pub fn clear(&mut self) {
-        *self = Seats::default();
+        self.devices.clear();
+        self.seats.clear();
+    }
+
+    /// Looks which gamepads are there. Call it for every picture. It says whether
+    /// one that somebody plays with has just gone.
+    pub fn notice(&mut self, pads: &[(Entity, &Gamepad)]) -> bool {
+        let mut one_is_gone = false;
+        for (device, seat) in self.devices.iter().zip(&mut self.seats) {
+            let Device::Gamepad(entity) = device else { continue };
+            let pad = pads.iter().find(|(other, _)| other == entity);
+            one_is_gone |= pad.is_none() && !seat.is_lost;
+            seat.is_lost = pad.is_none();
+            if let Some((_, pad)) = pad {
+                seat.make = make(pad);
+            }
+        }
+        // Usually a gamepad that comes back is the same one for the system. With
+        // another cable or without one it can look like a new one. If it's of the
+        // same make as the lost one, that's good enough.
+        for (entity, pad) in pads {
+            let is_new = !self.plugged_in.contains(entity);
+            let lost = self.seats.iter().position(|seat| seat.is_lost && seat.make == make(pad));
+            if let Some(player) = lost.filter(|_| is_new && !self.plays(*entity)) {
+                self.sit_down(player, Device::Gamepad(*entity));
+            }
+        }
+        self.plugged_in = pads.iter().map(|(entity, _)| *entity).collect();
+        one_is_gone
+    }
+
+    fn plays(&self, pad: Entity) -> bool {
+        self.devices.contains(&Device::Gamepad(pad))
+    }
+
+    /// The players whose gamepad is gone.
+    pub fn lost(&self) -> Vec<usize> {
+        let seats = self.seats.iter().enumerate();
+        seats.filter(|(_, seat)| seat.is_lost).map(|(player, _)| player).collect()
+    }
+
+    /// Someone who doesn't play yet goes on for a player whose gamepad is gone.
+    pub fn take_over(&mut self, device: Device) -> bool {
+        let lost = self.seats.iter().position(|seat| seat.is_lost);
+        let Some(player) = lost.filter(|_| !self.devices.contains(&device)) else { return false };
+        self.sit_down(player, device);
+        true
+    }
+
+    fn sit_down(&mut self, player: usize, device: Device) {
+        self.devices[player] = device;
+        let seat = &mut self.seats[player];
+        (seat.is_lost, seat.looked_away, seat.given) = (false, true, 0);
+    }
+
+    /// Before a match, there's no reason to wait for a gamepad that's gone.
+    pub fn forget_lost(&mut self) {
+        for player in self.lost().into_iter().rev() {
+            self.devices.remove(player);
+            self.seats.remove(player);
+        }
+    }
+
+    /// There's a menu, so what gets pressed now isn't meant for the match.
+    /// Whoever kept a button down that the match knows about can go on with it.
+    pub fn look_away(&mut self) {
+        self.seats.iter_mut().for_each(|seat| seat.looked_away = true);
+    }
+
+    /// The match knows about no buttons at all, because it's a new one or
+    /// because nobody plays in it right now.
+    pub fn let_go(&mut self) {
+        self.look_away();
+        self.seats.iter_mut().for_each(|seat| seat.given = 0);
+    }
+
+    /// What this player plays with, in words.
+    pub fn name(&self, player: usize) -> String {
+        let is_pad = |device: &&Device| matches!(device, Device::Gamepad(_));
+        match self.devices.get(player) {
+            Some(Device::Gamepad(_)) => {
+                format!("Gamepad {}", self.devices[..=player].iter().filter(is_pad).count())
+            }
+            Some(Device::KeyboardAndMouse) => "Keyboard and mouse".into(),
+            None => String::new(),
+        }
     }
 
     /// One input per player. Seats that nobody took do nothing.
@@ -58,27 +170,37 @@ impl Seats {
         players: usize,
         keys: &ButtonInput<KeyCode>,
         mouse: &ButtonInput<MouseButton>,
-        pads: &Query<(Entity, &Gamepad)>,
+        pads: &[(Entity, &Gamepad)],
         from_spider_to_mouse: impl Fn(usize) -> Option<sim::Vec2>,
     ) -> Vec<Input> {
         // Someone who isn't there holds the blade up, so that you can see it.
         let mut inputs = vec![Input { aim: sim::AIM_STEPS / 4, ..Input::default() }; players];
-        for (player, device) in self.devices.iter().enumerate().take(players) {
-            let input = match device {
+        let everyone = self.devices.iter().zip(&mut self.seats).zip(&mut inputs);
+        for (player, ((device, seat), input)) in everyone.enumerate() {
+            *input = match device {
                 Device::KeyboardAndMouse => {
                     let aim = from_spider_to_mouse(player).unwrap_or_default();
-                    read_keyboard(keys, mouse, aim, self.aims[player])
+                    read_keyboard(keys, mouse, aim, seat.aim)
                 }
-                Device::Gamepad(entity) => {
-                    let Ok((_, pad)) = pads.get(*entity) else { continue };
-                    read_gamepad(pad, self.aims[player])
-                }
+                Device::Gamepad(entity) => match pads.iter().find(|(other, _)| other == entity) {
+                    Some((_, pad)) => read_gamepad(pad, seat.aim),
+                    // The spider stands still, with its weapon where it was.
+                    None => Input { aim: seat.aim, ..Input::default() },
+                },
             };
-            self.aims[player] = input.aim;
-            inputs[player] = input;
+            if std::mem::take(&mut seat.looked_away) {
+                seat.stale = input.buttons & !seat.given;
+            }
+            seat.stale &= input.buttons;
+            input.buttons &= !seat.stale;
+            (seat.aim, seat.given) = (input.aim, input.buttons);
         }
         inputs
     }
+}
+
+fn make(pad: &Gamepad) -> Make {
+    (pad.vendor_id(), pad.product_id())
 }
 
 /// Where a web goes when the stick or the keys point nowhere: straight up.
@@ -195,6 +317,100 @@ mod tests {
         keys.press(KeyCode::KeyE);
         let input = read_keyboard(&keys, &ButtonInput::default(), sim::Vec2::X, 0);
         assert_eq!(input.buttons, Buttons::USE);
+    }
+
+    const RT: GamepadButton = GamepadButton::RightTrigger2;
+    const A: GamepadButton = GamepadButton::South;
+
+    /// Two gamepads, and what the match gets from them.
+    fn read(seats: &mut Seats, pads: &[(Entity, &Gamepad)]) -> Vec<u16> {
+        let (keys, mouse) = (ButtonInput::default(), ButtonInput::default());
+        let inputs = seats.read(seats.devices.len(), &keys, &mouse, pads, |_| None);
+        inputs.iter().map(|input| input.buttons).collect()
+    }
+
+    fn entity(number: u32) -> Entity {
+        Entity::from_raw_u32(number).unwrap()
+    }
+
+    #[test]
+    fn a_button_that_was_down_before_the_match_counts_after_letting_go() {
+        let (mut seats, one) = (Seats::default(), entity(1));
+        seats.take(Device::Gamepad(one));
+        assert_eq!(read(&mut seats, &[(one, &pad(&[A, RT], &[]))]), [0]);
+        assert_eq!(read(&mut seats, &[(one, &pad(&[RT], &[]))]), [0], "still the old press");
+        assert_eq!(read(&mut seats, &[(one, &pad(&[A], &[]))]), [Buttons::JUMP]);
+        assert_eq!(read(&mut seats, &[(one, &pad(&[RT], &[]))]), [Buttons::USE]);
+        // During a pause, the leap stays charged. The press that ends the pause
+        // is no jump.
+        seats.look_away();
+        assert_eq!(read(&mut seats, &[(one, &pad(&[A, RT], &[]))]), [Buttons::USE]);
+        // In a new match, nothing goes on from the last one.
+        seats.let_go();
+        assert_eq!(read(&mut seats, &[(one, &pad(&[RT], &[]))]), [0]);
+    }
+
+    #[test]
+    fn a_lost_gamepad_keeps_its_seat_and_gets_it_back() {
+        let (mut seats, one, two) = (Seats::default(), entity(1), entity(2));
+        let held = pad(&[A], &[(GamepadAxis::RightStickX, -1.0)]);
+        let both = [(one, &held), (two, &held)];
+        assert!(!seats.notice(&both));
+        for (entity, _) in both {
+            seats.take(Device::Gamepad(entity));
+        }
+        assert!(!seats.notice(&both));
+        read(&mut seats, &both);
+        assert!(seats.notice(&both[..1]), "it says so once");
+        assert!(!seats.notice(&both[..1]));
+        assert_eq!((seats.lost(), seats.name(1)), (vec![1], "Gamepad 2".into()));
+        let (keys, mouse) = (ButtonInput::default(), ButtonInput::default());
+        let inputs = seats.read(2, &keys, &mouse, &both[..1], |_| None);
+        assert_eq!(inputs[1], Input { aim: sim::AIM_STEPS / 2, ..Input::default() });
+        assert!(!seats.notice(&both));
+        assert!(seats.lost().is_empty());
+    }
+
+    #[test]
+    fn someone_else_can_go_on_for_a_lost_gamepad() {
+        let (mut seats, one, two) = (Seats::default(), entity(1), entity(2));
+        let at_rest = pad(&[], &[]);
+        assert!(seats.take(Device::Gamepad(one)) && seats.take(Device::Gamepad(two)));
+        assert!(!seats.take_over(Device::KeyboardAndMouse), "everyone is here");
+        seats.notice(&[(two, &at_rest)]);
+        assert!(!seats.take_over(Device::Gamepad(two)), "this one plays already");
+        assert!(seats.take_over(Device::KeyboardAndMouse));
+        assert_eq!(seats.devices, [Device::KeyboardAndMouse, Device::Gamepad(two)]);
+        // The first one doesn't get its seat back from the one who has it now.
+        seats.notice(&[(one, &at_rest), (two, &at_rest)]);
+        assert_eq!(seats.devices[0], Device::KeyboardAndMouse);
+        assert!(seats.take(Device::Gamepad(one)), "but there's room for one more");
+    }
+
+    /// Without its cable, a gamepad can be a new one for the system.
+    #[test]
+    fn a_gamepad_that_comes_back_as_a_new_one_is_recognized() {
+        let (mut seats, one, two, three) = (Seats::default(), entity(1), entity(2), entity(3));
+        let at_rest = pad(&[], &[]);
+        seats.take(Device::Gamepad(one));
+        seats.notice(&[(one, &at_rest), (two, &at_rest)]);
+        seats.notice(&[(two, &at_rest)]);
+        assert_eq!(seats.lost(), [0], "the second one was there before, so it's another one");
+        seats.notice(&[(two, &at_rest), (three, &at_rest)]);
+        assert_eq!((seats.lost(), &seats.devices[..]), (vec![], &[Device::Gamepad(three)][..]));
+    }
+
+    #[test]
+    fn getting_up_before_the_match() {
+        let (mut seats, one) = (Seats::default(), entity(1));
+        seats.take(Device::Gamepad(one));
+        seats.take(Device::KeyboardAndMouse);
+        assert!(!seats.take(Device::KeyboardAndMouse), "nobody sits on two chairs");
+        seats.notice(&[]);
+        seats.forget_lost();
+        assert_eq!(seats.name(0), "Keyboard and mouse");
+        assert!(seats.leave(Device::KeyboardAndMouse) && !seats.leave(Device::KeyboardAndMouse));
+        assert!(seats.devices.is_empty());
     }
 
     #[test]

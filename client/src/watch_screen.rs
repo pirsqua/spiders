@@ -3,6 +3,8 @@
 //! lead to is in `watch.rs`.
 
 use crate::Session;
+use crate::hints::Tool;
+use crate::menu::Press;
 use crate::replays::time;
 use crate::shown::name_and_color;
 use crate::watch::{Watching, Wish};
@@ -23,7 +25,7 @@ const SHOWN: f32 = 3.0;
 const SHOWN_WITH_NOTES: f32 = 10.0;
 
 /// Every button: what it does and says, and what does the same on the keyboard
-/// and on a gamepad.
+/// and on a gamepad. For the arrows, that's the left stick too.
 const BUTTONS: [(Wish, &str, &str, &str); 10] = [
     (Wish::KnockoutBefore, "< Knockout", "B", "LB"),
     (Wish::Seconds(-5), "- 5 s", "Left", "Left"),
@@ -51,18 +53,23 @@ const KEYS: [(KeyCode, Wish); 10] = [
 ];
 
 /// Bevy calls the bumpers triggers, and the triggers second ones.
-const PAD_BUTTONS: [(GamepadButton, Wish); 11] = [
+const PAD_BUTTONS: [(GamepadButton, Wish); 7] = [
     (GamepadButton::LeftTrigger, Wish::KnockoutBefore),
-    (GamepadButton::DPadLeft, Wish::Seconds(-5)),
     (GamepadButton::LeftTrigger2, Wish::Frames(-1)),
     (GamepadButton::South, Wish::PlayOrPause),
     (GamepadButton::Start, Wish::PlayOrPause),
     (GamepadButton::RightTrigger2, Wish::Frames(1)),
-    (GamepadButton::DPadRight, Wish::Seconds(5)),
     (GamepadButton::RightTrigger, Wish::NextKnockout),
-    (GamepadButton::DPadDown, Wish::Slower),
-    (GamepadButton::DPadUp, Wish::Faster),
     (GamepadButton::East, Wish::Leave),
+];
+
+/// The arrows and the stick are like the ones in the menu: `hands.rs` reads them,
+/// and holding one goes on.
+const PAD_ARROWS: [(Press, Wish); 4] = [
+    (Press::Left, Wish::Seconds(-5)),
+    (Press::Right, Wish::Seconds(5)),
+    (Press::Down, Wish::Slower),
+    (Press::Up, Wish::Faster),
 ];
 
 /// Lies over the lower edge of the window while there's a replay.
@@ -90,7 +97,8 @@ pub struct Page {
     has_controls: bool,
     /// The button in the middle.
     play: &'static str,
-    by_gamepad: bool,
+    /// Whose buttons the hints are about.
+    tool: Tool,
     people: Vec<(String, Color)>,
     /// Where on the bar someone went down, from 0 to 1, and in which color.
     marks: Vec<(f32, Color)>,
@@ -127,15 +135,9 @@ pub fn use_controls(
     let mut wishes = Vec::new();
     let by_key = KEYS.iter().filter(|(key, _)| keys.just_pressed(*key));
     wishes.extend(by_key.map(|(_, wish)| *wish));
-    let by_keyboard = !wishes.is_empty();
     for pad in &pads {
         let pressed = PAD_BUTTONS.iter().filter(|(button, _)| pad.just_pressed(*button));
         wishes.extend(pressed.map(|(_, wish)| *wish));
-    }
-    if by_keyboard || mouse_moved {
-        watching.by_gamepad = false;
-    } else if !wishes.is_empty() {
-        watching.by_gamepad = true;
     }
     if mouse.just_pressed(MouseButton::Left) {
         let under = buttons.iter().find(|(_, mouse)| mouse.cursor_over());
@@ -158,6 +160,14 @@ pub fn use_controls(
     }
     for wish in wishes {
         watching.wish(wish);
+    }
+}
+
+/// Someone pushed an arrow or the stick of a gamepad.
+pub fn push(watching: &mut Watching, press: &Press) {
+    if let Some((_, wish)) = PAD_ARROWS.iter().find(|(arrow, _)| arrow == press) {
+        watching.untouched_for = 0.0;
+        watching.wish(*wish);
     }
 }
 
@@ -187,6 +197,7 @@ pub fn show(
     mut clocks: Query<&mut Text, With<Clock>>,
     mut last: Local<Page>,
 ) {
+    let describe = |watching| describe(watching, session.tool);
     let page = session.watching.as_ref().map(describe).unwrap_or_default();
     if let Some(watching) = &session.watching {
         for mut node in &mut played {
@@ -207,7 +218,7 @@ pub fn show(
     }
 }
 
-fn describe(watching: &Watching) -> Page {
+fn describe(watching: &Watching, tool: Tool) -> Page {
     let notes: Vec<String> =
         watching.warning.iter().cloned().chain(watching.difference()).collect();
     let limit = if notes.is_empty() { SHOWN } else { SHOWN_WITH_NOTES };
@@ -223,7 +234,7 @@ fn describe(watching: &Watching) -> Page {
             (_, true) => "Play",
             _ => "Pause",
         },
-        by_gamepad: watching.by_gamepad,
+        tool,
         people: names.map(|(player, name)| (name.clone(), color(player))).collect(),
         marks: knockouts.map(|it| (share(it.frame, watching), color(it.player))).collect(),
         notes: notes.join("\n"),
@@ -281,7 +292,7 @@ fn spawn_controls(panel: &mut ChildSpawnerCommands, page: &Page, watching: &Watc
         line.spawn(row(JustifyContent::Center, 5)).with_children(|middle| {
             for (wish, label, key, pad_button) in BUTTONS {
                 let label = if label.is_empty() { page.play } else { label };
-                let hint = if page.by_gamepad { pad_button } else { key };
+                let hint = if page.tool.is_gamepad() { page.tool.button(pad_button) } else { key };
                 spawn_button(middle, wish, label, hint);
             }
         });
@@ -348,7 +359,7 @@ mod tests {
         watching.wish(Wish::NextKnockout);
         let mut world = World::new();
         for (has_controls, buttons) in [(true, BUTTONS.len()), (false, 0)] {
-            let page = Page { has_controls, ..describe(&watching) };
+            let page = Page { has_controls, ..describe(&watching, Tool::Xbox) };
             assert!(!page.marks.is_empty());
             world.commands().spawn_empty().with_children(|root| spawn(root, &page, &watching));
             world.flush();
@@ -361,9 +372,12 @@ mod tests {
     #[test]
     fn the_controls_leave_when_nobody_needs_them() {
         let mut watching = watching();
+        let describe = |watching: &Watching| describe(watching, Tool::Keyboard);
         assert!(describe(&watching).has_controls);
         watching.untouched_for = SHOWN;
         assert!(!describe(&watching).has_controls);
+        push(&mut watching, &Press::Up);
+        assert!(describe(&watching).has_controls);
         watching.wish(Wish::PlayOrPause);
         assert_eq!((describe(&watching).has_controls, describe(&watching).play), (true, "Play"));
     }
@@ -375,7 +389,9 @@ mod tests {
             assert!(KEYS.iter().any(|(_, other)| other == wish), "{wish:?}");
         }
         for (wish, ..) in BUTTONS {
-            assert!(PAD_BUTTONS.iter().any(|(_, other)| *other == wish), "{wish:?}");
+            let on_pad = PAD_BUTTONS.map(|(_, other)| other);
+            let on_arrows = PAD_ARROWS.map(|(_, other)| other);
+            assert!(on_pad.contains(&wish) || on_arrows.contains(&wish), "{wish:?}");
         }
     }
 }

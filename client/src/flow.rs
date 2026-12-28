@@ -2,42 +2,69 @@
 //! the menu, and follows what happens online.
 
 use crate::address::Address;
-use crate::controls::Seats;
-use crate::hands::Hands;
+use crate::controls::{Device, Seats};
+use crate::couch;
+use crate::hands::{Hands, Knob};
 use crate::menu::{Goal, Item, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
 use crate::watch::Watching;
-use crate::{Options, Session, recording, reload_files, replays, restart};
+use crate::{Clock, Options, Session, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
 use std::path::Path;
 
 /// How many spiders there are before anybody has joined.
 const TO_START_WITH: usize = 2;
 
+/// After somebody sat down, a press that says "go on" doesn't count for this
+/// long, in seconds. People like to press twice, and others want to join too.
+const TIME_TO_JOIN: f32 = 0.6;
+
+/// When a match ends or a lobby opens by itself, people still press the buttons
+/// that they've just played with. Those don't count for this long, in seconds.
+const TIME_TO_LOOK: f32 = 1.0;
+
 pub fn use_menu(
     mut session: ResMut<Session>,
     mut seats: ResMut<Seats>,
     options: Res<Options>,
+    clock: Res<Clock>,
     mut hands: Hands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let session = &mut *session;
-    follow_online(session, options.demo, hands.want_to_go_on());
+    let (session, seats) = (&mut *session, &mut *seats);
+    let knobs = hands.knobs();
+    let skips_result = knobs.iter().any(|(_, knob)| *knob == Knob::Start);
+    let before = session.menu.screen().clone();
+    follow_online(session, options.demo, skips_result);
+    session.screen_for += clock.seconds;
+    if *session.menu.screen() != before {
+        session.screen_for = 0.0;
+    }
 
     let before = session.menu.screen().clone();
-    let presses = hands.presses(session.menu.is_typing());
+    let presses = hands.presses(&before, session.menu.is_typing());
+    session.tool = hands.tool();
+    seats.quiet_for += clock.seconds;
+    let mut interrupted = seats.notice(&hands.pads());
+    interrupted |= hands.lost_focus();
     if before == Screen::Closed {
-        let leaves_replay = session.watching.as_ref().is_some_and(|it| it.wants_to_leave);
-        if hands.want_menu() || leaves_replay {
-            ask_or_leave(session, &mut seats);
-        }
-        return;
+        // Nobody comes to end the pause of a demo.
+        let interrupted = interrupted && !options.demo;
+        return follow_match(session, seats, &presses, &knobs, interrupted);
+    }
+    if is_joining(&before) {
+        seats.forget_lost();
     }
     for (device, press) in presses {
-        // The first press takes a seat, and the next one goes on.
-        let picks = matches!(press, Press::Confirm { .. });
-        if picks && session.menu.lit() == Some(Item::Connect) && seats.take(device) {
-            session.menu.note = None;
+        let goes_on = matches!(press, Press::Confirm { .. } | Press::Start);
+        if goes_on && session.screen_for < TIME_TO_LOOK {
+            continue;
+        }
+        if is_joining(&before) && joins_or_leaves(session, seats, device, &press) {
+            continue;
+        }
+        // Whoever plays with something else from now on says so with it.
+        if goes_on && seats.take_over(device) {
             continue;
         }
         match session.menu.press(press) {
@@ -45,11 +72,10 @@ pub fn use_menu(
             Some(Order::Quit) => {
                 exit.write(AppExit::Success);
             }
-            Some(order) => carry_out(order, session, &mut seats),
+            Some(order) => carry_out(order, session, seats),
         }
-        // Going back is also how someone who joined by accident gets out again.
-        if matches!(before, Screen::Players(_)) && matches!(session.menu.screen(), Screen::Form(_))
-        {
+        // Whoever goes back starts over, also with who plays.
+        if is_joining(&before) && matches!(session.menu.screen(), Screen::Start | Screen::Form(_)) {
             seats.clear();
         }
         // The next press was meant for the old screen.
@@ -59,17 +85,89 @@ pub fn use_menu(
     }
 }
 
+/// The screens where people say with what they play.
+fn is_joining(screen: &Screen) -> bool {
+    matches!(screen, Screen::JoinHere | Screen::Players(_))
+}
+
+/// The first press takes a seat, and the next one goes on. Going back is also how
+/// someone who joined by accident gets out again. Says whether that was all this
+/// press did.
+fn joins_or_leaves(
+    session: &mut Session,
+    seats: &mut Seats,
+    device: Device,
+    press: &Press,
+) -> bool {
+    let is_lit = matches!(session.menu.lit(), Some(Item::Connect | Item::StartHere));
+    match press {
+        Press::Confirm { .. } | Press::Start if is_lit => {
+            let joins = seats.take(device);
+            if joins {
+                session.menu.note = None;
+            }
+            joins || seats.quiet_for < TIME_TO_JOIN
+        }
+        Press::Back => seats.leave(device),
+        _ => false,
+    }
+}
+
+/// What people press while there's no menu, and what isn't for their spider.
+fn follow_match(
+    session: &mut Session,
+    seats: &mut Seats,
+    presses: &[(Device, Press)],
+    knobs: &[(Device, Knob)],
+    interrupted: bool,
+) {
+    let wants_menu = knobs.iter().any(|(_, knob)| *knob == Knob::Menu);
+    if let Some(watching) = &mut session.watching {
+        for (_, press) in presses.iter().filter(|(device, _)| *device != Device::KeyboardAndMouse) {
+            watch_screen::push(watching, press);
+        }
+        if wants_menu || watching.wants_to_leave {
+            session.watching = None;
+            session.clear_stage();
+            session.menu.show(Screen::Replays);
+        }
+    } else if let Some(online) = &session.online {
+        let is_playing = online.is_playing();
+        for (device, knob) in knobs {
+            let says_so = matches!(knob, Knob::Jump | Knob::Start);
+            if says_so && seats.take_over(*device) {
+                continue;
+            }
+            match knob {
+                // The match goes on meanwhile, so it only asks.
+                Knob::Start | Knob::Menu if is_playing => session.menu.show(Screen::Leave),
+                Knob::Menu => return leave(session, seats),
+                _ => {}
+            }
+        }
+    } else if session.game.by_script {
+        if wants_menu {
+            leave(session, seats);
+        }
+    } else if let Some(order) = couch::follow(session, seats, knobs, interrupted) {
+        carry_out(order, session, seats);
+    }
+}
+
 fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
     match order {
         Order::Quit => {}
-        Order::PlayHere => {
-            seats.clear();
-            restart(session, TO_START_WITH);
-            session.menu.show(Screen::Closed);
+        Order::PlayHere | Order::Connect(_) if seats.devices.is_empty() => {
+            session.menu.note = Some("Press A on a gamepad, or Space, to say who plays.".into());
         }
-        Order::Connect(_) if seats.devices.is_empty() => {
-            session.menu.note = Some("Press Space, or A on a gamepad, to say who plays.".into());
+        Order::PlayHere | Order::Restart => play_here(session, seats),
+        Order::OneMore => {
+            if let Some(device) = seats.newcomer.take() {
+                seats.take(device);
+            }
+            play_here(session, seats);
         }
+        Order::GoOn => couch::go_on(session),
         Order::Connect(goal) => connect_from_menu(session, goal, seats.devices.len()),
         Order::StartMatch => {
             if let Some(online) = &mut session.online {
@@ -85,6 +183,19 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
             }
         }
         Order::Leave => leave(session, seats),
+    }
+}
+
+/// Begins a match on this screen, with everyone who has a seat.
+fn play_here(session: &mut Session, seats: &mut Seats) {
+    session.game.paused = false;
+    // Someone who plays alone gets a second spider to practice on.
+    restart(session, seats.devices.len().max(TO_START_WITH));
+    session.menu.show(Screen::Closed);
+    // Buttons that are still down belong to the last match, or to the menu.
+    seats.let_go();
+    if !seats.lost().is_empty() {
+        couch::pause(session);
     }
 }
 
@@ -107,18 +218,6 @@ pub fn watch(session: &mut Session, path: &Path) {
             eprintln!("{}: {problem}", path.display());
             session.menu.note = Some(problem);
         }
-    }
-}
-
-/// Someone wants out of a running match, or back from a replay to the list.
-fn ask_or_leave(session: &mut Session, seats: &mut Seats) {
-    if session.watching.take().is_some() {
-        session.clear_stage();
-        return session.menu.show(Screen::Replays);
-    }
-    match &session.online {
-        Some(online) if online.is_playing() => session.menu.show(Screen::Leave),
-        _ => leave(session, seats),
     }
 }
 

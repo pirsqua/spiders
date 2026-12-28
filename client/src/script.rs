@@ -9,7 +9,7 @@
 //!
 //! A match that a script began belongs to the script: no key or gamepad plays
 //! in it, and data files that change on the disk don't count. That's why it goes
-//! exactly like the same one in the harness. R or Esc gets the game back.
+//! exactly like the same one in the harness. Esc gets the game back.
 //!
 //! Everything around a match is different: there a script can plug in pretend
 //! gamepads (`pretend.rs`), and what they do goes the way of real ones.
@@ -258,7 +258,7 @@ impl Table for OnScreen<'_> {
             Kind::Online
         } else if session.watching.is_some() {
             Kind::Replay
-        } else if session.menu.is_open() {
+        } else if session.is_show() {
             // The fight behind the menu is only there to look at.
             Kind::Nothing
         } else if session.game.by_script {

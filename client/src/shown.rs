@@ -3,6 +3,7 @@
 
 use crate::draw::PLAYERS;
 use crate::game::Game;
+use crate::hints::{self, Tool};
 use crate::online::Online;
 use crate::watch::Watching;
 use bevy::color::Color;
@@ -62,11 +63,12 @@ impl<'a> Shown<'a> {
     }
 
     /// What comes after a match.
-    pub fn what_next(self) -> String {
+    pub fn what_next(self, tool: Tool) -> String {
         match self {
-            Shown::Here(_) => "Enter or Start to play again".into(),
+            Shown::Here(_) => hints::after_match(tool),
             Shown::Online(online, _) => {
-                format!("Back to the lobby in {}", online.seconds_to_lobby())
+                let start = if tool.is_gamepad() { tool.button("Start") } else { "Enter" };
+                format!("Back to the lobby in {}     {start}: now", online.seconds_to_lobby())
             }
             Shown::Replay(_) => String::new(),
         }

@@ -1,7 +1,10 @@
-//! Turns keys, gamepads and the mouse into moves in the menu.
+//! Turns keys, gamepads and the mouse into moves in the menu, and finds the few
+//! buttons that mean something besides playing while a match runs.
 
+use crate::Clock;
 use crate::controls::Device;
-use crate::menu::Press;
+use crate::hints::Tool;
+use crate::menu::{Press, Screen};
 use crate::menu_screen::ItemNode;
 use bevy::clipboard::Clipboard;
 use bevy::ecs::system::SystemParam;
@@ -9,6 +12,11 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::window::CursorMoved;
+
+/// Whoever holds a stick or an arrow moves again after this many seconds, and
+/// then again and again. It's about what keyboards do.
+const FIRST_REPEAT: f32 = 0.4;
+const NEXT_REPEAT: f32 = 0.11;
 
 /// Everything that people can use to move through the menu.
 #[derive(SystemParam)]
@@ -20,21 +28,44 @@ pub struct Hands<'w, 's> {
     moved: MessageReader<'w, 's, CursorMoved>,
     mouse: Res<'w, ButtonInput<MouseButton>>,
     pads: Query<'w, 's, (Entity, &'static Gamepad)>,
-    /// Gamepads whose stick is pushed. The menu moves once for each push.
-    pushed: Local<'s, Vec<Entity>>,
+    /// What each gamepad holds down in the menu.
+    held: Local<'s, Vec<(Entity, Held)>>,
+    /// The screen in the last picture.
+    screen: Local<'s, Option<Screen>>,
+    /// What was used last, once something was.
+    tool: Local<'s, Option<Tool>>,
     items: Query<'w, 's, (&'static ItemNode, &'static RelativeCursorPosition)>,
     clipboard: ResMut<'w, Clipboard>,
+    clock: Res<'w, Clock>,
+    window: Query<'w, 's, &'static Window>,
+    /// Whether the window had the focus in the last picture.
+    had_focus: Local<'s, bool>,
+}
+
+/// A button that says something while a match runs, besides playing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Knob {
+    /// Space or A. It's also the button to jump, so it only counts from someone
+    /// who doesn't play yet.
+    Jump,
+    /// Enter or Start.
+    Start,
+    /// Escape or Select.
+    Menu,
+    /// B.
+    Back,
 }
 
 impl Hands<'_, '_> {
     /// What everyone just did, and with what. `typing` says whether letters go
     /// into a text. Call it for every picture, so that old presses don't pile up.
-    pub fn presses(&mut self, typing: bool) -> Vec<(Device, Press)> {
+    pub fn presses(&mut self, screen: &Screen, typing: bool) -> Vec<(Device, Press)> {
         let mut presses = Vec::new();
         let either_control = [KeyCode::ControlLeft, KeyCode::ControlRight];
         // Control and V can both be over within one picture, so what counts is
         // the order in which it happened.
         let mut control = *self.control;
+        let mut uses_keyboard = false;
         for event in self.typed.read() {
             if either_control.contains(&event.key_code) {
                 control = event.state.is_pressed();
@@ -42,6 +73,7 @@ impl Hands<'_, '_> {
             if !event.state.is_pressed() {
                 continue;
             }
+            uses_keyboard = true;
             let is_v =
                 matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v"));
             if control && is_v {
@@ -54,40 +86,83 @@ impl Hands<'_, '_> {
         *self.control = self.keys.any_pressed(either_control);
         // A mouse that lies still doesn't take the light away from the keys,
         // also not when the window opens right under it.
-        let by_hand = |event: &CursorMoved| event.delta.is_some_and(|by| by != Vec2::ZERO);
-        let moved = self.moved.read().filter(|event| by_hand(event)).count() > 0;
+        let ways = self.moved.read().filter_map(|event| event.delta).map(Vec2::length);
+        let way = ways.fold(0.0, f32::max);
+        let clicked = self.mouse.just_pressed(MouseButton::Left);
         let under = self.items.iter().find(|(_, mouse)| mouse.cursor_over());
         if let Some((ItemNode(item), _)) = under {
-            presses.extend(moved.then_some(Press::Point(*item)));
-            let clicked = self.mouse.just_pressed(MouseButton::Left);
+            presses.extend((way > 0.0).then_some(Press::Point(*item)));
             presses.extend(clicked.then_some(Press::Click(*item)));
         }
+        // One that trembles because someone sits down on the couch isn't used.
+        uses_keyboard |= clicked || way > 3.0;
         let mut presses: Vec<_> =
             presses.into_iter().map(|press| (Device::KeyboardAndMouse, press)).collect();
+
+        let is_new_screen = self.screen.as_ref() != Some(screen);
+        if is_new_screen {
+            *self.screen = Some(screen.clone());
+        }
+        let mut used = uses_keyboard.then_some(Tool::Keyboard);
+        self.held.retain(|(entity, _)| self.pads.contains(*entity));
         for (entity, pad) in &self.pads {
-            let was_pushed = self.pushed.contains(&entity);
-            let (is_pushed, by_pad) = pad_presses(pad, was_pushed);
-            if is_pushed && !was_pushed {
-                self.pushed.push(entity);
-            } else if !is_pushed {
-                self.pushed.retain(|other| *other != entity);
+            if self.held.iter().all(|(other, _)| *other != entity) {
+                self.held.push((entity, Held::default()));
+            }
+            let Some((_, held)) = self.held.iter_mut().find(|(other, _)| *other == entity) else {
+                continue;
+            };
+            if is_new_screen {
+                held.stop_repeating();
+            }
+            let by_pad = pad_presses(pad, held, self.clock.seconds);
+            if pad.get_just_pressed().next().is_some() || pad.left_stick().length() > 0.6 {
+                used = Some(Tool::of(pad));
             }
             presses.extend(by_pad.into_iter().map(|press| (Device::Gamepad(entity), press)));
         }
+        *self.tool = used.or(*self.tool);
         presses
     }
 
-    /// While there's no menu: whether someone wants one.
-    pub fn want_menu(&self) -> bool {
-        self.keys.just_pressed(KeyCode::Escape)
-            || self.pads.iter().any(|(_, pad)| pad.just_pressed(GamepadButton::Select))
+    /// What was used last. In the beginning, that's a gamepad if there is one.
+    pub fn tool(&self) -> Tool {
+        let any = || self.pads.iter().next().map(|(_, pad)| Tool::of(pad));
+        self.tool.or_else(any).unwrap_or_default()
     }
 
-    /// After a match: whether someone wants to go on. Not with the jump
-    /// buttons, because people still press those when a match ends.
-    pub fn want_to_go_on(&self) -> bool {
-        self.keys.just_pressed(KeyCode::Enter)
-            || self.pads.iter().any(|(_, pad)| pad.just_pressed(GamepadButton::Start))
+    pub fn pads(&self) -> Vec<(Entity, &Gamepad)> {
+        self.pads.iter().collect()
+    }
+
+    /// While a match runs: what was pressed that isn't only for playing.
+    pub fn knobs(&self) -> Vec<(Device, Knob)> {
+        const KEYS: [(KeyCode, Knob); 4] = [
+            (KeyCode::Space, Knob::Jump),
+            (KeyCode::Enter, Knob::Start),
+            (KeyCode::NumpadEnter, Knob::Start),
+            (KeyCode::Escape, Knob::Menu),
+        ];
+        const BUTTONS: [(GamepadButton, Knob); 4] = [
+            (GamepadButton::South, Knob::Jump),
+            (GamepadButton::Start, Knob::Start),
+            (GamepadButton::Select, Knob::Menu),
+            (GamepadButton::East, Knob::Back),
+        ];
+        let keys = KEYS.iter().filter(|(key, _)| self.keys.just_pressed(*key));
+        let mut knobs: Vec<_> = keys.map(|(_, knob)| (Device::KeyboardAndMouse, *knob)).collect();
+        for (entity, pad) in &self.pads {
+            let pressed = BUTTONS.iter().filter(|(button, _)| pad.just_pressed(*button));
+            knobs.extend(pressed.map(|(_, knob)| (Device::Gamepad(entity), *knob)));
+        }
+        knobs
+    }
+
+    /// Whether another window has just come to the front. Call it for every
+    /// picture.
+    pub fn lost_focus(&mut self) -> bool {
+        let has_focus = self.window.iter().any(|window| window.focused);
+        std::mem::replace(&mut *self.had_focus, has_focus) && !has_focus
     }
 }
 
@@ -112,35 +187,73 @@ fn key_press(event: &KeyboardInput, typing: bool) -> Vec<Press> {
     vec![press]
 }
 
-/// Also says whether the stick is pushed right now.
-fn pad_presses(pad: &Gamepad, was_pushed: bool) -> (bool, Vec<Press>) {
+/// What a gamepad holds down in the menu, to do it again after a while.
+#[derive(Debug, Default)]
+struct Held {
+    press: Option<Press>,
+    /// Seconds until it counts again.
+    again_in: f32,
+}
+
+impl Held {
+    /// Someone held the stick when the screen changed. They meant the old one.
+    fn stop_repeating(&mut self) {
+        self.again_in = f32::INFINITY;
+    }
+
+    /// Whether this counts now: when it's new, and then again and again.
+    fn counts(&mut self, press: Option<Press>, is_new: bool, seconds: f32) -> bool {
+        if is_new || self.press != press {
+            (self.press, self.again_in) = (press, FIRST_REPEAT);
+            return self.press.is_some();
+        }
+        self.again_in -= seconds;
+        let counts = self.press.is_some() && self.again_in <= 0.0;
+        if counts {
+            self.again_in = NEXT_REPEAT;
+        }
+        counts
+    }
+}
+
+fn pad_presses(pad: &Gamepad, held: &mut Held, seconds: f32) -> Vec<Press> {
     let buttons = [
-        (GamepadButton::DPadUp, Press::Up),
-        (GamepadButton::DPadDown, Press::Down),
-        (GamepadButton::DPadLeft, Press::Left),
-        (GamepadButton::DPadRight, Press::Right),
         (GamepadButton::South, Press::Confirm { gamepad: true }),
-        (GamepadButton::Start, Press::Confirm { gamepad: true }),
+        (GamepadButton::Start, Press::Start),
         (GamepadButton::East, Press::Back),
         (GamepadButton::Select, Press::Back),
-        (GamepadButton::West, Press::Erase),
     ];
     let pressed = buttons.into_iter().filter(|(button, _)| pad.just_pressed(*button));
     let mut presses: Vec<Press> = pressed.map(|(_, press)| press).collect();
 
-    let read = |axis| pad.get(axis).unwrap_or(0.0);
-    let (x, y) = (read(GamepadAxis::LeftStickX), read(GamepadAxis::LeftStickY));
-    // Letting go takes more than it took to push, so a shaky stick counts once.
-    let is_pushed = x.abs().max(y.abs()) > if was_pushed { 0.35 } else { 0.6 };
-    if is_pushed && !was_pushed {
-        presses.push(match (x.abs() > y.abs(), x > 0.0, y > 0.0) {
-            (true, true, _) => Press::Right,
-            (true, false, _) => Press::Left,
-            (false, _, true) => Press::Up,
-            (false, _, false) => Press::Down,
-        });
+    // These go on for as long as they're held.
+    let arrows = [
+        (GamepadButton::DPadUp, Press::Up),
+        (GamepadButton::DPadDown, Press::Down),
+        (GamepadButton::DPadLeft, Press::Left),
+        (GamepadButton::DPadRight, Press::Right),
+        (GamepadButton::West, Press::Erase),
+    ];
+    let is_down = |button| pad.pressed(button) || pad.just_pressed(button);
+    let arrow = arrows.into_iter().find(|(button, _)| is_down(*button));
+    let is_new = arrow.as_ref().is_some_and(|(button, _)| pad.just_pressed(*button));
+    let press = arrow.map(|(_, press)| press).or_else(|| stick(pad, held.press.as_ref()));
+    if held.counts(press.clone(), is_new, seconds) {
+        presses.extend(press);
     }
-    (is_pushed, presses)
+    presses
+}
+
+/// Where the stick is pushed, if it is. Letting go takes more than it took to
+/// push, so that a shaky stick counts once.
+fn stick(pad: &Gamepad, last: Option<&Press>) -> Option<Press> {
+    let Vec2 { x, y } = pad.left_stick();
+    let ways = [(Press::Up, y), (Press::Down, -y), (Press::Left, -x), (Press::Right, x)];
+    if let Some((way, _)) = ways.iter().find(|(way, by)| Some(way) == last && *by > 0.35) {
+        return Some(way.clone());
+    }
+    let (way, by) = ways.into_iter().max_by(|(_, a), (_, b)| a.total_cmp(b))?;
+    (by > 0.6).then_some(way)
 }
 
 #[cfg(test)]
@@ -173,26 +286,68 @@ mod tests {
         assert_eq!(key_press(&key(KeyCode::Enter, "\r", true), true), []);
     }
 
+    /// A gamepad in the menu, picture after picture.
+    #[derive(Default)]
+    struct Try {
+        pad: Gamepad,
+        held: Held,
+    }
+
+    impl Try {
+        fn push(&mut self, x: f32, y: f32) -> Vec<Press> {
+            self.pad.analog_mut().set(GamepadAxis::LeftStickX, x);
+            self.pad.analog_mut().set(GamepadAxis::LeftStickY, y);
+            self.wait(0.016)
+        }
+
+        fn wait(&mut self, seconds: f32) -> Vec<Press> {
+            let presses = pad_presses(&self.pad, &mut self.held, seconds);
+            self.pad.digital_mut().clear();
+            presses
+        }
+    }
+
     #[test]
     fn a_pushed_stick_moves_one_step() {
-        let mut pad = Gamepad::default();
-        let mut push = |y: f32, was_pushed| {
-            pad.analog_mut().set(GamepadAxis::LeftStickY, y);
-            pad_presses(&pad, was_pushed)
-        };
-        assert_eq!(push(-0.9, false), (true, vec![Press::Down]));
-        assert_eq!(push(-0.5, true), (true, vec![]));
-        assert_eq!(push(-0.1, true), (false, vec![]));
-        assert_eq!(push(0.9, false), (true, vec![Press::Up]));
+        let mut hand = Try::default();
+        assert_eq!(hand.push(0.0, -0.9), [Press::Down]);
+        assert_eq!(hand.push(0.0, -0.5), []);
+        assert_eq!(hand.push(0.7, -0.5), [], "still down, although more to the side");
+        assert_eq!(hand.push(0.0, -0.1), []);
+        assert_eq!(hand.push(0.0, 0.9), [Press::Up]);
+        assert_eq!(hand.push(0.9, 0.0), [Press::Right]);
+    }
+
+    #[test]
+    fn holding_an_arrow_or_the_stick_goes_on() {
+        let mut hand = Try::default();
+        hand.pad.digital_mut().press(GamepadButton::DPadDown);
+        assert_eq!(hand.wait(0.016), [Press::Down]);
+        assert_eq!(hand.wait(0.3), []);
+        assert_eq!(hand.wait(0.11), [Press::Down]);
+        assert_eq!(hand.wait(0.05), []);
+        assert_eq!(hand.wait(0.07), [Press::Down]);
+        // On the next screen it counts after letting go.
+        hand.held.stop_repeating();
+        assert_eq!(hand.wait(5.0), []);
+        hand.pad.digital_mut().release(GamepadButton::DPadDown);
+        assert_eq!(hand.wait(0.016), []);
+        assert_eq!(hand.push(0.0, -1.0), [Press::Down]);
+        assert_eq!(hand.wait(0.5), [Press::Down]);
     }
 
     #[test]
     fn gamepad_buttons_pick_and_go_back() {
-        let mut pad = Gamepad::default();
-        pad.digital_mut().press(GamepadButton::South);
-        assert_eq!(pad_presses(&pad, false).1, [Press::Confirm { gamepad: true }]);
-        pad.digital_mut().clear();
-        pad.digital_mut().press(GamepadButton::East);
-        assert_eq!(pad_presses(&pad, false).1, [Press::Back]);
+        let buttons = [
+            (GamepadButton::South, Press::Confirm { gamepad: true }),
+            (GamepadButton::Start, Press::Start),
+            (GamepadButton::East, Press::Back),
+            (GamepadButton::West, Press::Erase),
+        ];
+        for (button, press) in buttons {
+            let mut hand = Try::default();
+            hand.pad.digital_mut().press(button);
+            assert_eq!(hand.wait(0.016), [press]);
+        }
     }
 }

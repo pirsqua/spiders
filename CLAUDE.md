@@ -7,7 +7,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - A physics brawler for 1 to 4 players with web swinging, blades and guns. Several modes later, versus first. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
 - Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
-- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Built so far: 1 to 5. The owner still has to try the movement (2c) and a match between two homes (3). Next: **6, the finished first client**.
+- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Built so far: 1 to 6. The owner still has to try the movement (2c), a match between two homes (3), and real gamepads and a Steam Deck (6). Next comes **section 13, the first full versus version**, one feature at a time, and only when the owner asks for it.
 
 ## Rules that are never broken
 
@@ -48,7 +48,7 @@ cargo run -p client --release -- --replay X   watch a replay [4]
 cargo run -p harness --release -- control     JSON commands on stdin, answers on stdout, no screen [5]
 cargo run -p client --release -- --control    the same commands for the real game [5]
 python3 harness/examples/knockout.py          finds a knockout and takes its picture, a script to copy from [5]
-cargo run -p client --release                 the game, rough version [2b], finished [6]
+cargo run -p client --release                 the game [6]
 ```
 
 ## Look at the game yourself
@@ -65,6 +65,14 @@ printf '%s\n' '{"do":"start","players":4,"seed":7,"bots":[0,1,2,3]}' \
 
 - **Begin with the harness.** It's quick, needs no screen, and its plain picture shows where everything is. Use the game (`--control`) for how it looks. On a machine without a screen, put `xvfb-run -a` in front of the script, not in front of the game, because it mixes messages into the answers.
 - **A step is exact.** The same commands give the same hash every time, in both programs. If they don't, that's a desync, so treat it as one.
+- **Menus, joining and pausing need a gamepad**, and `pad` plugs in a pretend one, only in the real game. Give the game a moment between two presses, because here time runs.
+
+```
+(printf '%s\n' '{"do":"pad","pad":0,"hold":["a"]}' '{"do":"pad","pad":0}'; sleep 3; \
+  printf '%s\n' '{"do":"screenshot","path":"/tmp/join.png"}' '{"do":"quit"}') \
+  | target/release/spiders --control
+```
+
 - **To test an idea for the feel**, pass other values with `start` instead of changing `data/feel.toml`.
 - **To look at a bug from a replay**, open it with `replay` a few frames before the place, and step.
 - **Never give this another way in** than standard input and output, and never let a script change an online match. The rules are in section 9, and tests look for both.

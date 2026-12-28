@@ -1,4 +1,4 @@
-//! The rough version of the game: enough to feel the swing and fight a round.
+//! The game that people see: a window, a menu, and everything that they press.
 //!
 //! This only shows the match and passes on what players press. Every rule is
 //! in the `sim` crate.
@@ -7,6 +7,7 @@ mod address;
 mod attic;
 mod clarity;
 mod controls;
+mod couch;
 mod draw;
 mod effects;
 mod files;
@@ -14,6 +15,7 @@ mod flow;
 mod game;
 mod hands;
 mod haze;
+mod hints;
 mod lantern;
 mod lens;
 mod light;
@@ -32,6 +34,7 @@ mod script;
 mod shown;
 mod sign;
 mod spider;
+mod tags;
 mod walls;
 mod watch;
 mod watch_screen;
@@ -41,9 +44,11 @@ use bevy::render::RenderPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
 use controls::{MOST_PLAYERS, Seats};
-use draw::{PLAYERS, Stage};
+use draw::Stage;
 use files::DataFolder;
 use game::Game;
+use harness::bots::Bot;
+use hints::Tool;
 use menu::{Goal, Menu, Screen};
 use neon::{Eye, NeonPlugin};
 use online::{Online, Plan};
@@ -60,9 +65,15 @@ use watch::Watching;
 struct Session {
     /// The match on this computer. Behind the menu, spiders fight on their own.
     game: Game,
-    /// Seconds since the fight behind the menu was decided.
-    show_is_over: f32,
+    /// Seconds since that match was decided.
+    over_for: f32,
+    /// They play whenever people don't.
+    bots: Vec<Bot>,
     menu: Menu,
+    /// Seconds since a screen came up by itself, not because somebody picked it.
+    screen_for: f32,
+    /// What somebody used last. The screens talk about the buttons on that.
+    tool: Tool,
     /// From the lobby until everyone is back in the menu.
     online: Option<Online>,
     /// How to get into the last online match again.
@@ -81,6 +92,8 @@ struct Session {
     problem: Option<String>,
     /// Something else that went wrong, and for how many seconds it still shows.
     news: Option<(String, f32)>,
+    /// The same for something that's only good to know.
+    hint: Option<(String, f32)>,
     next_look: f32,
     /// A different number for every match, so rounds don't repeat.
     seed: u64,
@@ -110,6 +123,12 @@ impl Session {
         self.online.is_none() && self.watching.is_none() && !self.menu.is_open()
     }
 
+    /// Whether there's only the fight behind the menu, which nobody plays.
+    fn is_show(&self) -> bool {
+        let is_match = matches!(self.menu.screen(), Screen::Closed | Screen::Paused);
+        !is_match && !matches!(self.shown(), Shown::Online(..))
+    }
+
     /// Another match comes onto the screen, and nothing from the last one stays.
     fn clear_stage(&mut self) {
         let last_map = self.stage.map_version;
@@ -117,6 +136,8 @@ impl Session {
         // The new map has to get another number, or the old one stays visible.
         self.stage.map_version = last_map;
         self.stage_is_new = true;
+        // They think in frames of the match that they were made for.
+        self.bots.clear();
     }
 }
 
@@ -188,8 +209,12 @@ struct Clock {
 
 #[derive(Component)]
 enum Label {
+    /// Which buttons there are. At the top, because names stand at the bottom.
     Help,
+    /// What comes after a match.
+    Next,
     Problem,
+    Hint,
     Details,
 }
 
@@ -221,32 +246,44 @@ fn main() {
     // Otherwise everything that isn't ready to be drawn yet is just missing for a
     // moment. A script could ask for a picture right then.
     let render = RenderPlugin { synchronous_pipeline_compilation: options.control, ..default() };
-    App::new()
-        .add_plugins(DefaultPlugins.set(window).set(render))
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(window).set(render))
         .add_plugins(NeonPlugin)
-        .insert_resource(ClearColor(Color::BLACK))
-        .insert_resource(session)
+        .insert_resource(ClearColor(Color::BLACK));
+    add_rules(&mut app, session, options);
+    app.add_systems(
+        Startup,
+        (
+            screen::set_up,
+            set_up,
+            tags::set_up,
+            score::set_up,
+            menu_screen::set_up,
+            watch_screen::set_up,
+        ),
+    )
+    .add_systems(PreUpdate, fit_words_to_window)
+    .add_systems(
+        Update,
+        (screen::show, write_labels, take_pictures).chain().after(play).before(flow::use_menu),
+    )
+    .add_systems(Update, tags::show.after(screen::show))
+    .add_systems(Update, watch_screen::show.after(play))
+    .add_systems(Update, (menu_screen::show, score::show).chain().after(flow::use_menu))
+    .add_systems(Last, flow::say_goodbye)
+    .run();
+}
+
+/// Everything that decides what happens, without anything to look at.
+fn add_rules(app: &mut App, session: Session, options: Options) {
+    app.insert_resource(session)
         .insert_resource(options)
         .init_resource::<Seats>()
         .init_resource::<Clock>()
-        .add_systems(
-            Startup,
-            (screen::set_up, set_up, score::set_up, menu_screen::set_up, watch_screen::set_up),
-        )
-        .add_systems(
-            Update,
-            (tick, shortcuts, watch_files, play, screen::show, write_labels, take_pictures).chain(),
-        )
-        .add_systems(Update, script::follow.after(shortcuts).before(play))
-        .add_systems(Update, watch_screen::use_controls.after(tick).before(play))
-        .add_systems(Update, watch_screen::show.after(play))
         // The menu comes last, so the press that closes it isn't a jump as well.
-        .add_systems(
-            Update,
-            (flow::use_menu, menu_screen::show, score::show).chain().after(write_labels),
-        )
-        .add_systems(Last, flow::say_goodbye)
-        .run();
+        .add_systems(Update, (tick, shortcuts, watch_files, play, flow::use_menu).chain())
+        .add_systems(Update, script::follow.after(shortcuts).before(play))
+        .add_systems(Update, watch_screen::use_controls.after(tick).before(play));
 }
 
 fn start(options: &Options) -> Result<Session, String> {
@@ -269,8 +306,11 @@ fn start(options: &Options) -> Result<Session, String> {
     let has_options = options.goal().is_some() || options.name.is_some();
     let mut session = Session {
         game,
-        show_is_over: 0.0,
+        over_for: 0.0,
+        bots: Vec::new(),
         menu,
+        screen_for: f32::INFINITY,
+        tool: Tool::default(),
         online: None,
         plan: None,
         watching: None,
@@ -281,6 +321,7 @@ fn start(options: &Options) -> Result<Session, String> {
         folder,
         problem: None,
         news: None,
+        hint: None,
         next_look: 0.0,
         seed,
         show_details: false,
@@ -343,34 +384,52 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
     options
 }
 
+/// The labels at the top of the window.
+#[derive(Component)]
+struct Top;
+
+/// They begin this far from the edge: under the score, and online also under the
+/// names and pings and what happened there.
+const UNDER_SCORE: Val = Val::Px(34.0);
+const UNDER_NAMES: Val = Val::Px(124.0);
+
 fn set_up(mut commands: Commands) {
-    let place = |top: Val, bottom: Val| Node {
+    let across = |top: Val, bottom: Val| Node {
         position_type: PositionType::Absolute,
         width: percent(100),
-        justify_content: JustifyContent::Center,
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(6),
         top,
         bottom,
         ..default()
     };
-    let labels = [
-        (Label::Help, place(auto(), px(2)), 15.0, Color::srgb(0.72, 0.75, 0.9)),
-        (Label::Problem, place(px(44), auto()), 20.0, Color::srgb(1.0, 0.45, 0.4)),
-    ];
-    for (label, node, size, ink) in labels {
-        commands.spawn(node).with_child((
+    let label = |label: Label, size: f32, ink: Color| {
+        (
             label,
             Text::default(),
             TextFont { font_size: FontSize::Px(size), ..default() },
             TextColor(ink),
             TextLayout::justify(Justify::Center),
-        ));
-    }
-    commands.spawn((
-        Label::Details,
-        Text::default(),
-        TextFont { font_size: FontSize::Px(15.0), ..default() },
-        Node { position_type: PositionType::Absolute, top: px(40), left: px(14), ..default() },
-    ));
+            Node { padding: UiRect::axes(px(12), px(3)), display: Display::None, ..default() },
+        )
+    };
+    let words = Color::srgb(0.72, 0.75, 0.9);
+    // One under the other, so that they never cover each other. They're on top
+    // of the menu too, because a mistake in a file matters there as well.
+    commands.spawn((Top, across(UNDER_SCORE, auto()), GlobalZIndex(2))).with_children(|top| {
+        let paper = BackgroundColor(Color::srgba(0.1, 0.0, 0.0, 0.85));
+        top.spawn((label(Label::Problem, 20.0, Color::srgb(1.0, 0.45, 0.4)), paper));
+        top.spawn(label(Label::Hint, 20.0, Color::WHITE));
+        top.spawn(label(Label::Help, 15.0, words));
+    });
+    commands.spawn(across(auto(), px(14))).with_child(label(Label::Next, 20.0, words));
+    let corner = Node { left: px(14), ..across(auto(), px(40)) };
+    let corner = Node { align_items: AlignItems::FlexStart, ..corner };
+    commands.spawn(corner).with_children(|corner| {
+        let left = TextLayout::justify(Justify::Left);
+        corner.spawn(label(Label::Details, 15.0, Color::WHITE)).insert(left);
+    });
 }
 
 /// While filming, every picture is exactly 1/60 of a second after the last one.
@@ -379,14 +438,26 @@ fn tick(options: Res<Options>, time: Res<Time<Real>>, mut clock: ResMut<Clock>) 
     clock.seconds = if options.film.is_some() { 1.0 / 60.0 } else { time.delta_secs() };
 }
 
-/// Keys that belong to the game itself rather than to a player.
+/// All sizes are made for a window of 1280 to 720. On a television or a small
+/// screen, words and buttons grow or shrink with the picture.
+fn fit_words_to_window(window: Single<&Window>, mut scale: ResMut<UiScale>) {
+    let fits = (window.width() / 1280.0).min(window.height() / 720.0).max(0.1);
+    if (scale.0 - fits).abs() > 0.001 {
+        scale.0 = fits;
+    }
+}
+
+/// Keys that belong to the game itself rather than to a player. The ones for
+/// tuning the feel only work together with F1: R and T are right next to E, and
+/// that's the key for the leap.
 fn shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
     mut session: ResMut<Session>,
     mut window: Single<&mut Window>,
 ) {
     let session = &mut *session;
-    if session.is_local_match() {
+    let is_tuning = session.show_details || session.game.by_script;
+    if session.is_local_match() && is_tuning {
         if keys.just_pressed(KeyCode::KeyP) {
             session.game.paused = !session.game.paused;
         }
@@ -396,9 +467,18 @@ fn shortcuts(
         if keys.just_pressed(KeyCode::KeyR) {
             restart(session, session.game.players());
         }
+    } else if keys.just_pressed(KeyCode::KeyP) {
+        if session.is_local_match() {
+            couch::pause(session);
+        } else if *session.menu.screen() == Screen::Paused {
+            couch::go_on(session);
+        }
     }
     if keys.just_pressed(KeyCode::F1) {
         session.show_details = !session.show_details;
+        if !session.show_details && session.is_local_match() && !session.game.by_script {
+            (session.game.paused, session.game.slow_motion) = (false, false);
+        }
     }
     if keys.just_pressed(KeyCode::F11) {
         window.mode = match window.mode {
@@ -415,6 +495,7 @@ fn restart(session: &mut Session, players: usize) {
         session.game.paused = false;
     }
     session.seed += 1;
+    session.over_for = 0.0;
     if let Err(error) = session.game.restart(players, session.seed) {
         session.problem = Some(error.to_string());
     }
@@ -445,10 +526,12 @@ fn record(session: &mut Session, seconds: f32) {
             session.news = Some((problem, NEWS_SHOWN));
         }
     }
-    session.news.take_if(|(_, left)| {
-        *left -= seconds;
-        *left < 0.0
-    });
+    for message in [&mut session.news, &mut session.hint] {
+        message.take_if(|(_, left)| {
+            *left -= seconds;
+            *left < 0.0
+        });
+    }
 }
 
 /// Picks up saved data files while the game runs. Not online: there, everyone
@@ -499,10 +582,13 @@ fn play(
         // `script::follow` plays that one.
         return;
     }
-    if session.is_local_match() {
-        join_or_restart(session, &mut seats, &keys, &pads);
-    }
     record(session, clock.seconds);
+    match session.menu.screen() {
+        Screen::Closed => {}
+        // Nothing happens until somebody goes on.
+        Screen::Paused => return seats.look_away(),
+        _ => seats.let_go(),
+    }
 
     let shown = session.shown();
     let (view, first) = (shown.view(), shown.first_here());
@@ -519,14 +605,16 @@ fn play(
         Some(online) if is_online => online.plan.players,
         _ => session.game.players(),
     };
-    let nobody_plays = session.menu.is_open() && !is_online;
+    let nobody_plays = session.is_show();
     let inputs = if options.demo || nobody_plays {
-        demo_inputs(&view).into_iter().skip(first).take(players_here).collect()
+        let all = bot_inputs(&mut session.bots, &view, session.seed);
+        all.into_iter().skip(first).take(players_here).collect()
     } else if session.menu.is_open() {
         // Someone thinks about leaving. Their spider keeps its weapon up.
         let still = |input: &sim::Input| sim::Input { aim: input.aim, ..default() };
         session.inputs.iter().map(still).collect()
     } else {
+        let pads: Vec<_> = pads.iter().collect();
         seats.read(players_here, &keys, &mouse, &pads, from_spider_to_mouse)
     };
 
@@ -542,8 +630,11 @@ fn play(
         }
         events.extend(session.game.advance(clock.seconds, &inputs));
     }
-    if nobody_plays {
-        repeat_show(session, clock.seconds);
+    let is_over = matches!(session.game.phase(), Phase::MatchOver { .. });
+    session.over_for = if is_over { session.over_for + clock.seconds } else { 0.0 };
+    // There's always a fight behind the menu.
+    if nobody_plays && session.over_for > 4.0 {
+        restart(session, session.game.players());
     }
     session.inputs = inputs;
 
@@ -568,61 +659,15 @@ fn play(
     }
 }
 
-/// The fight behind the menu starts over after a while, so there's always one.
-fn repeat_show(session: &mut Session, seconds: f32) {
-    let is_over = matches!(session.game.phase(), Phase::MatchOver { .. });
-    session.show_is_over = if is_over { session.show_is_over + seconds } else { 0.0 };
-    if session.show_is_over > 4.0 {
-        restart(session, session.game.players());
+/// What the bots do. There's one for every player, also for those who sit
+/// somewhere else.
+fn bot_inputs(bots: &mut Vec<Bot>, view: &sim::View, seed: u64) -> Vec<sim::Input> {
+    let players = view.players.len();
+    for player in bots.len()..players {
+        bots.push(Bot::new(seed.wrapping_mul(1000).wrapping_add(player as u64 + 1)));
     }
-}
-
-/// In a match on this computer, any device can join at any time.
-fn join_or_restart(
-    session: &mut Session,
-    seats: &mut Seats,
-    keys: &ButtonInput<KeyCode>,
-    pads: &Query<(Entity, &Gamepad)>,
-) {
-    let already_joined = seats.devices.len();
-    seats.join(keys, pads);
-    let joined = seats.devices.len();
-    if joined > session.game.players() {
-        restart(session, joined);
-    }
-    let anyone = |button| pads.iter().any(|(_, pad)| pad.just_pressed(button));
-    let again = keys.just_pressed(KeyCode::Enter) || anyone(GamepadButton::Start);
-    if again && joined == already_joined && matches!(session.game.phase(), Phase::MatchOver { .. })
-    {
-        restart(session, session.game.players());
-    }
-}
-
-/// Everyone goes for the nearest other spider, to have something to look at.
-fn demo_inputs(view: &sim::View) -> Vec<sim::Input> {
-    let input = |player: usize| {
-        let me = view.players[player].spider?;
-        let at = view.spiders[me].at;
-        let others = view.spiders.iter().enumerate().filter(|(i, spider)| *i != me && !spider.limp);
-        let there = others
-            .map(|(_, spider)| spider.at - at)
-            .min_by(|a, b| a.length().total_cmp(&b.length()))
-            .unwrap_or(sim::Vec2::X);
-        let beat = view.frame + player as u32 * 37;
-        let side = there.x.signum();
-        // The weapon waves past the other one, and webs go up and towards it.
-        let wave = there.y.atan2(there.x) + (beat as f32 * 0.22).sin() * 1.3;
-        let aim = sim::Input::steps(sim::Vec2::new(wave.cos(), wave.sin()), 0);
-        let web = sim::Input::steps(sim::Vec2::new(side * 0.6, 0.8), 0);
-        let buttons = match beat % 90 {
-            0..=3 => sim::Buttons::JUMP,
-            10..=70 if there.length() > 5.0 => sim::Buttons::WEB,
-            _ => 0,
-        };
-        let movement = sim::Vec2::new(side, there.y.signum() * 0.4);
-        Some(sim::Input::new(movement, aim, web, buttons))
-    };
-    (0..view.players.len()).map(|player| input(player).unwrap_or_default()).collect()
+    let all = bots.iter_mut().take(players).enumerate();
+    all.map(|(player, bot)| bot.next(view, player)).collect()
 }
 
 /// How long before the next round the winner's name leaves, in frames, so that
@@ -667,19 +712,34 @@ fn write_labels(
     session: Res<Session>,
     options: Res<Options>,
     seats: Res<Seats>,
+    pads: Query<&Gamepad>,
     time: Res<Time<Real>>,
-    mut labels: Query<(&Label, &mut Text)>,
+    mut labels: Query<(&Label, &mut Text, &mut Node)>,
+    mut top: Single<&mut Node, (With<Top>, Without<Label>)>,
 ) {
     let shown = session.shown();
+    let has_names = matches!(shown, Shown::Online(..));
+    let from_edge = if has_names { UNDER_NAMES } else { UNDER_SCORE };
+    if top.top != from_edge {
+        top.top = from_edge;
+    }
     let view = shown.view();
     let is_over = matches!(view.phase, Phase::MatchOver { .. });
-    for (label, mut text) in &mut labels {
+    for (label, mut text, mut node) in &mut labels {
         let new = match label {
-            Label::Help if options.demo || session.menu.is_open() => String::new(),
-            Label::Help if session.game.by_script => String::new(),
-            Label::Help if is_over => shown.what_next(),
-            Label::Help if !session.is_local_match() => String::new(),
-            Label::Help => help(&seats),
+            Label::Help | Label::Next
+                if options.demo || session.menu.is_open() || session.game.by_script =>
+            {
+                String::new()
+            }
+            Label::Next if is_over => shown.what_next(session.tool),
+            Label::Next => String::new(),
+            Label::Help if is_over || !session.is_local_match() => String::new(),
+            Label::Help => {
+                let tools = hints::tools(&seats, &pads);
+                hints::in_match(&seats, &tools, view.players.len(), view.round == 1)
+            }
+            Label::Hint => hint(&session, &seats),
             Label::Problem => {
                 let news = session.news.as_ref().map(|(news, _)| news);
                 session.problem.as_ref().or(news).cloned().unwrap_or_default()
@@ -688,7 +748,7 @@ fn write_labels(
                 let spider = view.spiders.first();
                 let speed = spider.map_or(0.0, |spider| spider.velocity.length());
                 format!(
-                    "{:.0} pictures per second\nframe {}\nstate {:016x}\n{} at {:.1} m/s{}",
+                    "{:.0} pictures per second\nframe {}\nstate {:016x}\n{} at {:.1} m/s{}\n{TUNING}",
                     1.0 / time.delta_secs().max(0.0001),
                     view.frame,
                     shown.sim().hash(),
@@ -700,6 +760,8 @@ fn write_labels(
             Label::Details => String::new(),
         };
         if text.0 != new {
+            // One without words takes no room.
+            node.display = if new.is_empty() { Display::None } else { Display::Flex };
             text.0 = new;
         }
     }
@@ -718,26 +780,25 @@ fn more_details(shown: Shown) -> String {
     }
 }
 
-/// Who presses what, for the first time someone plays.
-fn controls_help() -> String {
-    let keyboard = "Keyboard: W A S D to move, Space to jump, mouse to aim the blade\n\
-        Left button: web where the keys point. Right button: web to the mouse. E: leap.";
-    let gamepad = "Gamepad: left stick to move and aim the web, right stick to aim the blade\n\
-        Left bumper: jump. Right bumper: web. Right trigger: leap.";
-    let web = "Hold the web button to get pulled in. Let go to fly.\n\
-        Hold the leap button to charge the blade. Let go to shoot forward with it.";
-    format!("{keyboard}\n\n{gamepad}\n\n{web}")
-}
+/// What the keys do as long as the details are there.
+const TUNING: &str = "P stand still   . one frame   T slow motion   R new match   F1 hide this";
 
-fn help(seats: &Seats) -> String {
-    let join = "Press Space or A to join as";
-    let keys = "P pause   . one frame   T slow motion   R restart   F1 details   F11 full screen   \
-        Esc menu";
-    match seats.devices.len() {
-        0 => format!("{join} {}\n\n{}\n\n{keys}", PLAYERS[0].0, controls_help()),
-        1 => format!("{join} {}   |   {keys}", PLAYERS[1].0),
-        _ => keys.into(),
+/// A gamepad that's gone while the match goes on, as it always does online. Or
+/// something that's only good to know.
+fn hint(session: &Session, seats: &Seats) -> String {
+    let is_playing = match &session.online {
+        Some(online) => online.is_playing() && !session.menu.is_open(),
+        None => session.is_local_match() && session.over_for == 0.0,
+    };
+    if let Some(player) = seats.lost().first().filter(|_| is_playing) {
+        let first = session.shown().first_here();
+        let color = shown::name_and_color(first + player).0;
+        return format!(
+            "The gamepad of {color} is gone, and the match goes on.\n\
+             Plug it in again, or press A on another one, or Space."
+        );
     }
+    session.hint.as_ref().map(|(hint, _)| hint.clone()).unwrap_or_default()
 }
 
 #[expect(clippy::too_many_arguments, reason = "Bevy passes everything a system needs this way")]

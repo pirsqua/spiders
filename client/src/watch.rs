@@ -56,8 +56,6 @@ pub struct Watching {
     last_picture: f32,
     /// For how many seconds nobody has done anything.
     pub untouched_for: f32,
-    /// Whether the last one who did something used a gamepad.
-    pub by_gamepad: bool,
     /// Someone has had enough.
     pub wants_to_leave: bool,
     /// A script opened it. Then no buttons cover its pictures.
@@ -90,7 +88,6 @@ impl Watching {
             jumped: false,
             last_picture: 0.0,
             untouched_for: 0.0,
-            by_gamepad: false,
             wants_to_leave: false,
             by_script: false,
             playback,
@@ -273,7 +270,7 @@ fn place_to_watch(knockout: &Knockout) -> u32 {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::demo_inputs;
+    use crate::bot_inputs;
     use crate::files::DataFolder;
     use crate::game::versus;
     use sim::{About, EventKind, Origin, Recorder};
@@ -287,8 +284,9 @@ pub mod tests {
         let about =
             About { origin: Origin::here(), began: 0, names: vec!["".into(), "Bo\n".into()] };
         let mut recorder = Recorder::new(about, sim.config(), &data).unwrap();
+        let mut bots = Vec::new();
         for _ in 0..FRAMES {
-            let inputs = demo_inputs(&sim.view());
+            let inputs = bot_inputs(&mut bots, &sim.view(), 1);
             sim.step(&inputs);
             recorder.add(&inputs, sim.hash());
         }
@@ -356,7 +354,9 @@ pub mod tests {
             places.push(watching.frame());
         }
         assert!(places.len() >= 2, "{places:?}");
-        let knockouts: Vec<_> = watching.knockouts().iter().map(place_to_watch).collect();
+        let mut knockouts: Vec<_> = watching.knockouts().iter().map(place_to_watch).collect();
+        // Two can go down at once.
+        knockouts.dedup();
         assert_eq!(places, knockouts);
         for place in places.iter().rev().skip(1).chain([&0]) {
             // A moment passes until someone presses again.

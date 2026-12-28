@@ -393,7 +393,7 @@ cargo run -p harness --release -- record FILE seed=7 players=4 seconds=60       
 
 `verify` also takes a folder. CI records a match on Linux and verifies it on every other system.
 
-- **Bots** press buttons from a seeded generator and go for the nearest other spider. They're input sources, so the sim can't tell them from people.
+- **Bots** press buttons from a seeded generator and go for the nearest other spider. From a few meters away they charge the blade, wait until it points at the other one, and leap. They're input sources, so the sim can't tell them from people. The same bots play the fight behind the menu and everything with `--demo`.
 - **Bad-network tests** and the **hashes that CI compares** came before the harness, so they're in `net/tests` and `sim/tests/same_result.rs`.
 
 ### Debug control
@@ -453,29 +453,43 @@ The code is in `harness/src/control`, and both programs share it. What's differe
 
 Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the view and draws it, blended between the last two frames so that 90 Hz and 144 Hz screens look smooth. Legs, web wobble, sparks and screen shake are its own invention and never flow back.
 
-On one computer, two spiders are in from the start, and any device joins by pressing jump: the keyboard with the mouse, or a gamepad. A seat that nobody took stands still, as something to practice on. A third device starts a new match with three.
+### Around one screen
+
+Before a match, everyone who plays presses A, or Space on the keyboard, and gets a seat and a color. Alone, there's a second spider that stands still, to practice on, and whoever comes next can take it at any time. The rules for everything that can happen during a match are in `couch.rs`, and who sits where is in `controls.rs`:
+
+- **A pause** comes with Start, Esc or P, and also when another window comes to the front. Go on, start over, or back to the menu.
+- **A lost gamepad** pauses the match, and the screen says whose it is. The seat stays taken: when the gamepad is back, it's the same player. Any device without a seat can take over with A or Space. Some systems think that a gamepad is a new one when it comes back through another cable, so one of the same make that has just been plugged in gets the seat too. If nobody comes, the match can go on and that spider stands still.
+- **Someone who comes late** can't grow a running match, because its players are part of the setup. Start offers a new match with one more. A stray press on a gamepad that lies around only shows a hint and never ends anything. After the end of a match, joining is enough.
+- **One press counts once.** A button that's still down when a match begins, or when a pause ends, counts after it was let go. Except if the match knew about it before the pause: a charged leap stays charged. Right after somebody joined, and when a screen came up by itself, presses that say "go on" don't count for a moment, because people press twice, or still play.
+- **Who is who:** when a round starts, everyone's gamepad or name stands under their spider for a moment. It's under it because there's the floor, and nothing to hide.
+- **What to press** is on every screen, for whatever was used last, with the names that the buttons of that gamepad have (`hints.rs`).
+- **All sizes** are made for a window of 1280 to 720 and grow with it, because on a television people sit far away.
 
 ### Menu and online play
 
 The menu has five entries: play here, open, join, watch a replay, quit. Two spiders fight behind it on their own. The files, all in `client/src`:
 
 - `menu.rs` knows the screens and how a press leads from one to the next. It has no graphics, so tests can walk through it.
-- `hands.rs` turns keys, gamepads and the mouse into such presses. `menu_screen.rs` draws the result.
+- `hands.rs` turns keys, gamepads and the mouse into such presses. Holding an arrow or the stick goes on after a moment. `menu_screen.rs` draws the result.
 - `flow.rs` does what someone picked, and follows what happens online.
+- `couch.rs` has the rules around one screen, from above. `tags.rs` writes the names under the spiders.
+- `hints.rs` says what to press.
 - `online.rs` holds the online match: it opens or joins, and turns every way it can end into a sentence.
 - `shown.rs` is what the drawing code asks for the match on the screen. It doesn't know whether that one is local, online or a replay.
 - `recording.rs` writes replays, and `replays.rs` reads them for the list.
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
-- `script.rs` lets a script play, after `--control` (section 9).
+- `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `score.rs` puts names and pings under the score. `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name and address in `online.txt`, next to `data`.
 
 How it behaves, and why:
 
 - **Typing an address:** numbers or a name, with an optional port. The usual one is 7777. Names like the ones Tailscale gives out are looked up on the side, because that can take seconds. IPv6 isn't supported.
+- **Without a keyboard**, a gamepad gets keys on the screen, digits for the address and letters for the name.
 - **Own addresses:** Rust can't list network cards. Instead the system is asked which address it would use to reach the internet, and which one to reach Tailscale. Nothing is sent for that.
 - **After a match** the result stays for 8 seconds. Then the opener opens again and the others join again, all on their own, so they meet in the same lobby. Nobody can skip the first 1.5 seconds, because the others may still need our last inputs to see the same result.
 - **Files that change on disk** don't count until the match is over, or the computers would drift apart.
-- **No pause, slow motion or single frames online.** Esc asks before it leaves, and the match goes on meanwhile.
+- **No pause, slow motion or single frames online.** Start or Esc asks before it leaves, and the match goes on meanwhile. A spider whose gamepad is gone stands still, and a note says so.
+- **Guests in the lobby only wait**, and people press buttons while they do. So nothing is lit there, and A doesn't leave by accident. B does.
 - **A winner is named only once that's certain.** The spiders on the screen may be a guess for a few frames, a result never is.
 
 **After a jump in a replay**, the drawing forgets everything that was flying around, and only shows who's down. Sparks and sounds come from frames that get played, never from ones that are skipped.
@@ -491,7 +505,7 @@ For tests there are options, described at `Options` in `main.rs`. `--open` or `-
 | Jump | Left bumper, left trigger or A | Space |
 | Web | Right bumper, goes where the left stick points | Left button goes where the keys point, right button goes to the mouse |
 | Charge the blade and leap | Right trigger | E or the middle mouse button |
-| Menu, or leave an online match | Back (Select) | Esc |
+| Pause, or leave an online match | Start, or Back (Select) | Esc, or P here |
 
 The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. Guns will need a button of their own, which gets picked when the first one arrives.
 
@@ -544,7 +558,7 @@ Painting one picture took 1.4 ms on average and 4 ms at most, with four spiders 
 
 Two rules keep it honest online. A knocked-out spider first only goes limp, and it bursts when the knockout is final, because until then it can still turn out not to have happened. And nothing in this list may be read by the sim.
 
-Pause, single frames, slow motion and live feel values are there from the first version, because tuning the feel is the point of it.
+Single frames, slow motion and live feel values are there from the first version, because tuning the feel is the point of it. Their keys only work together with F1: R and T are right next to E, and a leap that goes wrong shouldn't end the match.
 
 ## 11. Milestones and their tests
 
@@ -557,7 +571,7 @@ Pause, single frames, slow motion and live feel values are there from the first 
 | 3 | `net` with netspike ported, CI, and a client with a menu and a lobby. **Built. What's missing is the match between two homes.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
 | 4 | Replays. **Built.** | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness. **Built**, in the game as well. | Every command in section 9 has a test, and a script plays a match, finds a knockout and takes its picture. |
-| 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. |
+| 6 | The finished first client. **Built. Real gamepads and a Steam Deck still have to show it.** | You can fight with two gamepads and tune the feel file while playing. A lost gamepad ends nothing. |
 | 7 | The first full versus version (section 13) | Gets split into smaller steps when it starts, one feature at a time. |
 
 From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, and that runs too (`net/tests/sync_test.rs`).

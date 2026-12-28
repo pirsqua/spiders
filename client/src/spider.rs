@@ -262,7 +262,7 @@ impl Body {
         let body = colors.body;
 
         self.paint_swing(painter, colors);
-        painter.tube(blade.handle, blade.tip, width * 9.0, body.bright(0.22), body.bright(0.30));
+        painter.tube(blade.handle, blade.tip, width * 12.0, body.bright(0.34), body.bright(0.42));
         painter.tube(blade.handle, blade.tip, width * 4.2, body.bright(1.0), body.bright(1.3));
 
         // Raw energy: a white bar whose edges never stand still.
@@ -274,7 +274,7 @@ impl Body {
             let frayed = 0.40 + 0.34 * chance(beat * 101 + i * 2 + side + self.seed * 7);
             width * shape * frayed
         };
-        for (grow, ink) in [(1.45, body.bright(2.6)), (1.0, body.mix(WHITE, 0.82).bright(5.5))] {
+        for (grow, ink) in [(1.62, body.bright(2.2)), (1.0, body.mix(WHITE, 0.82).bright(5.5))] {
             painter.band((0..=PIECES).map(|i| {
                 let at = blade.handle + whole * i as f32 / PIECES as f32;
                 [(at + across * edge(i, 0) * grow, ink), (at - across * edge(i, 1) * grow, ink)]
@@ -306,14 +306,14 @@ impl Body {
             self.paint_leg(painter, spider, colors, i, 0.42);
         }
         self.paint_blade(painter, spider, colors);
-        painter.glow(spider.at, r * 3.2, body.bright(0.42));
+        painter.glow(spider.at, r * 3.4, body.bright(0.55));
 
         // The tail end, with marks that glow.
         let tail_way = (self.tail - spider.at).normalize_or(-face);
         let tail_size = Vec2::new(0.98, 0.84 * self.height) * r;
         let tail_at = self.tail + up * (self.height - 1.0) * r * 0.5;
-        painter.orb(tail_at, tail_size * 1.12, tail_way, body.bright(1.6), body.bright(3.2));
-        painter.orb(tail_at, tail_size, tail_way, body.bright(0.80), body.bright(0.34));
+        painter.orb(tail_at, tail_size * 1.16, tail_way, body.bright(1.6), body.bright(3.2));
+        painter.orb(tail_at, tail_size, tail_way, body.bright(0.30), body.bright(0.09));
         self.paint_marks(painter, tail_at, tail_way, r, colors);
 
         for i in [0, 1, 4, 5] {
@@ -336,13 +336,13 @@ impl Body {
             painter.circle(elbow, 0.05 * size, body.bright(1.6));
             painter.circle(hand, 0.06 * size, colors.tips.bright(3.0));
         }
-        painter.orb(head, head_size * 1.12, right, body.bright(2.0), body.bright(3.8));
+        painter.orb(head, head_size * 1.15, right, body.bright(2.0), body.bright(3.8));
         painter.orb(
-            head + up * 0.05 * r,
-            head_size * 0.98,
+            head + up * 0.03 * r,
+            head_size * 0.96,
             right,
-            body.mix(WHITE, 0.08).bright(1.7),
-            body.bright(1.0),
+            body.bright(0.42),
+            body.bright(0.14),
         );
         self.paint_eyes(painter, spider, head, r);
     }
@@ -413,15 +413,18 @@ impl Body {
         let beat = self.time * 0.42 + chance(self.seed + 9);
         let awake = if beat.fract() < 0.045 { 0.12 } else { 1.0 };
         let look = spider.aim;
-        for (x, y, size) in [(0.46, 0.10, 0.27), (-0.08, 0.16, 0.24)] {
-            let at = head + (face * x + up * y + look * 0.10) * r;
+        for side in [-1.0, 1.0f32] {
+            // Both slide to the side it faces, and the front one looks bigger.
+            let front = side * self.face;
+            let (x, size) = (side * 0.315 + self.face * 0.155, 0.32 + 0.02 * front);
+            let at = head + (self.right() * x + up * (0.11 - 0.03 * front) + look * 0.10) * r;
             let shape = Vec2::new(size, size * awake * 1.12) * r;
             let right = self.right();
             painter.orb(at, shape * 1.22, right, Ink(0.0, 0.0, 0.0, 0.9), Ink(0.0, 0.0, 0.0, 0.7));
             painter.orb(at, shape, right, WHITE.bright(2.4), WHITE.bright(1.9));
             if awake == 1.0 {
                 let pupil = at + look * size * 0.40 * r;
-                painter.circle(pupil, size * 0.52 * r, Ink(0.004, 0.004, 0.012, 1.0));
+                painter.circle(pupil, size * 0.50 * r, Ink(0.004, 0.004, 0.012, 1.0));
                 painter.circle(
                     pupil + (up - face * 0.6) * size * 0.22 * r,
                     size * 0.15 * r,
@@ -430,8 +433,9 @@ impl Body {
             }
         }
         // Two small ones on top.
-        for x in [0.10, 0.34f32] {
-            painter.circle(head + (face * x + up * 0.50) * r, 0.06 * r, WHITE.bright(1.5));
+        for side in [-0.12, 0.12f32] {
+            let x = side + self.face * 0.22;
+            painter.circle(head + (self.right() * x + up * 0.52) * r, 0.06 * r, WHITE.bright(1.5));
         }
     }
 

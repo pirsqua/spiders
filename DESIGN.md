@@ -4,7 +4,7 @@ A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
-Status: milestones 1, 2 and 2b are done. Next are the owner's notes on the swing, then the rest of the movement (2c) and netplay (3). Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. Next are the owner's notes on the swing, then the rest of the movement (2c). Online play (3) works between programs, but the client doesn't use it yet. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -47,7 +47,7 @@ The rest of this document already follows each of these six.
    +-----------^-----------+
                |
         +------+------+
-        |     net     |        GGRS rollback, transports, handshake
+        |     net     |        rollback, transports, lobby
         +------^------+
                |
        +-------+--------+
@@ -61,8 +61,8 @@ The rest of this document already follows each of these six.
 | Crate | Owns | Must not use |
 |---|---|---|
 | `sim` | Physics, spiders, weapons, rules, random numbers, state hash, data types, replay format | Bevy, GGRS, files, clock, threads, `std` |
-| `net` | Rollback session, transports, handshake | Bevy, game rules |
-| `harness` | Bots, bad-network tests, debug commands, hash runs for CI, plain pictures | Bevy, game rules |
+| `net` | Rollback session, transports, lobby, and tests on bad connections | Bevy, game rules, files, the clock |
+| `harness` | Bots, debug commands, plain pictures | Bevy, game rules |
 | `client` | Window, drawing, sound, gamepads, watching the feel file | Any decision that affects the match |
 
 If a value can change who wins, it lives in `sim`. The client can be deleted and the game still runs in the harness.
@@ -234,44 +234,92 @@ For one player's values, the order is: feel file, then spider type, then the pla
 
 ## 7. Netplay
 
-Every machine runs the full game. Each sends only its own inputs to the others. When a remote input is late, GGRS guesses that the player kept doing the same thing. If the guess was wrong, it goes back, applies the real input and re-runs up to 8 frames.
+Every machine runs the full game. Each sends only its own inputs to the others. When a remote input is late, the game guesses that the player kept doing the same thing. If the guess was wrong, it goes back, applies the real input and plays up to 7 frames again.
 
 Nobody is the host during play, so nobody has a better connection than the rest.
 
+All of it is in the crate `net` and tested between programs on one computer. **The client doesn't use it yet**, and nobody has played between two homes.
+
 ### Starting a match
 
-Before the first frame, all machines compare three things: build version, data hash and match setup. If any differs, the match doesn't start, and the message says what differs and on whose machine.
+One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, the spiders and everyone's address. From then on every machine talks to every other one directly.
+
+Before the first frame, everyone sends everyone these five things: build version, data hash, match setup, the result of a short trial match, and who they've heard so far. That finds:
+
+- **A difference.** The match doesn't start, and the message says what differs and between whom. The trial match is there because two builds can have the same version number and still differ in the rules.
+- **A missing connection.** Two guests may both reach the opener but not each other. After 8 seconds everyone sees the names of those two.
 
 ### Settings
 
+They're in `net/src/settings.rs`.
+
 | Setting | Start value | Why |
 |---|---|---|
-| Input delay | 2 frames (33 ms) | Hides most small delays. Adjustable per player during a match. |
+| Input delay | 2 frames (33 ms) | Hides most small delays. Everyone can change their own during a match. |
 | Prediction window | 8 frames (133 ms) | GGRS's default, and what netspike used. |
 | Hash comparison | Every 10 frames | Cheap, and finds a desync within a sixth of a second. |
 | Disconnect after | 2 seconds of silence | GGRS's default. |
 
-A machine that runs ahead slows down slightly instead of skipping frames, because skipping is visible.
+A machine that's more than a frame ahead plays up to 10% slower until the others have caught up. When it has to wait, that time is gone. It never skips ahead, because skipping is visible.
+
+### What we leave to GGRS
+
+GGRS decides when to guess, how far to go back and which inputs to play again. It can also send the inputs itself, but we do that, and GGRS only sees messages that `net/src/rollback.rs` writes from checked numbers. I tried these things with version 0.13.0:
+
+| GGRS on its own | What we do |
+|---|---|
+| The code that unpacks its input packets crashes on a broken one, even on a single wrong byte. | Our packets are read by one careful function, and every number in them is checked. |
+| When someone drops out and the others got a different number of their last inputs, it crashes. | The others agree on the frame first, see below. |
+| From about 270 ms of ping on it throws away packets it could use: 92% speed at 290 ms, 88% at 320 ms. | 100% in the same test. |
+| It looks at the real clock. | The caller says how much time has passed, so a test plays 20 seconds in less than two. |
+
+Every packet repeats all inputs that haven't been confirmed, so a lost one doesn't matter. One goes to every other machine in every frame.
+
+### Measured
+
+28 December 2026, four machines on the pretend network, 20 seconds each, with inputs that change in every frame. All machines had the same hash in every final frame.
+
+| Ping, lost packets | Speed | Longest rollback | Each one sends |
+|---|---|---|---|
+| 100 ms, 3% | 100% | 5 frames | 23 KB per second |
+| 175 ms, 8% | 100% | 7 frames | 32 KB per second |
+| 270 ms, 10% | 89% | 7 frames | 34 KB per second |
+| 270 ms, 10%, input delay 4 instead of 2 | 99% | 7 frames | 38 KB per second |
+
+Two, three and eight machines and a couch with two friends online stay in sync as well. `cargo test -p net --test connections -- --nocapture` prints the numbers again.
 
 ### When things go wrong
 
-- **Someone drops:** their spider goes limp and the others keep playing. They can come back at the start of the next round, when a new session starts from a shared snapshot. Joining in the middle of a round isn't something GGRS does.
-- **A desync is found:** the match stops with a clear message, and every machine writes a replay and a snapshot of the first bad frame. That file is the bug report.
-- **Bad connection:** the client shows it on that player's name, so people know why it feels off.
+- **Someone drops:** their last packets may have reached some of us and not others. So everyone stops listening to them, says how many frames of their inputs they have, and passes on what someone else lacks. Once all agree, that player's input is the "has left" bit from the same frame on for everyone. Their spider goes limp and the others keep playing. The frame is always the latest one that anybody has, so nothing that was final ever changes.
+- **Two machines lose each other** while the rest still reaches both: the rest agrees on one of them to go, and that one is told. In a match with four or more it can hit both.
+- **A desync is found:** the match stops with a clear message that names the frames, and `net` hands over a report as bytes: build, setup, both hashes, the state at the last good and the first bad frame, and all inputs in between. That's enough to play the piece again. The client has to write it to a file.
+- **Bad connection:** ping and frames behind can be read for each player, so the client can show them at the name.
+- **Not built yet: coming back.** Someone who dropped out can't rejoin at the start of the next round. It needs a new session from a shared snapshot. Joining in the middle of a round isn't something GGRS does.
 
 ### Connecting
 
-GGRS needs to be given addresses and doesn't get through home routers by itself. The transport is a small interface with three versions planned:
+The transport is a small interface. Two versions exist, a third is planned:
 
-1. A fake network inside the harness, with delay, jitter and loss we control (milestone 3).
-2. Plain UDP to typed addresses (milestone 3, also tested between two processes).
-3. Room codes through matchbox, later. Its current version works with our GGRS version.
+1. A pretend network with delay, jitter, loss, repeated and overtaking packets, for tests. Its clock only moves when a test says so.
+2. Plain UDP to typed addresses, also tested between separate programs.
+3. Room codes through matchbox, later.
 
-Two players on one couch plus friends online works from the start, because GGRS allows several local players per machine.
+### What only real homes can show
+
+- **Routers.** Nothing here opens a port. The opener's has to be forwarded, and two guests behind two routers may not reach each other at all. A private-network app such as Tailscale avoids both.
+- **Real Wi-Fi**, which drops several packets in a row and pauses for a moment. The pretend network loses each packet by itself.
+- **Different computers and systems in one live match.** CI shows that each system gets the same numbers, but only one at a time.
+
+Bots can try a connection before the client can. Both sides have to print the same last line:
+
+```
+cargo run -p net --release --bin bot_match -- open 0.0.0.0:7777 machines=2
+cargo run -p net --release --bin bot_match -- join ADDRESS:7777
+```
 
 ### Sounds and sparks during rollback
 
-The client may see a hit that turns out not to have happened. Every event carries its frame and a number, so a sound plays once even if that frame is re-run. Knockouts are announced only when the frame is final.
+The client may see a hit that turns out not to have happened. A sound is reported once, even if its frame is played again and it moves by a frame or two. Knockouts, round results and match results are only reported when their frame is final, so they're never wrong.
 
 ## 8. Replays
 
@@ -296,8 +344,7 @@ At 6 bytes per player per frame, a five-minute match for four is about 430 KB be
 The harness is how agents and CI play the game without a screen.
 
 - **Bots** press buttons from a seeded generator. They're input sources, so the sim can't tell them from people.
-- **Bad-network tests** run 2 to 8 peers in one process with set delay, jitter and loss.
-- **Hash runs** print state hashes for a fixed set of matches, for CI to compare.
+- **Bad-network tests** and the **hashes that CI compares** came before the harness, so they're in `net/tests` and `sim/tests/same_result.rs`.
 - **Debug control** takes one JSON command per line and answers with one line:
 
 | Command | Does |
@@ -357,21 +404,21 @@ Pause, single frames, slow motion and live feel values are there from the first 
 | 2 | `sim` with crawling, swinging, one blade, one map | Tests show a spider circling a room by floor, wall and ceiling, a swing that keeps its speed, a blade knockout, and a save and load that changes nothing. Hashes match for 1, 2, 4 and 8 spiders. |
 | 2b | A rough playable client: two players on one screen, a first neon look, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
 | 2c | The rest of the movement, after the owner's first notes on the swing: a wait between webs that grows with every web in the air and resets on landing, and a charged leap | Both have their numbers in the feel file and a test, and the owner likes them. They come before netplay because they change how moving feels. |
-| 3 | `net` with netspike ported, and CI | Four peers stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss. Windows, macOS (ARM) and Linux (x86-64 and ARM) print the same hashes, or CI fails. A deliberate one-bit nudge makes CI fail, which proves that the check works. |
+| 3 | `net` with netspike ported, and CI. **Built, except that the client doesn't use it yet.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
 | 4 | Replays | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
 | 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. It takes the harness commands. |
 | 7 | The first full versus version (section 13) | Gets split into smaller steps when it starts, one feature at a time. |
 
-From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, which joins in milestone 3.
+From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, and that runs too (`net/tests/sync_test.rs`).
 
 ## 12. What could still go wrong
 
 - **Feel is the biggest risk, and tests can't judge it.** I can't tell you whether swinging is fun. That's why the rough client comes before netplay.
 - **Windows, Mac and Linux agree today**, but only for what the test matches do. Anything new, like a second weapon, has to join those matches.
-- **Real home connections are unproven.** The netspike results came from four peers on one computer.
+- **Real home connections are unproven.** All results so far come from one computer. Section 7 says what's left to find out.
 - **Rapier may hide more traps like the hinge limit.** That's why CI compares systems on every push, and why new physics features get a hash run before we build on them.
-- **Playing more than 270 ms apart** will slow the game down. Netspike ran about 15% slow at that distance.
+- **Playing more than 270 ms apart** slows the game down, or needs more input delay. At 270 ms it runs at 89%, or at 99% with 4 frames of delay.
 
 ## 13. What goes into the game, and when
 

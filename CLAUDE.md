@@ -7,7 +7,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - A physics brawler for 1 to 4 players with web swinging, blades and guns. Several modes later, versus first. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
 - Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
-- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestone: **2b, the rough client.** It works, and the owner's notes on how it feels come next. After that 2c, then 3, netplay.
+- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestones: **2c, the rest of the movement**, and **3, netplay**. `net` is built and tested, and the client has to use it next (`OnlineGame` in `net/src/game.rs`).
 
 ## Rules that are never broken
 
@@ -40,8 +40,8 @@ These arrive with the milestone in brackets. Until then they don't exist.
 ```
 cargo test --workspace                        all tests [2]
 cargo clippy --workspace -- -D warnings       lints, including the banned calls [2]
-cargo run -p harness --release -- hashes      print state hashes for CI to compare [3]
-cargo run -p harness --release -- netbench    four peers on a bad network [3]
+cargo test -p net --test connections -- --nocapture      several machines on bad networks, with numbers [3]
+cargo run -p net --release --bin bot_match -- open ...    bots on a real network, see DESIGN.md section 7 [3]
 cargo run -p harness --release -- verify X    check a replay against its hashes [4]
 cargo run -p harness --release -- debug       JSON commands on stdin, answers on stdout [5]
 cargo run -p client --release                 the game, rough version [2b], finished [6]

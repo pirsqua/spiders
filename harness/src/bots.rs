@@ -5,6 +5,7 @@ use sim::{AIM_STEPS, Buttons, Input, Vec2, View};
 
 /// Goes for the nearest other spider, with some randomness. The same seed and
 /// the same match always give the same inputs.
+#[derive(Clone)]
 pub struct Bot {
     random: u64,
     /// What it does until it thinks again.
@@ -43,8 +44,10 @@ impl Bot {
         self.frames_left = 8 + self.below(40);
         let one_in = |bot: &mut Self, count, button| if bot.below(count) == 0 { button } else { 0 };
         let mut buttons = one_in(self, 3, Buttons::JUMP) | one_in(self, 4, Buttons::USE);
-        // Far away, a web is the fastest way.
-        if way.length() > 5.0 || self.below(4) == 0 {
+        // Far away, a web is the fastest way. But it lets go now and then, or it
+        // could hang on one behind a wall for the rest of the match.
+        let is_far = way.length() > 5.0;
+        if (is_far && self.below(5) > 0) || self.below(4) == 0 {
             buttons |= Buttons::WEB;
         }
         // Mostly up, and a bit towards the other one.

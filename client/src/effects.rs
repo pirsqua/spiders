@@ -577,58 +577,40 @@ fn bounce(at: &mut Vec2, velocity: &mut Vec2, walls: &Walls, seconds: f32, keep:
     true
 }
 
+/// A burst with sharp points that a hole eats from the inside. It has to look
+/// fast and be gone fast.
 fn paint_blast(painter: &mut Painter, blast: &Blast) {
     let age = blast.age;
-    let grown = 1.0 - (1.0 - (age / 0.13).min(1.0)).powi(3);
-    let outer = blast.size * (0.30 + 0.70 * grown);
+    let grown = 1.0 - (1.0 - (age / 0.11).min(1.0)).powi(3);
+    let outer = blast.size * (0.35 + 0.65 * grown);
     // The hole starts a moment later and catches up.
-    let eaten = ((age - 0.012) / 0.19).clamp(0.0, 1.0).powf(0.62);
+    let eaten = ((age - 0.02) / 0.17).clamp(0.0, 1.0).powf(0.7);
     let left = (1.0 - age / BLAST_LIFE).max(0.0);
-    let (body, hot) = (blast.colors.body, blast.colors.body.mix(WHITE, 0.32));
+    let (body, hot) = (blast.colors.body, blast.colors.body.mix(WHITE, 0.75));
+    const POINTS: u32 = 15;
     let turn = chance(blast.seed) * TAU;
-    // Round bubbles all along the edge of the hole.
-    let bubble = |angle: f32| {
-        let a = ((angle * 4.5 + turn).sin()).abs().sqrt();
-        let b = ((angle * 2.0 - turn * 2.0).sin()).abs().sqrt();
-        0.80 + 0.17 * a + 0.12 * b
+    // The outline goes from the tip of a point to the notch next to it and on.
+    let corner = |i: u32, seed: u32, deep: f32| {
+        let i = i % (POINTS * 2);
+        let wild = chance(blast.seed + seed + i * 7);
+        let angle = turn + (i as f32 + 0.5 * (wild - 0.5)) / (POINTS * 2) as f32 * TAU;
+        let far = if i.is_multiple_of(2) { 0.74 + 0.36 * wild } else { deep };
+        (towards(angle), far)
     };
-    // Soot in the middle makes the light around it look brighter.
-    painter.orb(
-        blast.at,
-        Vec2::splat(outer * eaten),
-        Vec2::X,
-        Ink(0.0, 0.0, 0.0, 0.62 * left),
-        Ink(0.0, 0.0, 0.0, 0.30 * left),
-    );
-    const SIDES: u32 = 96;
-    painter.band((0..=SIDES).map(|i| {
-        let angle = i as f32 / SIDES as f32 * TAU;
-        let spoke = towards(angle);
-        let far = outer * (1.0 + 0.018 * wander(angle.sin() * 2.0 + turn, 1));
-        let near = (outer * eaten * bubble(angle)).min(far);
-        let share = eaten * 0.8;
-        [
-            (blast.at + spoke * near, hot.mix(body, share).bright(2.3 * (0.4 + 0.6 * left))),
-            (blast.at + spoke * far, body.bright(1.05 * (0.4 + 0.6 * left))),
-        ]
-    }));
-    // Rays that shoot out ahead of it.
-    let out = (1.0 - age / 0.17).max(0.0);
-    for i in 0..18u32 {
-        let (a, b) = (chance(blast.seed + i * 3), chance(blast.seed + i * 3 + 1));
-        let spoke = towards(turn + (i as f32 + 0.7 * a) / 18.0 * TAU);
-        let start = outer * (0.80 + 0.55 * grown * b);
-        let long = blast.size * (0.25 + 0.95 * b) * out;
-        let ink = if i % 3 == 0 { hot } else { body };
-        let wide = 0.03 + 0.06 * a;
-        let (from, to) = (blast.at + spoke * start, blast.at + spoke * (start + long));
-        painter.limb(from, to, [wide * out, 0.0], [ink.bright(3.0).light(); 2]);
-        painter.limb(
-            from,
-            from - spoke * wide * 1.5,
-            [wide * out, 0.0],
-            [ink.bright(3.0).light(); 2],
-        );
+    for (size, seed, deep, inner, rim) in [
+        (1.0, 0, 0.50, body.bright(0.85), body.bright(0.50)),
+        (0.72, 300, 0.52, hot.bright(2.6), body.bright(1.3)),
+    ] {
+        let power = 0.4 + 0.6 * left;
+        painter.band((0..=POINTS * 2).map(|i| {
+            let (spoke, far) = corner(i, seed, deep);
+            let far = far * outer * size;
+            let near = (outer * eaten * (0.55 + 0.55 * far / outer)).min(far);
+            [
+                (blast.at + spoke * near, inner.mix(rim, eaten).bright(power)),
+                (blast.at + spoke * far, rim.bright(power)),
+            ]
+        }));
     }
 }
 
@@ -655,7 +637,8 @@ fn paint_loose_web(painter: &mut Painter, web: &LooseWeb) {
         let curl = (share * 15.0 + web.age * 36.0).sin() * 0.30 * age.sqrt() * (1.0 - share);
         end.lerp(web.to, share) - Vec2::Y * loose * 7.0 * web.age * web.age + across * curl
     };
-    let ink = web.ink.faded(left);
+    // Dim, because it doesn't matter any more.
+    let ink = web.ink.faded(0.38 * left);
     let row = |size: f32, ink: Ink| (0..=PIECES).map(|i| (point(i), size, ink)).collect::<Vec<_>>();
     painter.ribbon(&row(0.24, ink.faded(0.28)), true);
     painter.ribbon(&row(0.034, ink.light()), false);

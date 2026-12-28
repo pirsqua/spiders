@@ -222,8 +222,8 @@ impl Sign {
         let mut lines = self.words.lines();
         let Some(first) = lines.next() else { return };
         let (letters, long) = lay_out(first);
-        let at = top - Vec2::Y * size.y * 0.19;
-        let unit = (size.y * 0.135 / HIGH).min(size.x * 0.86 / long);
+        let at = top - Vec2::Y * size.y * 0.165;
+        let unit = (size.y * 0.115 / HIGH).min(size.x * 0.80 / long);
         self.paint_line(painter, &Line { letters, long, at, unit, wait: 0.0, cut: true });
         // A second line stands under the end of the first one. It's so small that
         // you couldn't read it well with a cut through it.

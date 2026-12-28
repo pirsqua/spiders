@@ -465,7 +465,7 @@ The other files:
 - `spider.rs` has the body, the legs that step, brace and trail behind in the air, the blade and the slim arc of light behind a fast swing.
 - `effects.rs` has sparks, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
 - `walls.rs`, `attic.rs` and `lantern.rs` are the map and what's behind it. The map is painted once, not for every picture.
-- `lens.rs` is the camera. It moves in when the spiders are close together, never cuts off a standing one, and shakes.
+- `lens.rs` is the camera. It moves in when the spiders are close together, never loses one that stands, not even when a round starts, and shakes.
 - `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The big words stand behind the spiders, so they never hide one.
 
 Painting one picture took 1.4 ms on average and 4 ms at most, with four spiders fighting on a small test machine that was busy with other things. Handing it to Bevy adds 0.3 ms. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.

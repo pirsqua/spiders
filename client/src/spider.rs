@@ -1,7 +1,7 @@
-//! How a spider looks: Razor. A faceted wedge like an arrowhead, with a sting
-//! that sweeps back, a black visor with a slit of light, and legs like scythes.
-//! All of it is only for show. The sim knows a circle and a blade, and nothing
-//! else.
+//! How a spider looks: Widow. A sleek pointed drop in one solid color, with a
+//! big sharp mark that glows, a small low head with a slanted eye, and legs like
+//! needles. All of it is only for show. The sim knows a circle and a blade, and
+//! nothing else.
 
 use crate::paint::{Ink, Painter, chance, towards};
 use crate::walls::Walls;
@@ -14,15 +14,33 @@ const BLACK: Ink = Ink(0.0, 0.0, 0.0, 1.0);
 
 /// From the outside in.
 const LEGS: [Pair; 3] = [
-    Pair { ahead: 1.32, behind: 1.28, upper: 0.76, lower: 1.16, trail: [1.10, -0.42] },
-    Pair { ahead: 0.96, behind: 0.84, upper: 0.68, lower: 1.00, trail: [0.80, -0.14] },
-    Pair { ahead: 0.62, behind: 0.46, upper: 0.58, lower: 0.86, trail: [0.52, 0.16] },
+    Pair { ahead: 1.36, behind: 1.32, upper: 0.94, lower: 1.26, trail: [0.80, -0.42] },
+    Pair { ahead: 1.00, behind: 0.88, upper: 0.82, lower: 1.12, trail: [0.55, -0.14] },
+    Pair { ahead: 0.66, behind: 0.50, upper: 0.70, lower: 0.98, trail: [0.36, 0.14] },
 ];
 /// Where the legs and arms start, as shares of the radius.
-const HIPS: Vec2 = Vec2::new(-0.05, -0.34);
-const ARMS: Vec2 = Vec2::new(0.45, -0.20);
+const HIPS: Vec2 = Vec2::new(0.42, -0.30);
+const ARMS: Vec2 = Vec2::new(0.80, -0.25);
+/// The outline of the abdomen: from the front over the back to the point at
+/// the end, and along the belly to the front again.
+const DROP: [Vec2; 14] = [
+    Vec2::new(0.98, 0.04),
+    Vec2::new(0.86, 0.46),
+    Vec2::new(0.50, 0.80),
+    Vec2::new(0.0, 0.96),
+    Vec2::new(-0.54, 0.88),
+    Vec2::new(-1.08, 0.62),
+    Vec2::new(-1.68, 0.32),
+    Vec2::new(-2.45, 0.16),
+    Vec2::new(-1.62, -0.08),
+    Vec2::new(-1.02, -0.36),
+    Vec2::new(-0.46, -0.62),
+    Vec2::new(0.06, -0.70),
+    Vec2::new(0.54, -0.58),
+    Vec2::new(0.88, -0.30),
+];
 /// How far the elbows stick out, in meters.
-const ELBOW: f32 = 0.17;
+const ELBOW: f32 = 0.20;
 
 /// The colors of one player: the body, and the hot ends of the legs.
 #[derive(Copy, Clone)]
@@ -41,6 +59,9 @@ const NORMAL: f32 = 0.30;
 const STEP_SECONDS: f32 = 0.065;
 /// This long before it hits a wall it turns its feet towards it, in seconds.
 const BRACE: f32 = 0.13;
+/// How long or high it still looks in the middle of a turn, as a share. Less
+/// than this, and nobody can tell what it is.
+const THINNEST: f32 = 0.70;
 
 /// A pair of legs, in meters for a spider of normal size.
 struct Pair {
@@ -82,10 +103,12 @@ pub struct Body {
     up: Vec2,
     /// 1 or -1: whether it looks to the right or to the left along the surface.
     facing: f32,
-    /// To its nose and to its back. They get shorter while it turns around, as
-    /// if it turned in depth.
+    /// To its nose and to its back, always at a right angle.
     front: Vec2,
     back: Vec2,
+    /// How long and how high it looks while it turns around in depth. 1 is
+    /// normal.
+    turned: Vec2,
     /// 0 is its normal height, and 1 is pressed flat against the ground.
     crouch: f32,
     crouch_speed: f32,
@@ -107,6 +130,7 @@ impl Body {
             facing,
             front: Vec2::X * facing,
             back: Vec2::Y,
+            turned: Vec2::ONE,
             crouch: 0.0,
             crouch_speed: 0.0,
             rush: 0.0,
@@ -207,11 +231,6 @@ impl Body {
                 .for_each(|[one, other]| std::mem::swap(one, other));
         }
         let front = front.normalize_or(right * self.facing);
-        if self.front.dot(front) < -0.2 * self.front.length() {
-            // It turns around in a snap, as if it did so in depth.
-            self.front = front * 0.35;
-        }
-        self.front += (front - self.front) * share;
         // Its back stays on the upper side. Straight up and straight down, it
         // stays where it is.
         let mut back = Vec2::new(-front.y, front.x);
@@ -220,18 +239,30 @@ impl Body {
         if wrong {
             back = -back;
         }
-        self.back += (back - self.back) * share;
+        let side = front.perp_dot(back);
+        self.turned += (Vec2::ONE - self.turned) * share;
+        let ahead = self.front.dot(front);
+        if ahead < -0.2 || self.front.perp_dot(self.back) * side < 0.0 {
+            // It turns around in a snap: at once the other way, and then it
+            // grows back to its full size, as if it turned in depth. Turning
+            // there little by little would squash it into a line.
+            let thin = if ahead < 0.0 { &mut self.turned.x } else { &mut self.turned.y };
+            *thin = THINNEST;
+            self.front = front;
+        }
+        self.front = (self.front + (front - self.front) * share).normalize_or(front);
+        self.back = Vec2::new(-self.front.y, self.front.x) * side;
     }
 
     /// Where a point of the body is: x goes to the nose and y to the back, and 1
     /// is the radius of the body.
     fn place(&self, spider: &SpiderView, x: f32, y: f32) -> Vec2 {
         // Fast ones get long and thin, and squeezed ones low and wide.
-        let long = 1.0 + 0.20 * self.rush + 0.10 * self.crouch;
-        let high = 1.0 - 0.12 * self.rush - 0.24 * self.crouch;
-        let whole = |v: Vec2| v.normalize_or(self.up) * v.length().max(0.3);
+        let long = (1.0 + 0.20 * self.rush + 0.10 * self.crouch) * self.turned.x;
+        let high = (1.0 - 0.12 * self.rush - 0.24 * self.crouch) * self.turned.y;
         let middle = spider.at - self.up * 0.30 * self.crouch * spider.radius;
-        middle + (whole(self.front) * long * x + whole(self.back) * high * y) * spider.radius
+        let along = self.front * long.max(THINNEST) * x;
+        middle + (along + self.back * high.max(THINNEST) * y) * spider.radius
     }
 
     fn move_feet(
@@ -451,139 +482,161 @@ impl Body {
     /// lies below every spider.
     pub fn paint_glow(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
         let body = rich(colors.body);
-        // Two scratches of light along the flight, from the sting and the belly.
+        // One thread of light along the flight, from the point of its tail.
         let fast = ((spider.velocity.length() - 9.0) / 14.0).clamp(0.0, 1.0);
-        for (x, y, wide) in [(-1.6, 0.55, 0.10), (-0.6, -0.55, 0.06)] {
-            let start = self.place(spider, x, y);
-            let points: Vec<_> = (0..=8)
-                .map(|i| {
-                    let left = 1.0 - i as f32 / 8.0;
-                    let at = start + self.ago(BODY_TRAIL * 0.8 * (1.0 - left));
-                    (at, wide * left, body.light().bright(0.9 * fast * left * left))
-                })
-                .collect();
-            painter.ribbon(&points, false);
-        }
+        let start = self.place(spider, -1.9, 0.5);
+        let points: Vec<_> = (0..=8)
+            .map(|i| {
+                let left = 1.0 - i as f32 / 8.0;
+                let at = start + self.ago(BODY_TRAIL * 0.9 * (1.0 - left));
+                (at, 0.09 * left, body.light().bright(1.2 * fast * left * left))
+            })
+            .collect();
+        painter.ribbon(&points, false);
         self.paint_swing(painter, colors);
         let blade = &spider.blade;
         let (soft, strong) = (body.bright(0.10), body.bright(0.16));
         painter.tube(blade.handle, blade.tip, blade.width * 6.0, soft, strong);
-        painter.glow(spider.at, spider.radius * 2.8, body.bright(0.22));
+        painter.glow(spider.at, spider.radius * 3.0, body.bright(0.26));
     }
 
-    /// A long thin edge, white-hot in the middle, with a slanted tip.
+    /// A needle of light, white-hot in the middle.
     fn paint_blade(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
         let blade = &spider.blade;
         let size = spider.radius / NORMAL;
         let along = (blade.tip - blade.handle).normalize_or_zero();
-        // The cutting side points away from the back of the spider.
-        let mut edge = Vec2::new(-along.y, along.x);
-        if edge.dot(self.up) > 0.0 {
-            edge = -edge;
-        }
+        let across = Vec2::new(-along.y, along.x);
         let long = blade.handle.distance(blade.tip);
-        let spot = |x: f32, y: f32| blade.handle + along * x + edge * y * blade.width;
+        let spot = |x: f32, y: f32| blade.handle + along * x + across * y * blade.width;
         let body = rich(colors.body);
         painter.tube(
             spot(0.1, 0.0),
-            spot(long - 0.1, 0.0),
+            spot(long - 0.2, 0.0),
             blade.width * 2.6,
             body.bright(0.55),
             body.bright(0.75),
         );
-        let shell = [
-            spot(0.0, -0.36),
-            spot(0.0, 0.40),
-            spot(long - 0.42, 0.46),
-            spot(long, -0.40),
-            spot(long - 0.30, -0.42),
-        ];
-        painter.shape(&shell, body.bright(2.6));
-        let core = [
-            spot(0.03, -0.17),
-            spot(0.03, 0.20),
-            spot(long - 0.44, 0.25),
-            spot(long - 0.12, -0.22),
-        ];
-        painter.shape(&core, body.mix(WHITE, 0.90).bright(5.0));
-        // The grip, and a guard like a second small wedge.
+        // Widest right above the hand, and then one long point.
+        let needle = |wide: f32, end: f32| {
+            [
+                spot(0.0, -0.5 * wide),
+                spot(0.0, 0.5 * wide),
+                spot(0.30, wide),
+                spot(long * 0.72, 0.80 * wide),
+                spot(end, 0.0),
+                spot(long * 0.72, -0.80 * wide),
+                spot(0.30, -wide),
+            ]
+        };
+        painter.shape(&needle(0.44, long), body.bright(2.6));
+        painter.shape(&needle(0.24, long - 0.14), body.mix(WHITE, 0.90).bright(5.0));
         let dark = Ink(0.012, 0.010, 0.022, 1.0);
-        painter.taper(spot(-0.34 * size, 0.0), spot(0.02, 0.0), 0.05 * size, 0.09 * size, dark);
-        let guard = [spot(0.10, 0.0), spot(-0.03, 1.05), spot(-0.08, 0.0), spot(-0.01, -0.75)];
-        painter.shape(&guard, body.bright(2.2));
+        painter.taper(spot(-0.36 * size, 0.0), spot(0.0, 0.0), 0.03 * size, 0.07 * size, dark);
+        // Two thin thorns as a guard.
+        for side in [-1.0, 1.0f32] {
+            let thorn = [spot(0.02, 0.0), spot(0.20, 1.25 * side), spot(-0.06, 0.45 * side)];
+            painter.shape(&thorn, body.bright(2.2));
+        }
     }
 
     pub fn paint(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
         // The legs on the far side are darker and behind everything.
-        for (i, power) in [(2, 0.38), (3, 0.38), (4, 0.85), (5, 0.85), (0, 1.0), (1, 1.0)] {
+        for (i, power) in [(2, 0.14), (3, 0.14), (4, 0.36), (5, 0.36), (0, 1.0), (1, 1.0)] {
             paint_limb(painter, self.leg(spider, i), self.bow(), colors, power);
         }
         self.paint_blade(painter, spider, colors);
-        let [near, far] = self.arms(spider);
-        paint_arm(painter, far, colors, 0.55);
-        paint_arm(painter, near, colors, 1.0);
+        for (arm, power) in self.arms(spider).into_iter().zip([1.0, 0.6]) {
+            paint_arm(painter, arm, colors, power);
+        }
         self.paint_shell(painter, spider, colors, 1.0);
     }
 
-    /// The wedge. `power` is how much light there still is in it.
-    fn paint_shell(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors, power: f32) {
-        let at = |x: f32, y: f32| self.place(spider, x, y);
-        let body = rich(colors.body);
-        let ink =
-            |times: f32| Ink(body.0 * times, body.1 * times, body.2 * times, 1.0).bright(power);
-        // A dark line around everything keeps it apart from its own legs.
-        let outline = [
-            at(1.98, -0.48),
-            at(0.80, 0.88),
-            at(-0.25, 1.32),
-            at(-1.20, 0.94),
-            at(-3.45, 1.26),
-            at(-1.25, 0.10),
-            at(-2.15, -0.80),
-            at(0.05, -1.04),
-            at(1.05, -0.94),
-        ];
-        painter.shape(&outline, BLACK.faded(0.85));
-        // The upper side catches the light, and the lower one doesn't.
-        let (nose, ridge) = (at(1.74, -0.42), at(-0.10, 0.00));
-        let lower = [
-            nose,
-            ridge,
-            at(-1.10, 0.20),
-            at(-0.82, -0.18),
-            at(-1.92, -0.70),
-            at(0.05, -0.90),
-            at(1.00, -0.80),
-        ];
-        painter.shape(&lower, ink(0.95));
-        let upper = [
-            (ridge, ink(1.9)),
-            (nose, ink(3.0)),
-            (at(0.76, 0.70), ink(3.0)),
-            (at(-0.25, 1.14), ink(3.4)),
-            (at(-1.10, 0.78), ink(2.6)),
-            (at(-3.25, 1.18), ink(3.8)),
-            (at(-1.10, 0.20), ink(1.7)),
-        ];
-        painter.blend(upper);
-        // The visor, with one thin line of light in it. The bright brow above it
-        // keeps the outline whole.
-        let visor =
-            [at(1.52, -0.30), at(0.78, 0.50), at(0.00, 0.90), at(-0.70, 0.72), at(0.46, 0.00)];
-        painter.shape(&visor, BLACK);
-        let light = rich(colors.tips).mix(WHITE, 0.10).bright(4.5 * power);
-        let line =
-            [(1.32, -0.20, 0.05), (0.62, 0.27, 0.11), (0.02, 0.55, 0.085), (-0.50, 0.68, 0.0)];
-        painter.ribbon(&line.map(|(x, y, wide)| (at(x, y), wide * spider.radius, light)), false);
-        self.paint_marks(painter, spider, colors);
+    /// The outline of the abdomen, as steps around it: a drop that ends in a
+    /// point. `grow` is 1 for its full size.
+    fn drop(&self, spider: &SpiderView, grow: f32) -> [Vec2; 14] {
+        const MIDDLE: Vec2 = Vec2::new(-0.3, 0.1);
+        DROP.map(|spot| self.on_back(spider, MIDDLE + (spot - MIDDLE) * grow))
     }
 
-    /// Cuts in its back, a different number for each player.
-    fn paint_marks(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
-        for i in 0..colors.marks % 4 {
-            let x = -0.66 - 0.26 * i as f32;
-            let (from, to) = (self.place(spider, x, 1.02), self.place(spider, x - 0.20, 0.14));
-            painter.taper(from, to, 0.035, 0.035, BLACK);
+    /// Where a point of the abdomen is. It hangs high at the back.
+    fn on_back(&self, spider: &SpiderView, spot: Vec2) -> Vec2 {
+        let spot = towards(-0.24).rotate(spot) * 1.08;
+        self.place(spider, spot.x - 0.46, spot.y + 0.16)
+    }
+
+    fn paint_shell(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors, power: f32) {
+        let at = |x: f32, y: f32| self.place(spider, x, y);
+        let (body, tips) = (rich(colors.body), rich(colors.tips));
+        let ink = |times: f32| {
+            Ink(body.0 * times * power, body.1 * times * power, body.2 * times * power, 1.0)
+        };
+        // The abdomen: solid color, lighter on the back, with one dark facet
+        // along the belly.
+        painter.shape(&self.drop(spider, 1.15), BLACK.faded(0.85));
+        let shell = self.drop(spider, 1.0);
+        painter.blend(
+            shell.iter().enumerate().map(|(i, at)| (*at, ink(if i < 6 { 2.2 } else { 1.7 }))),
+        );
+        let belly = [self.on_back(spider, Vec2::new(-0.10, -0.34))];
+        let belly: Vec<Vec2> =
+            belly.into_iter().chain(shell[7..].iter().copied()).chain([shell[0]]).collect();
+        painter.shape(&belly, ink(0.48));
+        self.paint_mark(painter, spider, colors, power);
+        // The head is low and sharp. It lies on top, so that its dark outline
+        // keeps it apart from the abdomen.
+        const HEAD: [(f32, f32); 7] = [
+            (1.96, -0.66),
+            (1.44, 0.02),
+            (0.96, 0.24),
+            (0.46, 0.08),
+            (0.46, -0.44),
+            (0.90, -0.64),
+            (1.36, -0.72),
+        ];
+        let head =
+            |grow: f32| HEAD.map(|(x, y)| at(1.05 + (x - 1.05) * grow, -0.22 + (y + 0.22) * grow));
+        painter.shape(&head(1.28), BLACK.faded(0.9));
+        painter.shape(&head(1.0), ink(2.2));
+        // One long slanted eye. A row of small ones turns to dust from afar.
+        let (from, to) = (at(1.80, -0.58), at(1.02, -0.04));
+        painter.taper(from, to, 0.10 * spider.radius, 0.50 * spider.radius, BLACK);
+        let light = tips.mix(WHITE, 0.35).bright(5.0 * power);
+        painter.taper(from, to, 0.02 * spider.radius, 0.25 * spider.radius, light);
+    }
+
+    /// The sharp sign on its back, a different one for each player. Its edge is
+    /// black, because a light on a solid color is hard to see.
+    fn paint_mark(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors, power: f32) {
+        let light = rich(colors.tips).mix(WHITE, 0.45).bright(5.0 * power);
+        // Each part goes from its wide end to its point.
+        let parts: &[[(f32, f32); 2]] = match colors.marks % 4 {
+            // A long slit, like the eye of a cat.
+            0 => &[[(-0.20, 0.14), (0.72, 0.14)], [(-0.20, 0.14), (-1.40, 0.18)]],
+            // A star with four points.
+            1 => &[
+                [(-0.22, 0.14), (0.60, 0.14)],
+                [(-0.22, 0.14), (-1.20, 0.18)],
+                [(-0.22, 0.14), (-0.22, 0.86)],
+                [(-0.22, 0.14), (-0.22, -0.56)],
+            ],
+            // A bolt of lightning.
+            2 => &[[(-0.06, 0.40), (0.70, -0.26)], [(-0.34, -0.10), (-1.24, 0.46)]],
+            // Two arrowheads, one behind the other.
+            _ => &[
+                [(0.56, 0.12), (-0.04, 0.74)],
+                [(0.56, 0.12), (-0.04, -0.46)],
+                [(-0.26, 0.14), (-0.86, 0.66)],
+                [(-0.26, 0.14), (-0.86, -0.28)],
+            ],
+        };
+        let place = |(x, y): (f32, f32)| self.on_back(spider, Vec2::new(x, y));
+        for (grow, ink) in [(1.0, BLACK), (0.0, light)] {
+            for [from, to] in parts {
+                let (from, to) = (place(*from), place(*to));
+                let more = (to - from).normalize_or_zero() * 0.18 * grow * spider.radius;
+                let [start, end] = [0.36 + 0.36 * grow, 0.24 * grow].map(|w| w * spider.radius);
+                painter.taper(from - more * 0.5, to + more, start, end, ink);
+            }
         }
     }
 
@@ -592,10 +645,10 @@ impl Body {
         let blade = &spider.blade;
         let along = (blade.tip - blade.handle).normalize_or_zero();
         painter.taper(
-            blade.handle - along * 0.34,
+            blade.handle - along * 0.36,
             blade.handle,
-            0.05,
-            0.09,
+            0.03,
+            0.07,
             Ink(0.05, 0.05, 0.08, 1.0),
         );
         self.paint_shell(painter, spider, colors, 0.07);
@@ -653,48 +706,34 @@ fn curve([hip, knee, foot]: [Vec2; 3], bow: f32) -> [(Vec2, f32); 9] {
     })
 }
 
-/// A leg like a scythe: hip, knee and foot. `bow` is how much it's bent, from 0
+/// A leg like a needle: hip, knee and foot. `bow` is how much it's bent, from 0
 /// to 1, and `power` is how bright it is.
 pub fn paint_limb(painter: &mut Painter, leg: [Vec2; 3], bow: f32, colors: Colors, power: f32) {
-    const WIDTHS: [f32; 9] = [0.050, 0.064, 0.086, 0.084, 0.076, 0.062, 0.044, 0.024, 0.0];
-    let [hip, knee, foot] = leg;
-    let size = (hip.distance(knee) + knee.distance(foot)) / 1.8;
-    let size = size.clamp(0.6, 1.1);
+    const WIDTHS: [f32; 9] = [0.120, 0.112, 0.092, 0.090, 0.078, 0.062, 0.044, 0.024, 0.0];
     let (body, tips) = (rich(colors.body), rich(colors.tips));
-    let points = curve(leg, 0.11 * bow);
-    // A spike behind the knee.
-    let away = (knee - hip).normalize_or_zero();
-    let side = Vec2::new(-away.y, away.x) * 0.045 * size;
-    let spike =
-        |grow: f32| [knee + side * grow, knee - side * grow, knee + away * 0.17 * grow * size];
+    let points = curve(leg, 0.05 * bow);
     let row = |grow: f32, ink: &dyn Fn(f32) -> Ink| {
         let row = points.iter().zip(WIDTHS);
-        row.map(|((at, share), wide)| (*at, wide * size + grow, ink(*share))).collect::<Vec<_>>()
+        row.map(|((at, share), wide)| (*at, wide + grow, ink(*share))).collect::<Vec<_>>()
     };
-    let dark = BLACK.faded(0.8);
-    painter.ribbon(&row(0.05, &|_| dark), false);
-    painter.shape(&spike(1.35), dark);
+    painter.ribbon(&row(0.05, &|_| BLACK.faded(0.8)), false);
     let light = |share: f32| {
-        let hot = ((share - 0.42) / 0.40).clamp(0.0, 1.0);
-        let own = body.bright(0.9 + 3.2 * share.min(0.3));
-        let ink = own.mix(tips.bright(3.6), hot);
-        ink.bright(power)
+        let hot = ((share - 0.55) / 0.35).clamp(0.0, 1.0);
+        body.bright(1.5 + 4.2 * share.min(0.3)).mix(tips.bright(4.0), hot).bright(power)
     };
     painter.ribbon(&row(0.0, &light), false);
-    painter.shape(&spike(1.0), light(0.25));
 }
 
 fn paint_arm(painter: &mut Painter, arm: [Vec2; 3], colors: Colors, power: f32) {
     let [shoulder, elbow, hand] = arm;
     let body = rich(colors.body);
-    let dark = BLACK.faded(0.8);
     let row = |sizes: [f32; 3], inks: [Ink; 3]| {
         [(shoulder, sizes[0], inks[0]), (elbow, sizes[1], inks[1]), (hand, sizes[2], inks[2])]
     };
-    painter.ribbon(&row([0.13, 0.13, 0.09], [dark; 3]), false);
+    painter.ribbon(&row([0.12, 0.10, 0.08], [BLACK.faded(0.8); 3]), false);
     let inks =
-        [body.bright(1.2 * power), body.bright(2.0 * power), colors.tips.bright(3.0 * power)];
-    painter.ribbon(&row([0.08, 0.085, 0.035], inks), false);
+        [body.bright(1.6 * power), body.bright(2.4 * power), colors.tips.bright(3.2 * power)];
+    painter.ribbon(&row([0.070, 0.055, 0.030], inks), false);
 }
 
 #[cfg(test)]
@@ -743,6 +782,41 @@ mod tests {
             let feet_on_the_floor = body.feet.iter().filter(|foot| foot.at.y < 0.01).count();
             // At a run, three legs always stand.
             assert!(!(30..120).contains(&frame) || feet_on_the_floor >= 3, "{frame}");
+        }
+    }
+
+    #[test]
+    fn a_body_never_gets_thin_while_it_turns() {
+        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16, charge: 0.0 };
+        let mut spider = SpiderView {
+            at: Vec2::ZERO,
+            velocity: Vec2::ZERO,
+            radius: NORMAL,
+            aim: Vec2::X,
+            grip: None,
+            reach: 0.85,
+            web: None,
+            web_range: 20.0,
+            web_wait: 0.0,
+            blade,
+            hits_left: 1,
+            limp: false,
+        };
+        let walls = Walls::new(&[], Vec2::new(60.0, 20.0));
+        let mut body = Body::new(&spider, 1);
+        for frame in 0..600 {
+            // It flies in tight loops, back and forth, and now and then it
+            // stands and looks the other way.
+            let time = frame as f32 / 60.0;
+            spider.velocity = towards(time * 9.0 + (time * 5.0).sin() * 3.0) * 12.0;
+            spider.aim = towards(time * 4.0);
+            spider.grip = (frame / 40 % 3 == 0).then_some((Vec2::ZERO, Vec2::Y));
+            body.update(&spider, &walls, 1.0 / 60.0);
+            let spot = |x: f32, y: f32| body.place(&spider, x, y) / spider.radius;
+            let (long, high) = (spot(1.0, 0.0) - spot(0.0, 0.0), spot(0.0, 1.0) - spot(0.0, 0.0));
+            assert!(long.length() > 0.69 && high.length() > 0.69, "{frame}");
+            // Leaning over makes it thin as well.
+            assert!(long.dot(high).abs() < 0.01, "{frame}");
         }
     }
 }

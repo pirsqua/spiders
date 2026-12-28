@@ -9,6 +9,9 @@ use sim::Vec2;
 const CLOSEST: f32 = 21.0;
 /// Room to leave around everyone.
 const MARGIN: Vec2 = Vec2::new(6.0, 4.4);
+/// What everyone has to have around them right away, whatever the camera was
+/// doing. At the start of a round they can be anywhere.
+const EDGE: f32 = 1.4;
 /// How much of the walls around the room to show.
 const WALLS: f32 = 1.6;
 
@@ -56,6 +59,12 @@ impl Lens {
         self.wide = self.wide.min(widest);
         let middle = middle.clamp(-limit(wanted), limit(wanted));
         self.center += (middle - self.center) * (1.0 - (-3.2 * seconds).exp());
+        if let (Some(low), Some(high)) = (low, high) {
+            let size = high - low + Vec2::splat(EDGE * 2.0);
+            self.wide = self.wide.max(size.x.max(size.y * aspect).min(widest));
+            let half = self.size() / 2.0 - EDGE;
+            self.center = self.center.max(high - half).min(low + half);
+        }
         self.center = self.center.clamp(-limit(self.wide), limit(self.wide));
     }
 
@@ -106,6 +115,17 @@ mod tests {
                 let apart = (spot - lens.center).abs();
                 assert!(apart.cmplt(lens.size() / 2.0 - 0.5).all(), "{spot} in {:?}", lens.size());
             }
+        }
+    }
+
+    #[test]
+    fn a_new_round_starts_with_everyone_in_the_picture() {
+        let mut lens = settled(&[Vec2::new(15.0, 8.0)]);
+        let spots = [Vec2::new(-16.0, -9.0), Vec2::new(-10.0, 8.0)];
+        lens.update(&spots, ROOM, 16.0 / 9.0, 1.0 / 60.0);
+        for spot in spots {
+            let apart = (spot - lens.center).abs();
+            assert!(apart.cmplt(lens.size() / 2.0 - 0.5).all(), "{spot} in {:?}", lens.size());
         }
     }
 

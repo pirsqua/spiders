@@ -607,7 +607,9 @@ impl Body {
     /// The sharp sign on its back, a different one for each player. Its edge is
     /// black, because a light on a solid color is hard to see.
     fn paint_mark(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors, power: f32) {
-        let light = rich(colors.tips).mix(WHITE, 0.45).bright(5.0 * power);
+        // It goes out while no web is ready, so everybody can see who has to wait.
+        let lit = if spider.web_wait > 0.0 { 0.06 } else { 1.0 };
+        let light = rich(colors.tips).mix(WHITE, 0.45).bright(5.0 * power * lit);
         // Each part goes from its wide end to its point.
         let parts: &[[(f32, f32); 2]] = match colors.marks % 4 {
             // A long slit, like the eye of a cat.

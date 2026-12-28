@@ -25,6 +25,7 @@ mod neon;
 mod online;
 mod paint;
 mod pretend;
+mod ready;
 mod recording;
 mod remembered;
 mod replays;

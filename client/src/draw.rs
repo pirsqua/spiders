@@ -9,6 +9,7 @@ use crate::lantern::Lantern;
 use crate::lens::Lens;
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
+use crate::ready::{Charge, paint_next_web};
 use crate::sign::{Score, Sign, paint_score};
 use crate::spider::{Body, Colors};
 use crate::walls::Walls;
@@ -55,6 +56,7 @@ struct Memory {
     web: Option<Vec2>,
     /// Seconds since the web stuck.
     web_age: f32,
+    charge: Charge,
     /// It went down for good, and its legs are gone.
     broken: bool,
 }
@@ -154,6 +156,21 @@ impl Stage {
                     effects.burst(dust(spider, colors_of(i).body, 5, 6.0));
                     let down = spider.at - spider.velocity.normalize_or(Vec2::Y) * 0.7;
                     self.haze.drag(down, 1.8, -spider.velocity * 0.5, 0.8);
+                }
+            }
+            EventKind::Leapt { spider: i, power } => {
+                // It pushes the air away behind it. In front of it nothing
+                // happens, because that's where you look.
+                if let Some(spider) = view.spiders.get(i) {
+                    let Colors { body, tips, .. } = colors_of(i);
+                    let way = (spider.blade.tip - spider.blade.handle).normalize_or_zero();
+                    let at = spider.at - way * 0.6;
+                    let (ink, count) =
+                        (body.mix(WHITE, 0.3).bright(2.6), (2.0 + 8.0 * power) as u32);
+                    let (speed, width, life) = (10.0 + 16.0 * power, 0.04, 0.24);
+                    effects.burst(Burst { at, ink, count, speed, towards: -way, width, life });
+                    effects.ring(at, body.mix(tips, 0.4).bright(1.1), 0.5 + 0.7 * power, 0.20);
+                    self.haze.drag(at, 2.0, -way * 20.0 * power, 0.9);
                 }
             }
             EventKind::Landed { spider: i, speed } if speed > 7.0 => {
@@ -311,22 +328,28 @@ impl Stage {
             let colors = colors(player);
             memory.body.paint_glow(painter, spider, colors);
             self.paint_web(painter, spider, memory, colors);
+            memory.charge.paint_arrows(painter, spider, colors.body);
         }
         for (_, spider, _) in fighters() {
             paint_shade(painter, spider);
         }
         for (player, spider, memory) in fighters() {
             memory.body.paint(painter, spider, colors(player));
+            memory.charge.paint_heat(painter, spider, colors(player).body);
         }
         for (player, spider, _) in fighters().filter(|(_, spider, _)| !spider.limp) {
             let Some(direction) = scene.next_webs.get(player).copied().flatten() else { continue };
             let ink = colors(player).body;
-            for step in 0..4 {
+            // While it charges, the arrowheads take the place of the dots.
+            let dots = if spider.blade.charge > 0.0 { 0 } else { 4 };
+            for step in 0..dots {
                 let dot = spider.at + spider.aim * (3.2 + 0.7 * step as f32);
                 painter.glow(dot, 0.16, ink.bright(1.6 - 0.35 * step as f32));
             }
             if spider.web.is_none() {
-                self.paint_next_web(painter, spider, direction, ink);
+                let distance = self.walls.distance(spider.at, direction, spider.web_range);
+                let end = spider.at + direction * distance;
+                paint_next_web(painter, spider, end, distance < spider.web_range, ink);
             }
         }
     }
@@ -346,7 +369,8 @@ impl Stage {
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories.len() <= i {
                 let body = Body::new(spider, i as u32);
-                self.memories.push(Memory { body, web: None, web_age: 0.0, broken: false });
+                let charge = Charge::default();
+                self.memories.push(Memory { body, web: None, web_age: 0.0, charge, broken: false });
             }
             let memory = &mut self.memories[i];
             // Online, a knockout can turn out not to have happened.
@@ -358,6 +382,7 @@ impl Stage {
             memory.web_age = if memory.web == spider.web { memory.web_age + seconds } else { 0.0 };
             memory.web = spider.web;
             memory.body.update(spider, &self.walls, seconds);
+            memory.charge.update(spider, seconds);
         }
     }
 
@@ -476,18 +501,6 @@ impl Stage {
         }
         painter.glow(anchor, 0.5, colors.body.bright(1.0));
         painter.circle(anchor + back * 0.04, 0.075, WHITE.bright(2.4));
-    }
-
-    /// A small target where the next web would stick, if it's close enough.
-    fn paint_next_web(&self, painter: &mut Painter, spider: &SpiderView, to: Vec2, ink: Ink) {
-        let distance = self.walls.distance(spider.at, to, spider.web_range);
-        let end = spider.at + to * distance;
-        if distance < spider.web_range {
-            painter.ring(end, 0.3, 0.14, ink.mix(WHITE, 0.4).bright(1.4));
-            painter.circle(end, 0.05, ink.mix(WHITE, 0.6).bright(1.6));
-        }
-        let start = spider.at + to * (spider.radius * 1.8).min(distance);
-        painter.beam(start, end, 0.05, ink.bright(0.5), ink.bright(0.12));
     }
 
     /// The middle of the upper edge of the screen, and how big the screen is, in

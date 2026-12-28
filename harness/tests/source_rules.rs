@@ -64,4 +64,12 @@ fn only_the_option_turns_it_on_in_the_game() {
     );
     assert_eq!(places("options.control = "), ["main.rs: \"--control\" => options.control = true,"]);
     assert!(places("control: true").is_empty());
+    // Pretend gamepads belong to the script, and to a test that isn't in the game.
+    let owners = places("PretendPads::default()");
+    assert!(
+        owners
+            .iter()
+            .all(|place| place.starts_with("script.rs") || place.starts_with("evening.rs"))
+    );
+    assert_eq!(owners.len(), 2, "{owners:?}");
 }

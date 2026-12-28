@@ -274,7 +274,8 @@ fn main() {
     .run();
 }
 
-/// Everything that decides what happens, without anything to look at.
+/// Everything that decides what happens, without anything to look at. Tests run
+/// the same (see `evening.rs`).
 fn add_rules(app: &mut App, session: Session, options: Options) {
     app.insert_resource(session)
         .insert_resource(options)
@@ -841,3 +842,8 @@ fn take_pictures(
         exit.write(AppExit::Success);
     }
 }
+
+// It stands down here because a test in `harness/tests/source_rules.rs` reads this
+// file up to the first line like the next one.
+#[cfg(test)]
+mod evening;

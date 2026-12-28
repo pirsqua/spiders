@@ -377,11 +377,14 @@ impl Table for OnScreen<'_> {
 mod tests {
     use super::*;
     use crate::draw::PLAYERS;
+    use crate::evening::Computer;
+    use crate::menu::{Goal, Item};
     use crate::online::{How, Online, Plan};
     use crate::paint::Ink;
     use crate::{Options, read_options, restart, start};
     use bevy::asset::RenderAssetUsages;
     use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+    use harness::control::PadButton;
     use harness::headless::Headless;
     use harness::picture;
 
@@ -566,6 +569,36 @@ mod tests {
         assert_eq!(session.game.sim().frame(), 0);
         let looks = play(&mut session, "{\"do\":\"state\"}\n{\"do\":\"events\"}");
         assert_eq!(looks, [r#"{"ok":true,"match":"online"}"#, r#"{"ok":true,"events":[]}"#]);
+    }
+
+    /// A script can use a pretend gamepad in the menu, but it can't take it along to
+    /// where others play.
+    #[test]
+    fn pretend_gamepads_are_gone_from_the_lobby_on() {
+        let mut computer = Computer::new("pretend");
+        let line = r#"{"do":"pad","pad":3,"hold":["down"]}"#;
+        computer.session_mut().script = Some(Script::new(std::io::Cursor::new(line)));
+        std::thread::sleep(Duration::from_millis(50));
+        computer.wait(0.2);
+        let pads = |computer: &mut Computer| {
+            let world = computer.app.world_mut();
+            world.query::<&Gamepad>().iter(world).count()
+        };
+        assert_eq!(pads(&mut computer), 1);
+        assert_eq!(computer.session_mut().menu.lit(), Some(Item::Open));
+        // This one belongs to a person.
+        computer.plug_in(0);
+        computer.pick(0, Item::Join);
+        computer.pick(0, Item::Address);
+        "127.0.0.1".chars().for_each(|c| computer.pick(0, Item::Key(c)));
+        computer.tap(0, PadButton::Start);
+        assert_eq!(pads(&mut computer), 2);
+        (0..2).for_each(|_| computer.tap(0, PadButton::A));
+        computer.wait(1.0);
+        computer.tap(0, PadButton::A);
+        assert_eq!(*computer.screen(), Screen::Lobby(Goal::Join));
+        computer.wait(0.1);
+        assert_eq!(pads(&mut computer), 1);
     }
 
     #[test]

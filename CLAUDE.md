@@ -49,6 +49,7 @@ cargo run -p harness --release -- control     JSON commands on stdin, answers on
 cargo run -p client --release -- --control    the same commands for the real game [5]
 python3 harness/examples/knockout.py          finds a knockout and takes its picture, a script to copy from [5]
 cargo run -p client --release                 the game [6]
+cargo test -p client evening                  whole evenings with pretend gamepads, without a window [6]
 ```
 
 ## Look at the game yourself
@@ -65,7 +66,7 @@ printf '%s\n' '{"do":"start","players":4,"seed":7,"bots":[0,1,2,3]}' \
 
 - **Begin with the harness.** It's quick, needs no screen, and its plain picture shows where everything is. Use the game (`--control`) for how it looks. On a machine without a screen, put `xvfb-run -a` in front of the script, not in front of the game, because it mixes messages into the answers.
 - **A step is exact.** The same commands give the same hash every time, in both programs. If they don't, that's a desync, so treat it as one.
-- **Menus, joining and pausing need a gamepad**, and `pad` plugs in a pretend one, only in the real game. Give the game a moment between two presses, because here time runs.
+- **Menus, joining and pausing need a gamepad**, and `pad` plugs in a pretend one, only in the real game. Give the game a moment between two presses, because here time runs. `client/src/evening.rs` does the same as a test, so put a bug that you find there.
 
 ```
 (printf '%s\n' '{"do":"pad","pad":0,"hold":["a"]}' '{"do":"pad","pad":0}'; sleep 3; \

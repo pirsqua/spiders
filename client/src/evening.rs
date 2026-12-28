@@ -1,0 +1,461 @@
+//! Whole evenings without a window: gamepads that don't exist go through menus
+//! and matches, on one screen and between two computers. Everything from the
+//! messages of the driver on is the real game.
+
+use crate::controls::{Device, Seats};
+use crate::files::DataFolder;
+use crate::hints::Tool;
+use crate::menu::{Goal, Item, Screen};
+use crate::neon::Eye;
+use crate::pretend::{Driver, PretendPads};
+use crate::{Options, Session, add_rules, start};
+use bevy::clipboard::Clipboard;
+use bevy::ecs::system::SystemState;
+use bevy::input::InputPlugin;
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+use bevy::window::CursorMoved;
+use harness::bots::Bot;
+use harness::control::{Pad, PadButton};
+use sim::{Buttons, Phase};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+
+/// A computer with the game on it. Its folder is gone after the test.
+pub struct Computer {
+    pub app: App,
+    pads: PretendPads,
+    home: PathBuf,
+}
+
+impl Drop for Computer {
+    fn drop(&mut self) {
+        // The last match may still be on its way to the disk.
+        if let Some(mut recording) = self.session_mut().game.recording.take() {
+            recording.finish_and_wait();
+        }
+        let _ = std::fs::remove_dir_all(&self.home);
+    }
+}
+
+impl Computer {
+    /// One round wins a match here, so that nobody has to wait for long.
+    pub fn new(name: &str) -> Self {
+        let home = std::env::temp_dir().join(format!("evening-{}-{name}", std::process::id()));
+        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"), &home.join("data"));
+        let options = Options::default();
+        let mut session = start(&options).unwrap();
+        session.folder = DataFolder::at(home.join("data"));
+        session.remembered = None;
+        session.menu.name = name.into();
+        session.menu.address.clear();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
+            .init_resource::<Clipboard>()
+            .add_message::<CursorMoved>();
+        app.world_mut().spawn(Window::default());
+        app.world_mut().spawn((Camera::default(), GlobalTransform::default(), Eye));
+        add_rules(&mut app, session, options);
+        let mut computer = Computer { app, pads: PretendPads::default(), home };
+        computer.change_feel("wins_needed = 5", "wins_needed = 1");
+        computer.wait(0.5);
+        computer
+    }
+
+    fn session(&self) -> &Session {
+        self.app.world().resource::<Session>()
+    }
+
+    pub fn session_mut(&mut self) -> Mut<'_, Session> {
+        self.app.world_mut().resource_mut::<Session>()
+    }
+
+    fn seats(&self) -> &Seats {
+        self.app.world().resource::<Seats>()
+    }
+
+    pub fn screen(&self) -> &Screen {
+        self.session().menu.screen()
+    }
+
+    fn frame(&self) -> u32 {
+        self.session().shown().sim().frame()
+    }
+
+    fn picture(&mut self) {
+        self.app.update();
+    }
+
+    pub fn wait(&mut self, seconds: f32) {
+        for _ in 0..(seconds * 60.0) as u32 {
+            self.picture();
+        }
+    }
+
+    /// Someone holds a gamepad like this from now on. Nothing pulls it out.
+    fn hold(&mut self, number: usize, pad: Option<Pad>) {
+        self.pads.hold(number, pad);
+        let world = self.app.world_mut();
+        let mut state = SystemState::<Driver>::new(world);
+        self.pads.send(&mut state.get_mut(world).unwrap());
+        state.apply(world);
+        self.picture();
+    }
+
+    pub fn plug_in(&mut self, number: usize) {
+        self.hold(number, Some(Pad::default()));
+    }
+
+    fn pull_out(&mut self, number: usize) {
+        self.hold(number, None);
+    }
+
+    pub fn tap(&mut self, number: usize, button: PadButton) {
+        self.hold(number, Some(Pad { hold: vec![button], ..Pad::default() }));
+        self.plug_in(number);
+    }
+
+    /// Moves the light to an item and picks it.
+    pub fn pick(&mut self, number: usize, item: Item) {
+        for _ in 0..50 {
+            if self.session().menu.lit() == Some(item) {
+                return self.tap(number, PadButton::A);
+            }
+            let is_keypad = self.session().menu.keypad_width().is_some();
+            self.tap(number, if is_keypad { PadButton::Right } else { PadButton::Down });
+        }
+        panic!("{item:?} isn't on {:?}", self.screen());
+    }
+
+    fn change_feel(&mut self, from: &str, to: &str) {
+        let path = self.home.join("data/feel.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "{from}");
+        std::fs::write(&path, text.replace(from, to)).unwrap();
+        // The game asks when a file was saved, and tests are quick.
+        self.session_mut().folder.forget();
+    }
+
+    /// Two people sit down with these gamepads and begin.
+    fn begin_here(&mut self, numbers: &[usize]) {
+        self.pick(numbers[0], Item::PlayHere);
+        for number in numbers {
+            self.tap(*number, PadButton::A);
+        }
+        self.wait(1.0);
+        self.tap(numbers[0], PadButton::Start);
+        assert_eq!(*self.screen(), Screen::Closed);
+    }
+
+    /// What a bot would do with a gamepad.
+    fn let_bot_play(&mut self, bot: &mut Bot, number: usize, player: usize) {
+        let input = bot.next(&self.session().shown().view(), player);
+        let buttons = [
+            (Buttons::JUMP, PadButton::LB),
+            (Buttons::WEB, PadButton::RB),
+            (Buttons::USE, PadButton::RT),
+        ];
+        let held = buttons.iter().filter(|(button, _)| input.holds(*button));
+        let hold = held.map(|(_, button)| *button).collect();
+        let webs = input.holds(Buttons::WEB);
+        let walk = sim::Vec2::new(f32::from(input.move_x), f32::from(input.move_y)) / 127.0;
+        let left = if webs { input.web_direction() } else { walk };
+        self.hold(number, Some(Pad { hold, left, right: input.aim_direction() }));
+    }
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let (path, to) = (entry.path(), to.join(entry.file_name()));
+        if path.is_dir() {
+            copy(&path, &to);
+        } else {
+            std::fs::copy(path, to).unwrap();
+        }
+    }
+}
+
+#[test]
+fn an_evening_on_one_couch() {
+    let mut couch = Computer::new("couch");
+    assert_eq!(couch.session().tool, Tool::Keyboard);
+    couch.plug_in(0);
+    couch.plug_in(1);
+    assert_eq!(couch.session().tool, Tool::Xbox, "nobody has used anything yet");
+
+    // The press that opens a screen does nothing on it.
+    couch.tap(0, PadButton::A);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::JoinHere, 0));
+    couch.tap(0, PadButton::Start);
+    couch.tap(0, PadButton::A);
+    assert_eq!(*couch.screen(), Screen::JoinHere, "a second press at once isn't meant so");
+    couch.tap(1, PadButton::A);
+    couch.tap(1, PadButton::B);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::JoinHere, 1));
+    couch.tap(1, PadButton::A);
+    couch.wait(1.0);
+    // Someone without a seat goes back, and next time everyone joins again.
+    couch.tap(6, PadButton::B);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::Start, 0));
+    couch.pick(0, Item::PlayHere);
+    couch.tap(0, PadButton::A);
+    couch.tap(1, PadButton::A);
+    couch.wait(1.0);
+
+    // The button that begins the match is still down when it runs.
+    let held = Pad { hold: vec![PadButton::A], ..Pad::default() };
+    couch.hold(0, Some(held));
+    assert_eq!(couch.session().game.players(), 2);
+    couch.wait(0.9);
+    let at = |couch: &Computer| couch.session().shown().view().spiders[0].at;
+    let start = at(&couch);
+    for _ in 0..60 {
+        couch.picture();
+        assert!((at(&couch) - start).length() < 0.1, "it jumped");
+    }
+    assert_eq!(couch.session().game.phase(), Phase::Fight);
+
+    // Bots play with the gamepads until somebody has won.
+    let mut bots = [Bot::new(1), Bot::new(2)];
+    for _ in 0..60 * 120 {
+        for (player, bot) in bots.iter_mut().enumerate() {
+            couch.let_bot_play(bot, player, player);
+        }
+        if matches!(couch.session().game.phase(), Phase::MatchOver { .. }) {
+            break;
+        }
+    }
+    assert!(matches!(couch.session().game.phase(), Phase::MatchOver { .. }));
+    couch.plug_in(0);
+    couch.tap(0, PadButton::Start);
+    assert!(couch.session().over_for > 0.0, "the result stays for a moment");
+    couch.wait(1.5);
+    couch.plug_in(7);
+    couch.tap(7, PadButton::A);
+    couch.tap(0, PadButton::Start);
+    assert_eq!((couch.session().game.players(), couch.frame() < 10), (3, true));
+
+    couch.tap(0, PadButton::Select);
+    couch.pick(1, Item::LeaveMatch);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::Start, 0));
+    // The match has been written down, and one can watch it.
+    couch.wait(0.5);
+    couch.pick(1, Item::Replays);
+    assert!(!couch.session().menu.replays.is_empty());
+    couch.tap(1, PadButton::A);
+    assert!(couch.session().watching.is_some());
+    couch.wait(3.0);
+    let before = couch.frame();
+    couch.tap(1, PadButton::Left);
+    assert!(couch.frame() < before);
+    couch.tap(1, PadButton::B);
+    assert_eq!(*couch.screen(), Screen::Replays);
+}
+
+#[test]
+fn a_match_waits_for_a_lost_gamepad() {
+    let mut couch = Computer::new("lost");
+    (0..3).for_each(|number| couch.plug_in(number));
+    couch.begin_here(&[0, 1]);
+    couch.wait(2.0);
+    couch.pull_out(1);
+    assert_eq!((couch.screen(), couch.seats().lost()), (&Screen::Paused, vec![1]));
+    let frame = couch.frame();
+    couch.wait(1.0);
+    assert_eq!(couch.frame(), frame);
+
+    // It comes back, and somebody says when to go on.
+    couch.plug_in(1);
+    assert_eq!((couch.screen(), couch.seats().lost()), (&Screen::Paused, vec![]));
+    couch.tap(1, PadButton::Start);
+    couch.wait(0.5);
+    assert!(couch.frame() > frame);
+
+    // The next time it stays away, and the third one plays on for it.
+    couch.pull_out(1);
+    couch.tap(2, PadButton::A);
+    assert_eq!((couch.screen(), couch.seats().lost()), (&Screen::Paused, vec![]));
+    couch.tap(2, PadButton::A);
+    assert_eq!(*couch.screen(), Screen::Closed);
+    let at = couch.session().shown().view().spiders[1].at;
+    couch.hold(2, Some(Pad { left: sim::Vec2::X, ..Pad::default() }));
+    couch.wait(0.3);
+    assert!((couch.session().shown().view().spiders[1].at - at).length() > 0.5);
+    couch.plug_in(2);
+
+    // Without anyone for it, the match can go on all the same. But the next one
+    // asks again.
+    couch.pull_out(2);
+    couch.tap(0, PadButton::Start);
+    couch.wait(0.5);
+    assert_eq!((couch.screen(), couch.seats().lost()), (&Screen::Closed, vec![1]));
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::Restart);
+    assert_eq!(*couch.screen(), Screen::Paused);
+}
+
+#[test]
+fn someone_who_comes_late_asks_first() {
+    let mut couch = Computer::new("late");
+    (0..3).for_each(|number| couch.plug_in(number));
+    // Alone against a spider that stands still, until a second one sits down.
+    couch.begin_here(&[0]);
+    couch.wait(2.0);
+    let frame = couch.frame();
+    couch.tap(1, PadButton::A);
+    assert_eq!(couch.seats().devices.len(), 2);
+    assert!(couch.frame() > frame, "the match went on");
+    // A third one would need a new match, and a stray press doesn't begin one.
+    couch.tap(2, PadButton::A);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::Closed, 2));
+    assert!(couch.session().hint.is_some());
+    couch.tap(2, PadButton::Start);
+    assert_eq!(couch.session().menu.lit(), Some(Item::OneMore));
+    couch.tap(2, PadButton::A);
+    assert_eq!((couch.screen(), couch.session().game.players()), (&Screen::Closed, 3));
+    // Those who play don't get asked.
+    couch.tap(0, PadButton::Start);
+    assert_eq!(couch.session().menu.lit(), Some(Item::GoOn));
+}
+
+#[test]
+fn another_window_pauses_the_match() {
+    let mut couch = Computer::new("focus");
+    couch.plug_in(0);
+    couch.begin_here(&[0]);
+    let focus = |couch: &mut Computer, focused| {
+        let world = couch.app.world_mut();
+        world.query::<&mut Window>().single_mut(world).unwrap().focused = focused;
+        couch.picture();
+    };
+    focus(&mut couch, false);
+    assert_eq!(*couch.screen(), Screen::Paused);
+    // A gamepad also works without the focus.
+    couch.tap(0, PadButton::Start);
+    couch.wait(0.5);
+    assert_eq!(*couch.screen(), Screen::Closed);
+}
+
+#[test]
+fn the_feel_file_counts_at_once_and_a_typo_changes_nothing() {
+    let mut couch = Computer::new("feel");
+    couch.plug_in(0);
+    couch.begin_here(&[0]);
+    let first = couch.session().game.data().hash();
+    couch.change_feel("gravity    = 20.0", "gravity    = 9.0");
+    couch.wait(0.5);
+    let second = couch.session().game.data().hash();
+    assert_ne!(first, second);
+    couch.change_feel("gravity    = 9.0", "gravity    = 9.O");
+    couch.wait(0.5);
+    assert!(couch.session().problem.as_ref().unwrap().contains("feel.toml, line"));
+    assert_eq!(couch.session().game.data().hash(), second);
+    // Also in the next match, and while one stands still.
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::Restart);
+    couch.wait(0.5);
+    assert_eq!(couch.session().game.data().hash(), second);
+    assert!(couch.session().problem.is_some());
+    couch.tap(0, PadButton::Start);
+    couch.change_feel("gravity    = 9.O", "gravity    = 20.0");
+    couch.wait(0.5);
+    assert_eq!(couch.session().game.data().hash(), first);
+    assert!(couch.session().problem.is_none());
+}
+
+/// Pictures on both computers in turn, until something has happened.
+fn until(both: &mut [Computer; 2], what: &str, done: impl Fn(&[Computer; 2]) -> bool) {
+    for _ in 0..60 * 60 {
+        if done(both) {
+            return;
+        }
+        both.iter_mut().for_each(Computer::picture);
+        // The packets between them are real.
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let screens = both.each_ref().map(Computer::screen);
+    panic!("not after a long time either: {what}, but {screens:?}");
+}
+
+fn is_playing(computer: &Computer) -> bool {
+    computer.session().online.as_ref().is_some_and(|online| online.is_playing())
+}
+
+#[test]
+fn an_evening_between_two_homes() {
+    let mut both = [Computer::new("Ann"), Computer::new("Bo")];
+    // Other tests may run at the same time, so it takes a port that's free. It has
+    // to be the same one after the match.
+    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    both[0].session_mut().menu.port = free;
+    both.iter_mut().for_each(|computer| computer.plug_in(0));
+    let [ann, bo] = &mut both;
+    ann.pick(0, Item::Open);
+    ann.pick(0, Item::Next);
+    ann.tap(0, PadButton::A);
+    ann.wait(1.0);
+    ann.tap(0, PadButton::A);
+    assert_eq!(*ann.screen(), Screen::Lobby(Goal::Open));
+
+    bo.pick(0, Item::Join);
+    bo.pick(0, Item::Address);
+    for c in format!("127.0.0.1:{free}").chars() {
+        bo.pick(0, Item::Key(c));
+    }
+    bo.tap(0, PadButton::Start);
+    assert_eq!(bo.session().menu.lit(), Some(Item::Next));
+    bo.tap(0, PadButton::A);
+    bo.tap(0, PadButton::A);
+    bo.wait(1.0);
+    bo.tap(0, PadButton::A);
+    assert_eq!(*bo.screen(), Screen::Lobby(Goal::Join));
+    // Guests who press buttons while they wait stay where they are.
+    bo.tap(0, PadButton::A);
+
+    until(&mut both, "everyone is there", |both| {
+        both[0].session().online.as_ref().unwrap().can_start()
+    });
+    both[0].tap(0, PadButton::A);
+    until(&mut both, "the match runs", |both| both.iter().all(is_playing));
+
+    // Bo's gamepad is gone, and nobody waits for that.
+    both[1].pull_out(0);
+    let frame = both[1].frame();
+    until(&mut both, "the match goes on", |both| both[1].frame() > frame + 60);
+    assert_eq!((both[1].screen(), both[1].seats().lost()), (&Screen::Closed, vec![0]));
+    both[1].plug_in(5);
+    both[1].tap(5, PadButton::A);
+    assert!(both[1].seats().lost().is_empty());
+    // Start asks before it leaves, and the match goes on meanwhile.
+    both[1].tap(5, PadButton::Start);
+    assert_eq!(*both[1].screen(), Screen::Leave);
+    both[1].tap(5, PadButton::Start);
+    assert_eq!(*both[1].screen(), Screen::Closed);
+
+    let mut bots = [Bot::new(3), Bot::new(4)];
+    for _ in 0..60 * 120 {
+        both[0].let_bot_play(&mut bots[0], 0, 0);
+        both[1].let_bot_play(&mut bots[1], 5, 1);
+        std::thread::sleep(Duration::from_millis(1));
+        if !both.iter().any(is_playing) {
+            break;
+        }
+    }
+    until(&mut both, "both are in the lobby again", |both| {
+        let in_lobby = |it: &Computer| matches!(it.screen(), Screen::Lobby(_));
+        both.iter().all(in_lobby) && both[0].session().online.as_ref().unwrap().can_start()
+    });
+    let seats = &both[1].seats().devices;
+    assert!(matches!(seats[..], [Device::Gamepad(_)]), "the same gamepad still plays");
+
+    // Bo has had enough.
+    both[1].tap(5, PadButton::B);
+    assert_eq!(*both[1].screen(), Screen::Start);
+    until(&mut both, "Ann is alone in the lobby", |both| {
+        !both[0].session().online.as_ref().unwrap().can_start()
+    });
+}

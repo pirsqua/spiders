@@ -479,6 +479,7 @@ The menu has five entries: play here, open, join, watch a replay, quit. Two spid
 - `recording.rs` writes replays, and `replays.rs` reads them for the list.
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
+- `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
 - `score.rs` puts names and pings under the score. `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name and address in `online.txt`, next to `data`.
 
 How it behaves, and why:
@@ -571,7 +572,7 @@ Single frames, slow motion and live feel values are there from the first version
 | 3 | `net` with netspike ported, CI, and a client with a menu and a lobby. **Built. What's missing is the match between two homes.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
 | 4 | Replays. **Built.** | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness. **Built**, in the game as well. | Every command in section 9 has a test, and a script plays a match, finds a knockout and takes its picture. |
-| 6 | The finished first client. **Built. Real gamepads and a Steam Deck still have to show it.** | You can fight with two gamepads and tune the feel file while playing. A lost gamepad ends nothing. |
+| 6 | The finished first client. **Built. Real gamepads and a Steam Deck still have to show it.** | You can fight with two gamepads and tune the feel file while playing. A lost gamepad ends nothing, and tests play whole evenings with pretend ones. |
 | 7 | The first full versus version (section 13) | Gets split into smaller steps when it starts, one feature at a time. |
 
 From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, and that runs too (`net/tests/sync_test.rs`).

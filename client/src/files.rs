@@ -86,3 +86,11 @@ impl DataFolder {
         files
     }
 }
+
+#[cfg(test)]
+impl DataFolder {
+    /// A copy that a test can change.
+    pub fn at(path: PathBuf) -> Self {
+        DataFolder { path, seen: (None, 0) }
+    }
+}

@@ -88,6 +88,38 @@ lobby then shows the address with the port behind it.
 A red box around a name means that nothing is coming from that player. After two
 seconds of that, the match goes on without them.
 
+## Watch a match again
+
+Every match is recorded by itself, here and online. Pick **Watch a replay** in the menu.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Play or pause | Space | A |
+| 5 seconds back or forward | Left, Right | D-pad left, right |
+| One frame back or forward | `,` and `.` | Triggers |
+| Last or next knockout | B, N | Bumpers |
+| Slower or faster | Down, Up | D-pad down, up |
+| Back to the list | Esc | B |
+
+The mouse works too: click the buttons, or drag along the time bar. The marks on
+it are knockouts, in the color of whoever went down.
+
+The files are in the folder `replays`, next to `data`. The last 30 stay. Rename
+one to keep it for good.
+
+**Something went wrong in a match?** Send its file from `replays`. With it, the match
+can be played again exactly as it was, frame by frame. A replay holds the players'
+names, everything they pressed and a copy of your data files, but no network
+addresses. To open one that somebody sent you, give it another name and put it into your
+`replays` folder. It only plays right in the same version of the game, and it says so
+if yours is another one.
+
+To check one without the game:
+
+```
+cargo run -p harness --release -- verify replays
+```
+
 ## Change how it feels
 
 Open `data/feel.toml` in any text editor while the game is running. Change a

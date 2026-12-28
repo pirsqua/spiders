@@ -7,7 +7,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - A physics brawler for 1 to 4 players with web swinging, blades and guns. Several modes later, versus first. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
 - Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
-- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Current milestones: **2c, the rest of the movement**, and **3, netplay**. `net` is built and the client uses it. A match between two homes is still to be tried.
+- Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Built so far: 1 to 4. The owner still has to try the movement (2c) and a match between two homes (3). Next: **5, the harness**, which can already record and verify replays.
 
 ## Rules that are never broken
 
@@ -42,7 +42,9 @@ cargo test --workspace                        all tests [2]
 cargo clippy --workspace -- -D warnings       lints, including the banned calls [2]
 cargo test -p net --test connections -- --nocapture      several machines on bad networks, with numbers [3]
 cargo run -p net --release --bin bot_match -- open ...    bots on a real network, see DESIGN.md section 7 [3]
-cargo run -p harness --release -- verify X    check a replay against its hashes [4]
+cargo run -p harness --release -- verify X    check replays against their hashes, X is a file or a folder [4]
+cargo run -p harness --release -- record X seed=7 players=4 seconds=60    a replay of a match between bots [4]
+cargo run -p client --release -- --replay X   watch a replay [4]
 cargo run -p harness --release -- debug       JSON commands on stdin, answers on stdout [5]
 cargo run -p client --release                 the game, rough version [2b], finished [6]
 ```
@@ -60,7 +62,8 @@ If a test is flaky, treat it as a real desync until you've proved otherwise.
 ## When something goes wrong
 
 - **Hashes differ between systems:** find the first differing frame, then the first differing body or field. Look for new maths calls, a new Rapier feature, unordered loops or state that isn't saved.
-- **A bug needs reproducing:** ask for the replay, or record one with the harness. Attach it to the fix as a test.
+- **A bug needs reproducing:** ask for the replay, or record one with the harness. Every match is in the folder `replays`. Attach it to the fix as a test. Its names and data files get public with it, so ask before you commit one from a real match.
+- **You change the match setup, the inputs or anything else that's stored in a replay:** raise `FORMAT` in `sim/src/replay/mod.rs`, so that older files get a clear answer.
 - **You need a newer Rust, Rapier or GGRS:** make it a separate change. It can alter every match and retire old replays.
 
 ## Style

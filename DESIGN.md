@@ -4,7 +4,7 @@ A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
-Status: milestones 1, 2 and 2b are done. The rest of the movement (2c) is built and tuned toward measured footage (section 5), and waits for the owner to try it. Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. The rest of the movement (2c) is built and tuned toward measured footage (section 5), and waits for the owner to try it. Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Replays (4) are built. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -62,7 +62,7 @@ The rest of this document already follows each of these six.
 |---|---|---|
 | `sim` | Physics, spiders, weapons, rules, random numbers, state hash, data types, replay format | Bevy, GGRS, files, clock, threads, `std` |
 | `net` | Rollback session, transports, lobby, and tests on bad connections | Bevy, game rules, files, the clock |
-| `harness` | Bots, debug commands, plain pictures | Bevy, game rules |
+| `harness` | Checking and recording replays, bots, later debug commands and plain pictures | Bevy, game rules |
 | `client` | Window, drawing, sound, gamepads, watching the feel file | Any decision that affects the match |
 
 If a value can change who wins, it lives in `sim`. The client can be deleted and the game still runs in the harness.
@@ -134,6 +134,8 @@ sim.view() -> View            // positions, webs, scores: plain numbers to draw
 sim.room(), sim.solids()      // the size and the boxes of the map
 sim.events() -> &[Event]      // web stuck, blade clash, knockout
 sim.reload(&GameData)         // new feel values, offline only
+
+Recorder, Replay, Playback    // section 8
 ```
 
 `MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the map and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice.
@@ -314,7 +316,7 @@ Two, three and eight machines and a couch with two friends online stay in sync a
 
 - **Someone drops:** their last packets may have reached some of us and not others. So everyone stops listening to them, says how many frames of their inputs they have, and passes on what someone else lacks. Once all agree, that player's input is the "has left" bit from the same frame on for everyone. Their spider goes limp and the others keep playing. The frame is always the latest one that anybody has, so nothing that was final ever changes.
 - **Two machines lose each other** while the rest still reaches both: the rest agrees on one of them to go, and that one is told. In a match with four or more it can hit both.
-- **A desync is found:** the match stops with a clear message that names the frames, and `net` hands over a report as bytes: build, setup, both hashes, the state at the last good and the first bad frame, and all inputs in between. That's enough to play the piece again. The client writes it into the folder `reports`, next to `data`, and says so.
+- **A desync is found:** the match stops with a clear message that names the frames, and `net` hands over a report as bytes: build, setup, both hashes, the state at the last good and the first bad frame, and all inputs in between. That's enough to play the piece again. The client writes it into the folder `reports`, next to `data`, with the replay of the whole match beside it, and says so.
 - **Bad connection:** the client shows the ping at each name. It turns yellow above 180 ms, and the name gets a red box when nothing has come for 0.35 seconds.
 - **Only one player is left:** the match ends, because there's nobody to beat.
 - **Not built yet: coming back.** Someone who dropped out can't rejoin at the start of the next round. It needs a new session from a shared snapshot. Joining in the middle of a round isn't something GGRS does.
@@ -346,29 +348,50 @@ The client may see a hit that turns out not to have happened. A sound is reporte
 
 ## 8. Replays
 
+The setup, the data files and everyone's inputs decide a match, so a replay holds exactly that, and hashes to check it. The format, writing, reading and playing are in `sim/src/replay`, bytes only. The client and the harness read and write the files.
+
 ```
-header      format version, build version, compiler, target
-match       seed, mode, map, players, modifiers
-data        a copy of every data file used
-inputs      one entry per frame, only what changed, compressed
-hashes      one every 60 frames, plus the last frame
-changes     hot reloads: frame and new values
+mark       "SPREPLAY" and the number of the format
+start      build, compiler, target, date, names, match setup, a copy of every data file
+play       up to 60 frames of inputs, and the hash after the last one      again and again
+reload     new data files, used from this frame on
+end        number of frames, and who won
 ```
 
-At 6 bytes per player per frame, a five-minute match for four is about 430 KB before compression.
+- **It grows part by part.** A part is complete after every second, before a live reload and at the end. Each one has its length and two hashes in front. If the game crashes, the end is missing, and everything before it still plays.
+- **A changed byte is caught**, wherever it is, because the hashes of its part don't fit anymore. An input that was changed together with these hashes is caught when it's played, by the hash of the state.
+- **Files get sent around**, so a broken one, or one that was made to do harm, has to give a sentence and never a crash. At most 64 MB, 4 hours and 256 players get read, and nothing is reserved because a file claims to be big. Tests change every byte, cut off the file everywhere, and put nonsense into parts with the right hashes.
+- **Inputs are small.** For each frame there's one byte per player that says which of their eight input bytes are new, and then those. Frames in which nobody changes anything are only counted. Five minutes with four bots take about 200 KB. If all four turn both sticks in every frame, it's 480 KB.
+- **What isn't in it:** network addresses. What is: the players' names and the data files. The menu says so where people pick the files.
 
-- **Always on.** The last matches are kept, so a bug that just happened is already saved.
-- **Verify:** play it back and compare hashes. The first difference is reported by frame.
-- **Seek:** playback keeps a snapshot every 5 seconds and re-runs from the nearest one. By the timings above, that takes well under a tenth of a second.
-- **Old builds:** a replay is only exact on the build that made it. Opening one from another build says so first, and shows where it drifts.
+### Playing it
+
+- **Two copies of the match run.** One is what you see. The other one runs ahead once, leaves a snapshot every 5 seconds, compares the hashes and notes the knockouts. The client gives it 4 ms per picture, so it needs a second or two for a whole match.
+- **A jump** loads the nearest snapshot and plays the rest. In a match of five minutes with four players that takes 3 ms on average and 8 ms at most on the test machine. Jumping to the end before the second copy has got there takes a third of a second.
+- **Verify** plays all of it and names the last frame that was the same and the first one that wasn't. There's a hash every 60 frames, so the mistake is in between.
+- **Other builds:** a replay is only exact with the rules that made it. A short trial match, the same as before an online match, shows whether they're different now. Then it says so first, and shows from where on it's another match.
+
+### Recording
+
+- **Every match is recorded**, on one computer and online, from every computer. Not the fight behind the menu, and nothing that's over within 3 seconds.
+- **Online, only final frames count.** Guesses never get in. The recording ends one second after somebody has won, because every computer has that much for sure. So all replays of a match hold the same inputs and hashes, and end in the same frame.
+- **Files** are in the folder `replays`, next to `data`, and the last 30 stay. The name is date and time in UTC, because Rust can't tell the time zone. The menu says "5 minutes ago" instead. A renamed file is never deleted.
+- **A thread does the writing**, every 3 seconds. When the disk is full or can't be written, there's a message and the match goes on.
 
 ## 9. Harness
 
-The harness is how agents and CI play the game without a screen.
+The harness is how agents and CI play the game without a screen. Two commands exist, each in its own file:
 
-- **Bots** press buttons from a seeded generator. They're input sources, so the sim can't tell them from people.
+```
+cargo run -p harness --release -- verify FILE...         plays replays again, fails if one goes differently
+cargo run -p harness --release -- record FILE seed=7 players=4 seconds=60        lets bots play and writes a replay
+```
+
+`verify` also takes a folder. CI records a match on Linux and verifies it on every other system.
+
+- **Bots** press buttons from a seeded generator and go for the nearest other spider. They're input sources, so the sim can't tell them from people.
 - **Bad-network tests** and the **hashes that CI compares** came before the harness, so they're in `net/tests` and `sim/tests/same_result.rs`.
-- **Debug control** takes one JSON command per line and answers with one line:
+- **Debug control** comes next. It takes one JSON command per line and answers with one line:
 
 | Command | Does |
 |---|---|
@@ -390,13 +413,15 @@ On one computer, two spiders are in from the start, and any device joins by pres
 
 ### Menu and online play
 
-The menu has four entries: play here, open, join, quit. Two spiders fight behind it on their own. The files, all in `client/src`:
+The menu has five entries: play here, open, join, watch a replay, quit. Two spiders fight behind it on their own. The files, all in `client/src`:
 
 - `menu.rs` knows the screens and how a press leads from one to the next. It has no graphics, so tests can walk through it.
 - `hands.rs` turns keys, gamepads and the mouse into such presses. `menu_screen.rs` draws the result.
 - `flow.rs` does what someone picked, and follows what happens online.
 - `online.rs` holds the online match: it opens or joins, and turns every way it can end into a sentence.
-- `shown.rs` is what the drawing code asks for the match on the screen. It doesn't know whether that one is local or online.
+- `shown.rs` is what the drawing code asks for the match on the screen. It doesn't know whether that one is local, online or a replay.
+- `recording.rs` writes replays, and `replays.rs` reads them for the list.
+- `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
 - `score.rs` puts names and pings under the score. `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name and address in `online.txt`, next to `data`.
 
 How it behaves, and why:
@@ -407,6 +432,8 @@ How it behaves, and why:
 - **Files that change on disk** don't count until the match is over, or the computers would drift apart.
 - **No pause, slow motion or single frames online.** Esc asks before it leaves, and the match goes on meanwhile.
 - **A winner is named only once that's certain.** The spiders on the screen may be a guess for a few frames, a result never is.
+
+**After a jump in a replay**, the drawing forgets everything that was flying around, and only shows who's down. Sparks and sounds come from frames that get played, never from ones that are skipped.
 
 For tests there are options, described at `Options` in `main.rs`. `--open` or `--join` with `--demo` play whole matches without anybody at the keyboard. After every 600 frames each copy prints a number, and all copies have to print the same ones.
 
@@ -483,7 +510,7 @@ Pause, single frames, slow motion and live feel values are there from the first 
 | 2b | A rough playable client: two players on one screen, a first neon look, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
 | 2c | The rest of the movement, after the owner's first notes on the swing: a wait between webs that grows with every web in the air and resets on landing, and a charged leap | Both have their numbers in the feel file and a test, and the owner likes them. They come before netplay because they change how moving feels. |
 | 3 | `net` with netspike ported, CI, and a client with a menu and a lobby. **Built. What's missing is the match between two homes.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
-| 4 | Replays | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
+| 4 | Replays. **Built.** | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
 | 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. It takes the harness commands. |
 | 7 | The first full versus version (section 13) | Gets split into smaller steps when it starts, one feature at a time. |

@@ -29,7 +29,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A match that every system plays again and compares. It's recorded once, so
+  # they all have to agree with this one, not only with themselves.
+  recorded-match:
+    if: ${{ !inputs.windows_game }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo run -p harness --release -- record bots.replay players=4 seconds=180
+      - uses: actions/upload-artifact@v7
+        with:
+          name: recorded-match
+          path: bots.replay
+          if-no-files-found: error
+          retention-days: 7
+
   same-result:
+    needs: recorded-match
     if: ${{ !inputs.windows_game }}
     strategy:
       fail-fast: false
@@ -41,9 +58,13 @@ jobs:
       - uses: actions/checkout@v6
       # The matches in sim/tests/same_result.rs have known numbers. If this
       # system plays them differently, the test fails. The tests in net play
-      # online matches between several machines, all on this one. Neither needs
-      # the graphics.
-      - run: cargo test -p sim -p net --release
+      # online matches between several machines, all on this one. None of this
+      # needs the graphics.
+      - run: cargo test -p sim -p net -p harness --release
+      - uses: actions/download-artifact@v8
+        with:
+          name: recorded-match
+      - run: cargo run -p harness --release -- verify bots.replay
 
   windows-game:
     if: inputs.windows_game

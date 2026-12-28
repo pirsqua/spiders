@@ -48,18 +48,82 @@ impl Ink {
     }
 }
 
-#[derive(Default)]
 pub struct Painter {
     pub corners: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 4]>,
+    /// How much a corner needs light from outside, and which way it faces.
+    pub lit: Vec<[f32; 2]>,
     pub triangles: Vec<u32>,
+    /// Goes to every corner from now on.
+    now_lit: [f32; 2],
+}
+
+/// Shines by itself.
+const NEON: [f32; 2] = [0.0, 9.0];
+
+impl Default for Painter {
+    fn default() -> Self {
+        Painter {
+            corners: Vec::new(),
+            colors: Vec::new(),
+            lit: Vec::new(),
+            triangles: Vec::new(),
+            now_lit: NEON,
+        }
+    }
 }
 
 impl Painter {
     pub fn clear(&mut self) {
         self.corners.clear();
         self.colors.clear();
+        self.lit.clear();
         self.triangles.clear();
+        self.now_lit = NEON;
+    }
+
+    /// From here on, shapes shine by themselves.
+    pub fn neon(&mut self) {
+        self.now_lit = NEON;
+    }
+
+    /// From here on, shapes only show as far as light falls on them. `out` is
+    /// the way they face, for things with a side towards the light.
+    pub fn needs_light(&mut self, out: Option<Vec2>) {
+        self.now_lit = [1.0, out.map_or(9.0, |out| out.y.atan2(out.x))];
+    }
+
+    fn corner(&mut self, at: Vec2, ink: Ink) {
+        self.corners.push([at.x, at.y, 0.0]);
+        self.colors.push([ink.0, ink.1, ink.2, ink.3]);
+        self.lit.push(self.now_lit);
+    }
+
+    /// Light on its way to the light picture: a fan around the lamp. `rays` go
+    /// from the lamp to where its light ends.
+    pub fn lamp(&mut self, at: Vec2, reach: f32, ink: Ink, rays: &[Vec2]) {
+        let first = self.corners.len() as u32;
+        self.now_lit = [0.0, 0.0];
+        self.corner(at, ink);
+        for ray in rays {
+            self.now_lit = [ray.x / reach, ray.y / reach];
+            self.corner(at + *ray, ink);
+        }
+        let count = rays.len() as u32;
+        for i in 0..count {
+            self.triangles.extend([first, first + 1 + i, first + 1 + (i + 1) % count]);
+        }
+    }
+
+    /// A strip of light with the same strength everywhere, as a share of the
+    /// strongest from 0 to 1.
+    pub fn sunbeam(&mut self, corners: [(Vec2, f32); 4], ink: Ink) {
+        let first = self.corners.len() as u32;
+        for (at, weaker) in corners {
+            self.now_lit = [weaker, 0.0];
+            self.corner(at, ink);
+        }
+        self.triangles.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
     }
 
     /// A shape without dents, as a fan of triangles around its first corner.
@@ -67,8 +131,7 @@ impl Painter {
     pub fn blend(&mut self, corners: impl IntoIterator<Item = (Vec2, Ink)>) {
         let first = self.corners.len() as u32;
         for (at, ink) in corners {
-            self.corners.push([at.x, at.y, 0.0]);
-            self.colors.push([ink.0, ink.1, ink.2, ink.3]);
+            self.corner(at, ink);
         }
         for i in first + 2..self.corners.len() as u32 {
             self.triangles.extend([first, i - 1, i]);
@@ -83,8 +146,7 @@ impl Painter {
     pub fn band(&mut self, pairs: impl IntoIterator<Item = [(Vec2, Ink); 2]>) {
         let first = self.corners.len() as u32;
         for (at, ink) in pairs.into_iter().flatten() {
-            self.corners.push([at.x, at.y, 0.0]);
-            self.colors.push([ink.0, ink.1, ink.2, ink.3]);
+            self.corner(at, ink);
         }
         let end = self.corners.len() as u32;
         for i in (first..end.saturating_sub(3)).step_by(2) {
@@ -131,6 +193,69 @@ impl Painter {
             &[from + side * start, from - side * start, to - side * end, to + side * end],
             ink,
         );
+    }
+
+    /// Part of a leg: thick at one end, thin at the other, and it can change
+    /// its color on the way.
+    pub fn limb(&mut self, from: Vec2, to: Vec2, sizes: [f32; 2], inks: [Ink; 2]) {
+        let side = side(from, to) / 2.0;
+        self.blend([
+            (from + side * sizes[0], inks[0]),
+            (from - side * sizes[0], inks[0]),
+            (to - side * sizes[1], inks[1]),
+            (to + side * sizes[1], inks[1]),
+        ]);
+    }
+
+    /// Light along a bent line without gaps: a place, a width and a color for
+    /// each point. A soft one fades out to both sides.
+    pub fn ribbon(&mut self, points: &[(Vec2, f32, Ink)], soft: bool) {
+        let across = |i: usize| {
+            let (before, after) = (i.saturating_sub(1), (i + 1).min(points.len() - 1));
+            side(points[before].0, points[after].0) * points[i].1 / 2.0
+        };
+        let strips: &[(f32, f32)] = if soft {
+            &[(0.0, 0.4), (0.4, 1.0), (0.0, -0.4), (-0.4, -1.0)]
+        } else {
+            &[(1.0, -1.0)]
+        };
+        let shade = |out: f32| if soft { (1.0 - out.abs()).powi(2) } else { 1.0 };
+        for (near, far) in strips {
+            self.band((0..points.len()).map(|i| {
+                let (at, _, ink) = points[i];
+                [near, far].map(|out| (at + across(i) * *out, ink.faded(shade(*out))))
+            }));
+        }
+        let [first, .., last] = points else { return };
+        if soft {
+            for (end, across) in [(first, -across(0)), (last, across(points.len() - 1))] {
+                self.half_glow(end.0, across, end.2);
+            }
+        }
+    }
+
+    /// The round end of a soft ribbon.
+    fn half_glow(&mut self, center: Vec2, across: Vec2, ink: Ink) {
+        const SIDES: u32 = 8;
+        let ahead = Vec2::new(across.y, -across.x);
+        for (near, far) in [(0.0, 0.4), (0.4, 1.0f32)] {
+            self.band((0..=SIDES).map(|i| {
+                let turn = towards(std::f32::consts::PI * i as f32 / SIDES as f32);
+                let spoke = across * turn.x + ahead * turn.y;
+                [near, far].map(|out| (center + spoke * out, ink.faded((1.0 - out).powi(2))))
+            }));
+        }
+    }
+
+    /// An egg shape. `right` is the direction of its first radius.
+    pub fn orb(&mut self, center: Vec2, radii: Vec2, right: Vec2, middle: Ink, rim: Ink) {
+        let up = Vec2::new(-right.y, right.x);
+        let sides = sides(radii.max_element()).max(14);
+        let edge = (0..=sides).map(|i| {
+            let spoke = spoke(i, sides) * radii;
+            (center + right * spoke.x + up * spoke.y, rim)
+        });
+        self.blend(std::iter::once((center, middle)).chain(edge));
     }
 
     /// A line with round ends.
@@ -184,12 +309,36 @@ fn sides(radius: f32) -> u32 {
 }
 
 fn spoke(i: u32, sides: u32) -> Vec2 {
-    let (sin, cos) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+    towards(i as f32 / sides as f32 * std::f32::consts::TAU)
+}
+
+/// Length 1 in the direction of an angle.
+pub fn towards(angle: f32) -> Vec2 {
+    let (sin, cos) = angle.sin_cos();
     Vec2::new(cos, sin)
 }
 
+/// A number from 0 to 1 that looks random but is always the same for the same
+/// `n`. Good enough for uneven edges, and never used by the sim.
+pub fn chance(n: u32) -> f32 {
+    let mut x = n.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995;
+    x = (x ^ (x >> 15)).wrapping_mul(0x85eb_ca6b);
+    x = (x ^ (x >> 13)).wrapping_mul(0xc2b2_ae35);
+    (x ^ (x >> 16)) as f32 / u32::MAX as f32
+}
+
+/// A smooth curve between random heights from -1 to 1, one for each whole step.
+pub fn wander(at: f32, seed: u32) -> f32 {
+    let step = at.floor();
+    let share = at - step;
+    let height =
+        |i: f32| chance((i as i32 as u32).wrapping_add(seed.wrapping_mul(7919))) * 2.0 - 1.0;
+    let ease = share * share * (3.0 - 2.0 * share);
+    height(step) + (height(step + 1.0) - height(step)) * ease
+}
+
 /// The direction to the left of a line.
-fn side(from: Vec2, to: Vec2) -> Vec2 {
+pub fn side(from: Vec2, to: Vec2) -> Vec2 {
     let along = (to - from).normalize_or_zero();
     Vec2::new(-along.y, along.x)
 }

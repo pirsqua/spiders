@@ -3,30 +3,31 @@
 //! This only shows the match and passes on what players press. Every rule is
 //! in the `sim` crate.
 
+mod attic;
 mod controls;
 mod draw;
 mod effects;
 mod files;
 mod game;
-mod legs;
+mod haze;
+mod lantern;
+mod lens;
 mod light;
 mod neon;
 mod paint;
+mod screen;
+mod sign;
+mod spider;
 mod walls;
 
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::ScalingMode;
-use bevy::camera::visibility::NoFrustumCulling;
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use bevy::sprite_render::Material2dPlugin;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
 use controls::{MOST_PLAYERS, Seats};
 use draw::{PLAYERS, Stage};
 use files::DataFolder;
 use game::Game;
-use neon::Neon;
+use neon::{Eye, NeonPlugin};
 use sim::Phase;
 
 /// Everything the game keeps between two pictures.
@@ -74,13 +75,7 @@ struct Clock {
 }
 
 #[derive(Component)]
-struct Picture;
-
-#[derive(Component, PartialEq)]
 enum Label {
-    /// One player's name and wins, in their color.
-    Score(usize),
-    Message,
     Help,
     Problem,
     Details,
@@ -107,14 +102,17 @@ fn main() {
     };
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
-        .add_plugins(Material2dPlugin::<Neon>::default())
+        .add_plugins(NeonPlugin)
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(session)
         .insert_resource(options)
         .init_resource::<Seats>()
         .init_resource::<Clock>()
-        .add_systems(Startup, set_up)
-        .add_systems(Update, (tick, shortcuts, watch_files, play, paint, write_labels).chain())
+        .add_systems(Startup, (screen::set_up, set_up))
+        .add_systems(
+            Update,
+            (tick, shortcuts, watch_files, play, screen::show, write_labels).chain(),
+        )
         .add_systems(Update, take_pictures)
         .run();
 }
@@ -166,21 +164,7 @@ fn read_options() -> Options {
     options
 }
 
-fn set_up(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<Neon>>,
-) {
-    commands.spawn(neon::camera());
-
-    // One mesh for everything. It's filled again for every picture.
-    commands.spawn((
-        Picture,
-        Mesh2d(meshes.add(empty_mesh())),
-        MeshMaterial2d(materials.add(Neon::default())),
-        NoFrustumCulling,
-    ));
-
+fn set_up(mut commands: Commands) {
     let place = |top: Val, bottom: Val| Node {
         position_type: PositionType::Absolute,
         width: percent(100),
@@ -190,7 +174,6 @@ fn set_up(
         ..default()
     };
     let labels = [
-        (Label::Message, place(percent(22), auto()), 54.0, Color::WHITE),
         (Label::Help, place(auto(), px(2)), 15.0, Color::srgb(0.72, 0.75, 0.9)),
         (Label::Problem, place(px(44), auto()), 20.0, Color::srgb(1.0, 0.45, 0.4)),
     ];
@@ -203,32 +186,12 @@ fn set_up(
             TextLayout::justify(Justify::Center),
         ));
     }
-    commands.spawn(place(px(2), auto())).with_children(|row| {
-        for player in 0..PLAYERS.len() {
-            let font = TextFont { font_size: FontSize::Px(20.0), ..default() };
-            let ink = TextColor(name_and_color(player).1);
-            row.spawn((Label::Score(player), Text::default(), font, ink));
-        }
-    });
     commands.spawn((
         Label::Details,
         Text::default(),
         TextFont { font_size: FontSize::Px(15.0), ..default() },
         Node { position_type: PositionType::Absolute, top: px(40), left: px(14), ..default() },
     ));
-}
-
-fn empty_mesh() -> Mesh {
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3])
-        .with_inserted_indices(Indices::U32(vec![0, 1, 2]))
-}
-
-/// A player's name and color, for text.
-fn name_and_color(player: usize) -> (&'static str, Color) {
-    let (name, ink) = PLAYERS[player % PLAYERS.len()];
-    (name, Color::linear_rgb(ink.0, ink.1, ink.2))
 }
 
 /// While filming, every picture is exactly 1/60 of a second after the last one.
@@ -304,7 +267,7 @@ fn play(
     pads: Query<(Entity, &Gamepad)>,
     clock: Res<Clock>,
     window: Single<&Window>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<Eye>>,
 ) {
     let session = &mut *session;
     let already_joined = seats.devices.len();
@@ -371,39 +334,21 @@ fn demo_inputs(view: &sim::View) -> Vec<sim::Input> {
     (0..view.players.len()).map(|player| input(player).unwrap_or_default()).collect()
 }
 
-fn paint(
-    mut session: ResMut<Session>,
-    seats: Res<Seats>,
-    clock: Res<Clock>,
-    picture: Single<&Mesh2d, With<Picture>>,
-    camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-) {
-    let session = &mut *session;
-    let slow = if session.game.slow_motion { 0.25 } else { 1.0 };
-    let seconds = if session.game.paused { 0.0 } else { clock.seconds.min(0.1) * slow };
-    let view = session.game.view();
-    let solids = session.game.sim().solids();
-    // Everyone who plays on this screen sees where their next web would go.
-    let here = session.inputs.iter().take(seats.devices.len());
-    let next_webs: Vec<sim::Vec2> = here.map(sim::Input::web_direction).collect();
-    let room = session.game.sim().room();
-    session.stage.paint(&view, &solids, room, &next_webs, seconds);
-
-    // Show the whole room and a bit of its walls, whatever the window's shape.
-    let (mut place, mut projection) = camera.into_inner();
-    let shaken = session.stage.shaken();
-    place.translation = Vec3::new(shaken.x, shaken.y, place.translation.z);
-    if let Projection::Orthographic(lens) = &mut *projection {
-        let shown = room + sim::Vec2::splat(1.6);
-        lens.scaling_mode = ScalingMode::AutoMin { min_width: shown.x, min_height: shown.y };
+/// The big words on the screen, and whose color they have.
+fn message(game: &Game) -> (String, Option<usize>) {
+    let view = game.view();
+    let name = |player: usize| PLAYERS[player % PLAYERS.len()].0;
+    if game.paused {
+        return ("Paused".into(), None);
     }
-
-    let painter = &session.stage.painter;
-    if let Some(mut mesh) = meshes.get_mut(&picture.0) {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, painter.corners.clone());
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, painter.colors.clone());
-        mesh.insert_indices(Indices::U32(painter.triangles.clone()));
+    match view.phase {
+        Phase::GetReady { .. } => (format!("Round {}", view.round), None),
+        Phase::Fight => (String::new(), None),
+        Phase::RoundOver { winner: Some(winner), .. } => {
+            (format!("{} wins", name(winner)), Some(winner))
+        }
+        Phase::RoundOver { winner: None, .. } => ("Nobody wins".into(), None),
+        Phase::MatchOver { winner } => (format!("{} wins\nthe match", name(winner)), Some(winner)),
     }
 }
 
@@ -412,30 +357,16 @@ fn write_labels(
     options: Res<Options>,
     seats: Res<Seats>,
     time: Res<Time<Real>>,
-    mut labels: Query<(&Label, &mut Text, &mut TextColor)>,
+    mut labels: Query<(&Label, &mut Text)>,
 ) {
     let game = &session.game;
     let view = game.view();
-    let name = |player: usize| name_and_color(player).0;
-    for (label, mut text, mut ink) in &mut labels {
+    for (label, mut text) in &mut labels {
         let new = match label {
-            Label::Score(player) => match view.players.get(*player) {
-                Some(score) => format!("   {} {}   ", name(*player), score.wins),
-                None => String::new(),
-            },
-            Label::Message if game.paused => "Paused".into(),
-            Label::Message => match view.phase {
-                Phase::GetReady { .. } => format!("Round {}", view.round),
-                Phase::Fight => String::new(),
-                Phase::RoundOver { winner: Some(winner), .. } => {
-                    format!("{} wins the round", name(winner))
-                }
-                Phase::RoundOver { winner: None, .. } => "Nobody wins the round".into(),
-                Phase::MatchOver { winner } => {
-                    format!("{} wins the match!\nEnter or Start to play again", name(winner))
-                }
-            },
             Label::Help if options.demo => String::new(),
+            Label::Help if matches!(view.phase, Phase::MatchOver { .. }) => {
+                "Enter or Start to play again".into()
+            }
             Label::Help => help(&seats),
             Label::Problem => session.problem.clone().unwrap_or_default(),
             Label::Details if session.show_details => {
@@ -446,7 +377,7 @@ fn write_labels(
                     1.0 / time.delta_secs().max(0.0001),
                     view.frame,
                     game.sim().hash(),
-                    name(0),
+                    PLAYERS[0].0,
                     speed,
                     if game.slow_motion { "\nslow motion" } else { "" },
                 )
@@ -455,18 +386,7 @@ fn write_labels(
         };
         if text.0 != new {
             text.0 = new;
-            if *label == Label::Message {
-                ink.0 = winner(view.phase).map_or(Color::WHITE, |player| name_and_color(player).1);
-            }
         }
-    }
-}
-
-fn winner(phase: Phase) -> Option<usize> {
-    match phase {
-        Phase::RoundOver { winner, .. } => winner,
-        Phase::MatchOver { winner } => Some(winner),
-        _ => None,
     }
 }
 

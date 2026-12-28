@@ -88,6 +88,11 @@ impl Game {
         self.now.players.len()
     }
 
+    /// Rounds that win the match.
+    pub fn wins_needed(&self) -> u32 {
+        self.data.round.wins_needed
+    }
+
     pub fn phase(&self) -> Phase {
         self.now.phase
     }

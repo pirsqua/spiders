@@ -3,8 +3,16 @@
 
 use sim::{SolidView, Vec2};
 
-/// A short piece of the outside of a wall, as long as light needs to change
-/// smoothly along it.
+use crate::paint::{Ink, Painter, chance, wander};
+
+/// The inside of a wall.
+const WALL: Ink = Ink::hex(0x050509);
+/// Its hand-cut edge, as wood that waits for light, and the little it shines
+/// by itself so that you always see where you can stand.
+const EDGE: Ink = Ink::hex(0xf4ecff);
+const EDGE_GLOW: Ink = Ink::hex(0x857fc4);
+
+/// One side of a wall, as far as it's in the open.
 pub struct Edge {
     pub ends: [Vec2; 2],
     /// Points away from the wall.
@@ -19,13 +27,10 @@ pub struct Walls {
     pub edges: Vec<Edge>,
     /// The corners of all solids.
     pub corners: Vec<Vec2>,
-    /// Specks in the open space, to have something for light to fall on.
-    pub dust: Vec<Vec2>,
 }
 
-/// Longest piece of an edge, and the distance between specks, in meters.
+/// Longest piece of an edge, in meters.
 const PIECE: f32 = 0.5;
-const DUST: f32 = 1.0;
 
 impl Walls {
     pub fn new(solids: &[SolidView], room: Vec2) -> Self {
@@ -53,20 +58,68 @@ impl Walls {
                 }
             }
         }
-        let count = (room / DUST).as_ivec2();
-        for x in 0..count.x {
-            for y in 0..count.y {
-                // Every other row is shifted, which looks less like a grid.
-                let shift = if y % 2 == 0 { 0.25 } else { 0.75 };
-                let at = Vec2::new(x as f32 + shift, y as f32 + 0.5) * DUST - room / 2.0;
-                if walls.nearest(at).is_some_and(|wall| wall.distance(at) > 0.3)
-                    && walls.surface_around(at).is_none()
-                {
-                    walls.dust.push(at);
+        walls
+    }
+
+    /// Paints the map. It never moves, so this happens once.
+    pub fn paint(&self, painter: &mut Painter) {
+        painter.neon();
+        for solid in &self.solids {
+            painter.block(solid.at, solid.half_size, solid.right, WALL);
+        }
+        for (n, edge) in self.edges.iter().enumerate() {
+            let [from, to] = edge.ends;
+            let along = (to - from).normalize_or_zero();
+            // Light sinks a little way into the wood, and shows its grain.
+            painter.needs_light(Some(edge.out));
+            let deep = edge.depth.min(1.1);
+            let (near, far) = (EDGE.faded(0.10), Ink::default());
+            painter.band([
+                [(from, near.light()), (from - edge.out * deep, far)],
+                [(to, near.light()), (to - edge.out * deep, far)],
+            ]);
+            for line in 0..3u32 {
+                let depth = |at: Vec2| {
+                    let place = at.dot(along);
+                    let base = 0.24 + 0.2 * line as f32;
+                    base + 0.05 * wander(place * 0.7 + 9.0 * line as f32, 3) + 0.02 * edge.depth
+                };
+                let share = 0.16 - 0.045 * line as f32;
+                if depth(from).max(depth(to)) < edge.depth {
+                    let (a, b) = (from - edge.out * depth(from), to - edge.out * depth(to));
+                    let size = 0.018 + 0.02 * chance(n as u32 * 3 + line);
+                    painter.taper(a, b, size, size, EDGE.faded(share).light());
                 }
             }
         }
-        walls
+        // The edge itself: a stroke of uneven width with a nick here and there,
+        // like paper cut by hand.
+        for (n, edge) in self.edges.iter().enumerate() {
+            let [from, to] = edge.ends;
+            let along = (to - from).normalize_or_zero();
+            let cut = |at: Vec2, end: u32| {
+                let place = at.dot(along) + 40.0 * edge.out.x + 90.0 * edge.out.y;
+                let thick = 0.135 + 0.050 * wander(place * 0.9, 1) + 0.035 * wander(place * 2.3, 2);
+                let nick = if chance(n as u32 * 2 + end) > 0.75 { 0.03 } else { 0.0 };
+                thick + nick
+            };
+            let strokes = [from, to, to - edge.out * cut(to, 0), from - edge.out * cut(from, 1)];
+            painter.neon();
+            painter.shape(&strokes, EDGE_GLOW.bright(0.20));
+            painter.needs_light(Some(edge.out));
+            painter.shape(&strokes, EDGE.bright(1.25).light());
+        }
+        painter.neon();
+    }
+
+    /// The side of a wall next to a point: the closest point on it, the way out,
+    /// and how far it goes on in both directions along its length.
+    pub fn side_at(&self, at: Vec2) -> Option<(Vec2, Vec2)> {
+        let points = self.solids.iter().map(|solid| {
+            let (point, out, inside) = surface(solid, at);
+            (point, out, if inside { 0.0 } else { point.distance(at) })
+        });
+        points.min_by(|a, b| a.2.total_cmp(&b.2)).map(|(point, out, _)| (point, out))
     }
 
     /// The nearest point on the outside of any solid.
@@ -104,10 +157,11 @@ impl Walls {
         nearest
     }
 
-    /// Whether nothing stands between two points.
-    pub fn is_clear(&self, from: Vec2, to: Vec2) -> bool {
+    /// A point on the way from one place to another, just before the first wall.
+    pub fn until_wall(&self, from: Vec2, to: Vec2) -> Vec2 {
         let length = from.distance(to);
-        self.distance(from, (to - from) / length.max(1.0e-4), length) > length - 0.02
+        let direction = (to - from) / length.max(1.0e-4);
+        from + direction * (self.distance(from, direction, length) - 0.06).clamp(0.0, length)
     }
 }
 
@@ -157,8 +211,8 @@ mod tests {
         assert_eq!(walls.distance(Vec2::new(-5.0, 0.0), Vec2::X, 2.0), 2.0);
         assert_eq!(walls.distance(Vec2::new(-5.0, 3.0), Vec2::X, 9.0), 9.0);
         assert_eq!(walls.distance(Vec2::new(-5.0, 0.0), -Vec2::X, 9.0), 9.0);
-        assert!(!walls.is_clear(Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0)));
-        assert!(walls.is_clear(Vec2::new(-5.0, 0.0), Vec2::new(-2.0, 0.0)));
+        let stops = walls.until_wall(Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0));
+        assert!((-2.1..-2.0).contains(&stops.x), "{stops}");
         // From inside a wall, no light gets out.
         assert_eq!(walls.distance(Vec2::ZERO, Vec2::X, 9.0), 0.0);
     }
@@ -178,6 +232,5 @@ mod tests {
         let length: f32 = walls.edges.iter().map(|edge| edge.ends[0].distance(edge.ends[1])).sum();
         assert!((length - 12.0).abs() < 0.01, "{length}");
         assert_eq!(walls.corners.len(), 4);
-        assert!(walls.dust.iter().all(|speck| walls.surface_around(*speck).is_none()));
     }
 }

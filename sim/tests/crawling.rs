@@ -111,3 +111,15 @@ fn a_jump_pressed_just_after_leaving_an_edge_counts() {
     let events = run(&mut sim, 1, &[input([1.0, 0.0], AIM, Buttons::JUMP)]);
     assert!(events.contains(&EventKind::Jumped { spider: 0 }), "{events:?}");
 }
+
+#[test]
+fn the_stick_makes_a_fall_faster_but_never_slower() {
+    let fall = |stick: [f32; 2]| {
+        let mut sim = scene([20.0, 60.0], &[[0.0, 25.0]], "", "");
+        run(&mut sim, 60, &[input(stick, AIM, 0)]);
+        -spider(&sim, 0).velocity.y
+    };
+    let normal = fall([0.0, 0.0]);
+    assert!(fall([0.0, -1.0]) > normal + 8.0);
+    assert!((fall([0.0, 1.0]) - normal).abs() < 0.1);
+}

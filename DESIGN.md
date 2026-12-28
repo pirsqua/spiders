@@ -151,7 +151,7 @@ Eight bytes per player per frame:
 | `web` | 2 bytes | Where the next web goes, in the same steps |
 | `buttons` | 2 bytes | Jump, web, use, throw, grab, spare bits, and one bit for "player has left" |
 
-`aim` and `web` are separate on purpose: shooting, reeling in and letting go of a web never moves the weapon. A test holds the weapon on an enemy while the spider webs away, and the blade stays within 4 degrees. How a device fills in the two directions is up to the client (section 10).
+`aim` and `web` are separate on purpose: shooting, getting pulled and letting go of a web never moves the weapon. A test holds the weapon on an enemy while the spider webs away, and the blade stays within 4 degrees. How a device fills in the two directions is up to the client (section 10).
 
 The client rounds the sticks before the sim sees them. Coarser aim also means fewer wrong guesses during rollback.
 
@@ -162,8 +162,9 @@ The "has left" bit travels as an input, so a replay reproduces a disconnect exac
 - **Body:** one round collider that doesn't spin. The legs are drawn by the client and have no physics. That keeps the state small and rollback cheap. Gravity is part of each spider's own values, not of the world.
 - **Crawling:** the sim finds the nearest point of every solid within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls, ceilings and corners all work the same way. In a corner, the legs take the surface that lets the spider go where the stick points.
 - **Jumping:** away from the surface, tilted by the stick. A jump still counts a moment after leaving an edge, or a moment before landing.
-- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it becomes a stretchy rope to that point. It only pulls when it's tight, which is what makes a swing keep its speed. Holding the button reels in. Releasing it lets go and keeps the momentum. The legs let go while a web is out. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned.
-- **Blade:** a separate body on a free hinge, turned towards the aim with limited strength. Because it's a real object, blades clash, block each other and get knocked aside. When a wall is closer than the blade is long, it leans over, and it swings around the free side instead of through the floor.
+- **In the air:** the stick pushes to the side, and pushing down makes the fall faster.
+- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it pulls the spider in while the button is held. The pull is the same at any length, up to a top speed, like a winch. The web is also a rope that never gets longer, so a fast spider swings around the anchor instead of flying off. Releasing it keeps the momentum. The legs let go while a web is out, and take over by themselves once the spider arrives at the anchor and isn't just passing by. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned.
+- **Blade:** a separate body on a free hinge, turned towards the aim with limited strength. Because it's a real object, blades clash, block each other and get knocked aside. When a wall is closer than the blade is long, it leans over, and it swings around the free side instead of through the floor. Whatever changes the spider's speed carries the blade along, so that a web or a jump doesn't twist it.
 - **Knockout:** a blade that moves towards a body faster than a set speed knocks that spider out in one hit, but never through a wall. The number of hits is a value in the feel file.
 
 The first version of the blade collided with the map. A blade pointing up then jammed against the ceiling and stopped the spider from climbing there. So by default the map doesn't block blades, and leaning over does the job. `hits_walls = true` in the feel file brings the collision back.
@@ -199,12 +200,12 @@ A taste of `feel.toml`:
 ```toml
 [web]
 max_length = 24.0     # how far a web can shoot
-reel_speed = 3.5      # how fast it shortens while the button is held
-stiffness  = 420.0    # lower is stretchier
+pull       = 51.0     # how hard it pulls, the same at any length. 0 is a plain rope
+pull_speed = 31.0     # it doesn't pull faster than this
 
 [crawl]
-speed      = 9.5      # top speed on floors, walls and ceilings
-reach      = 1.15     # how far the legs can grab, from the middle of the body
+speed      = 6.9      # top speed on floors, walls and ceilings
+reach      = 0.85     # how far the legs can grab, from the middle of the body
 ```
 
 - **One feel file.** The blade's weight, length and strength live there too, under `[blade]`, so you never tune in two places.
@@ -212,6 +213,22 @@ reach      = 1.15     # how far the legs can grab, from the middle of the body
 - **Reloads are recorded.** A replay stores the new values and the frame they arrived on, so a tuning session replays correctly.
 - **Everything has a hash.** The hash of the data travels with online matches and replays. Comments and spaces don't change it, only values do.
 - **Tests use their own frozen copy** of the feel file and the map, so tuning never breaks a test.
+- **The numbers can be measured.** `cargo test -p sim --test feel_numbers -- --nocapture` lets a spider jump, run, swing and fall with the current feel file and prints what comes out: how high, how fast, how long. Distances are in body widths, which makes them comparable with footage of other games.
+
+### Where the movement numbers come from
+
+On 28 December 2026 I measured SpiderHeck's movement in public clips, frame by frame, with the spider's body as the ruler (1 bw is one body width). Our values aim for these numbers. Only numbers were taken, nothing else.
+
+| | SpiderHeck | Ours |
+|---|---|---|
+| Body, compared with the height of the picture | 2.1 to 2.6% | 2.8% |
+| Falling | 27 to 37 bw/s² | 33 |
+| Crawling | 11 to 12 bw/s | 11.5 |
+| A short jump | 3.7 to 4.2 bw high, 0.5 s to the top | 4.1 bw, 0.48 s |
+| Pull of a web | 76 to 90 bw/s², the same at any length | 85 |
+| Top speed on a web | 50 to 55 bw/s | 52 |
+| Steering in the air | 15 to 23 bw/s² | 18 |
+| Length of the blade | 8 bw | 5, because our room is smaller |
 
 ## 6. Extensions we design for now
 

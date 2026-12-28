@@ -14,7 +14,7 @@ const BLADE: &str = include_str!("../../../data/weapons/blade.toml");
 const ROUND: &str = "[round]\nwins_needed = 3\nstart_delay = 0.0\nend_delay = 0.5\n";
 
 /// The frozen test data, with one map and changes to the feel values, like
-/// `"[feel.web]\nreel_speed = 0.0"`.
+/// `"[feel.web]\npull = 0.0"`.
 pub fn data(map: &str, changes: &str) -> GameData {
     let feel = FEEL.split("[round]").next().unwrap();
     GameData::from_files(&[

@@ -111,10 +111,10 @@ fn another_build_is_refused() {
     assert_eq!(party.in_lobby(), 1);
 }
 
-/// The same data with a stronger reel.
+/// The same data with a stronger pull.
 fn other_data() -> GameData {
     let map = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
-    sim_tests::data(map, "[feel.web]\nreel_speed = 9.0")
+    sim_tests::data(map, "[feel.web]\npull = 9.0")
 }
 
 #[test]

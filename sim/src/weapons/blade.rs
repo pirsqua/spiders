@@ -89,12 +89,6 @@ impl Blade {
         let aim = aim_with_room(world, from, aim, grip, reach);
         let missing = turn_with_room(world, from, pointing, aim, reach);
         let body = &mut world.bodies[self.body];
-        if grip.is_none() {
-            // On a wall the legs carry the blade. In the air it has to fall as
-            // fast as the spider, or it would hold it up.
-            let velocity = body.linvel() - Vec2::Y * (feel.body.gravity * STEP);
-            body.set_linvel(velocity, true);
-        }
 
         // How hard the blade is to turn around the hinge. The spider moves a
         // little too, which makes it easier than around a fixed point.
@@ -111,6 +105,11 @@ impl Blade {
         let strongest = feel.blade.strength * STEP;
         let push = ((wanted - body.angvel()) * inertia).clamp(-strongest, strongest);
         body.apply_torque_impulse(push, true);
+    }
+
+    pub fn carry(&self, world: &mut World, change: Vec2) {
+        let body = &mut world.bodies[self.body];
+        body.set_linvel(body.linvel() + change, true);
     }
 
     pub fn fall(&mut self, world: &mut World) {

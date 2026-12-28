@@ -70,6 +70,14 @@ impl Weapon {
         }
     }
 
+    /// The owner changed speed by itself, like when it falls, jumps or gets
+    /// pulled by a web. What it holds comes along.
+    pub fn carry(&self, world: &mut World, change: Vec2) {
+        match self {
+            Weapon::Blade(blade) => blade.carry(world, change),
+        }
+    }
+
     /// The owner is out: let go, and stop being dangerous.
     pub fn fall(&mut self, world: &mut World) {
         match self {

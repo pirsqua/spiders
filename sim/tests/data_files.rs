@@ -46,14 +46,14 @@ fn the_real_data_files_work() {
 
 #[test]
 fn a_mistake_names_the_file_the_line_and_the_field() {
-    let error = with_change("feel.toml", "reel_speed", "reel_sped").unwrap_err();
+    let error = with_change("feel.toml", "pull_speed", "pull_sped").unwrap_err();
     assert_eq!(error.file, "feel.toml");
-    assert!(error.line.is_some() && error.message.contains("reel_sped"), "{error}");
+    assert!(error.line.is_some() && error.message.contains("pull_sped"), "{error}");
 
     let error = with_change("feel.toml", "tilt ", "# tilt ").unwrap_err();
     assert!(error.message.contains("tilt"), "{error}");
 
-    let error = with_change("feel.toml", "gravity    = 26.0", "gravity = \"low\"").unwrap_err();
+    let error = with_change("feel.toml", "gravity    = ", "gravity = \"low\" # ").unwrap_err();
     assert!(error.line.is_some(), "{error}");
 
     let error = with_change("maps/first.toml", "name =", "nam =").unwrap_err();
@@ -98,7 +98,7 @@ fn a_spider_file_with_an_unknown_value_is_an_error() {
 fn different_data_has_a_different_hash() {
     let original = GameData::from_files(&real_files()).unwrap().hash();
     assert_eq!(original, GameData::from_files(&real_files()).unwrap().hash());
-    let changed = with_change("feel.toml", "tug        = 3.0", "tug = 3.1").unwrap();
+    let changed = with_change("feel.toml", "tug        = ", "tug = 1").unwrap();
     assert_ne!(original, changed.hash());
     // Comments and spaces don't matter, only values do.
     let comment = with_change("feel.toml", "[web]", "# nothing new\n[web]").unwrap();

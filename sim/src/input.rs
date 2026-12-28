@@ -13,7 +13,7 @@ pub struct Buttons;
 
 impl Buttons {
     pub const JUMP: u16 = 1 << 0;
-    /// Press to shoot a web, hold to reel in, release to let go.
+    /// Press to shoot a web, hold to get pulled in, release to let go.
     pub const WEB: u16 = 1 << 1;
     /// Fires a gun, later. The blade doesn't need it.
     pub const USE: u16 = 1 << 2;

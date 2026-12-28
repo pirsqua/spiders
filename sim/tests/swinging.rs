@@ -5,8 +5,8 @@ use sim::{Buttons, EventKind, Vec2};
 
 const HOLD: u16 = Buttons::WEB;
 
-/// A web that only hangs there: no reeling in, no drag, no first tug.
-const PLAIN_ROPE: &str = "[feel.web]\nreel_speed = 0.0\ntug = 0.0\n[feel.air]\ndrag = 0.0";
+/// A web that only hangs there: no pull, no drag, no first tug.
+const PLAIN_ROPE: &str = "[feel.web]\npull = 0.0\ntug = 0.0\n[feel.air]\ndrag = 0.0";
 
 #[test]
 fn a_swing_keeps_its_height() {
@@ -37,7 +37,7 @@ fn a_web_never_moves_the_weapon() {
     run(&mut sim, 30, &[input([0.0, 0.0], [1.0, 0.0], 0)]);
     let mut stuck = 0;
     for frame in 0..240 {
-        // Shoots, reels in and lets go, again and again, to the upper left.
+        // Shoots, gets pulled and lets go, again and again, to the upper left.
         let buttons = if frame % 55 < 40 { HOLD } else { 0 };
         let away = web_input([-1.0, 0.0], [1.0, 0.0], [-1.0, 1.0], buttons);
         for event in run(&mut sim, 1, &[away]) {
@@ -76,8 +76,6 @@ fn a_loose_web_does_nothing() {
         run(&mut sim, 30, &[input([0.0, 0.0], [0.0, -1.0], buttons)]);
         (spider(&sim, 0).web, spider(&sim, 0).at)
     };
-    let range = "[feel.web]\nmax_length = 24.0";
-    let _ = range;
     let (_, without) = fall(0);
     let (web, with) = fall(HOLD);
     assert!(web.is_some() || with == without);
@@ -85,7 +83,7 @@ fn a_loose_web_does_nothing() {
 }
 
 #[test]
-fn reeling_in_makes_it_faster() {
+fn a_pull_makes_a_swing_faster() {
     let top_speed = |changes: &str| {
         let mut sim = scene([60.0, 24.0], &[[0.0, 4.0]], "", changes);
         let mut fastest: f32 = 0.0;
@@ -95,8 +93,59 @@ fn reeling_in_makes_it_faster() {
         }
         fastest
     };
-    let reeled = PLAIN_ROPE.replace("reel_speed = 0.0", "reel_speed = 4.0");
-    assert!(top_speed(&reeled) > top_speed(PLAIN_ROPE) + 1.0);
+    let pulled = PLAIN_ROPE.replace("pull = 0.0", "pull = 30.0");
+    assert!(top_speed(&pulled) > top_speed(PLAIN_ROPE) + 1.0);
+}
+
+/// The strongest feature of the web: a steady pull, whether it's long or short.
+#[test]
+fn a_web_pulls_equally_hard_at_any_length() {
+    // It starts with the blade pointing at the middle of the room, which is
+    // down from there. It stays that way, because a turning blade pushes back.
+    let up = web_input([0.0, 0.0], [0.0, -1.0], [0.0, 1.0], HOLD);
+    let pull = |length: f32| {
+        let mut sim = scene([60.0, 60.0], &[[0.0, 30.0 - length]], "", "[feel.air]\ndrag = 0.0");
+        run(&mut sim, 2, &[up]);
+        let before = spider(&sim, 0).velocity.y;
+        run(&mut sim, 6, &[up]);
+        (spider(&sim, 0).velocity.y - before) / 0.1
+    };
+    let (short, long) = (pull(5.0), pull(22.0));
+    // The frozen feel file has a pull of 40 and a gravity of 26.
+    assert!((short - 14.0).abs() < 1.5, "a short one pulls {short}");
+    assert!((long - 14.0).abs() < 1.5, "a long one pulls {long}");
+}
+
+#[test]
+fn a_web_stops_pulling_at_its_top_speed() {
+    let slow = "[feel.web]\npull_speed = 8.0\ntug = 0.0";
+    let mut sim = scene([60.0, 60.0], &[[0.0, 6.0]], "", slow);
+    let mut fastest: f32 = 0.0;
+    for _ in 0..90 {
+        run(&mut sim, 1, &[input([0.0, 0.0], [0.0, 1.0], HOLD)]);
+        fastest = fastest.max(spider(&sim, 0).velocity.y);
+    }
+    assert!((6.5..8.5).contains(&fastest), "it went {fastest}");
+}
+
+/// The legs take over when the web has done its job, even if the button is
+/// still held. Letting go in time isn't something a player should have to do.
+#[test]
+fn a_web_brings_the_spider_to_the_wall_and_the_legs_grab_it() {
+    // The last two hit the wall below the anchor first, and slide up.
+    for (web, wall) in [([0.0, 1.0], -Vec2::Y), ([1.0, 0.4], -Vec2::X), ([-1.0, 0.4], Vec2::X)] {
+        let mut sim = scene([24.0, 20.0], &[[0.0, 0.0]], "", "");
+        let events = run(&mut sim, 120, &[input([0.0, 0.0], web, HOLD)]);
+        let landed = events.iter().find_map(|event| match event {
+            EventKind::Landed { speed, .. } => Some(*speed),
+            _ => None,
+        });
+        assert!(landed.is_some_and(|speed| speed > 10.0), "{web:?}: {events:?}");
+        assert!(events.contains(&EventKind::WebReleased { spider: 0 }));
+        let spider = spider(&sim, 0);
+        assert!(spider.web.is_none());
+        assert!(spider.grip.is_some_and(|(_, normal)| normal.dot(wall) > 0.9), "{spider:?}");
+    }
 }
 
 #[test]
@@ -116,10 +165,10 @@ fn webs_only_reach_so_far_and_stop_at_the_first_solid() {
 }
 
 #[test]
-fn a_reeled_in_web_does_not_pull_through_a_ceiling() {
+fn a_web_does_not_pull_through_a_shelf() {
     let shelf = "[[solid]]\nat = [0.0, 4.0]\nsize = [8.0, 0.5]";
-    // The web passes the end of the shelf, so reeling in presses against it.
-    let mut sim = scene([40.0, 24.0], &[[3.0, 0.0]], shelf, "[feel.web]\nreel_speed = 20.0");
+    // The web passes the end of the shelf, so the pull presses it against the shelf.
+    let mut sim = scene([40.0, 24.0], &[[3.0, 0.0]], shelf, "[feel.web]\npull = 200.0");
     run(&mut sim, 1, &[input([0.0, 0.0], [0.25, 1.0], HOLD)]);
     for _ in 0..600 {
         run(&mut sim, 1, &[input([-1.0, 0.0], [0.0, 1.0], HOLD)]);

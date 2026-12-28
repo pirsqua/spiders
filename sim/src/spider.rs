@@ -30,6 +30,9 @@ pub struct Spider {
     /// Points away from the surface it held last. Jumps go this way.
     away: Vec2,
     pub web: Option<Web>,
+    /// How fast it was before the last physics step. A wall it hits takes the
+    /// speed away before the legs get to grab it.
+    speed_before: f32,
     pub hits_left: u8,
     /// Knocked out: it falls, and its player can't do anything.
     pub limp: bool,
@@ -98,6 +101,7 @@ impl Spider {
             grip: None,
             away: Vec2::Y,
             web: None,
+            speed_before: 0.0,
             hits_left: feel.body.hits,
             limp: false,
             held: 0,
@@ -179,13 +183,18 @@ impl Spider {
         }
 
         if !input.holds(Buttons::WEB) {
-            if self.web.take().is_some() {
-                self.timers.reload = math::frames(self.feel.web.reload);
-                events.push(EventKind::WebReleased { spider: me });
-            }
+            self.let_go_of_web(me, events);
         } else if pressed & Buttons::WEB != 0 && self.web.is_none() && self.timers.reload == 0 {
             events.push(self.shoot_web(me, input.web_direction(), world));
         }
+    }
+
+    /// Changes the speed of the spider and of what it holds, so that the weapon
+    /// comes along instead of being dragged behind and twisted.
+    fn change_velocity(&self, world: &mut World, to: Vec2) {
+        let change = to - self.velocity(world);
+        self.set_velocity(world, to);
+        self.weapon.carry(world, change);
     }
 
     fn jump(&mut self, world: &mut World) {
@@ -199,7 +208,7 @@ impl Spider {
         self.timers.late = 0;
         self.timers.early = 0;
         self.grip = None;
-        self.set_velocity(world, along * jump.keep + direction * jump.speed);
+        self.change_velocity(world, along * jump.keep + direction * jump.speed);
     }
 
     fn shoot_web(&mut self, me: usize, towards: Vec2, world: &mut World) -> EventKind {
@@ -209,8 +218,7 @@ impl Spider {
             Some(Surface { point: anchor, .. }) => {
                 let length = math::length(anchor - from).max(feel.min_length);
                 self.web = Some(Web { anchor, length });
-                let tugged = self.velocity(world) + towards * feel.tug;
-                self.set_velocity(world, tugged);
+                self.change_velocity(world, self.velocity(world) + towards * feel.tug);
                 EventKind::WebStuck { spider: me, at: anchor }
             }
             None => {
@@ -218,6 +226,23 @@ impl Spider {
                 EventKind::WebMissed { spider: me, towards }
             }
         }
+    }
+
+    fn let_go_of_web(&mut self, me: usize, events: &mut Vec<EventKind>) {
+        if self.web.take().is_some() {
+            self.timers.reload = math::frames(self.feel.web.reload);
+            events.push(EventKind::WebReleased { spider: me });
+        }
+    }
+
+    /// The web pulled it all the way in, and the wall there stopped it. Then
+    /// the legs take over, even if the button is still held. A spider that's
+    /// still fast is only passing by, on its way around an edge.
+    fn has_arrived(&self, position: Vec2, velocity: Vec2) -> bool {
+        self.web.is_some_and(|web| {
+            math::length(web.anchor - position) < self.feel.crawl.reach
+                && math::length(velocity) < self.feel.web.arrive
+        })
     }
 
     /// Pushes the body around: before every physics step.
@@ -231,6 +256,9 @@ impl Spider {
         }
 
         // A web takes the spider off its feet: the legs let go while it's out.
+        if self.has_arrived(position, velocity) {
+            self.let_go_of_web(me, events);
+        }
         let surface = if self.web.is_none() && self.timers.regrip == 0 {
             self.choose_surface(world, position)
         } else {
@@ -238,7 +266,7 @@ impl Spider {
         };
         if let Some(surface) = surface {
             if self.grip.is_none() {
-                let speed = math::length(velocity);
+                let speed = math::length(velocity).max(self.speed_before);
                 events.push(EventKind::Landed { spider: me, speed });
             }
             self.grip = Some(Grip { point: surface.point, normal: surface.normal });
@@ -253,7 +281,8 @@ impl Spider {
             velocity = self.pull_web(position, velocity);
         }
         velocity = math::limit(velocity, self.feel.body.max_speed);
-        self.set_velocity(world, velocity);
+        self.speed_before = math::length(velocity);
+        self.change_velocity(world, velocity);
         let held = self.grip.map(|grip| grip.normal);
         self.weapon.push(world, self.body, self.aim, held, &self.feel);
     }
@@ -311,24 +340,31 @@ impl Spider {
             if missing * self.stick.x > 0.0 {
                 velocity.x += missing.clamp(-feel.accel * STEP, feel.accel * STEP);
             }
+            // Pushing down makes it fall faster.
+            velocity.y += self.stick.y.min(0.0) * feel.dive * STEP;
         }
         velocity
     }
 
-    /// The web is a stretchy rope: it pulls when it's tight and never pushes.
+    /// The web winds itself up with the same strength at any length, like a
+    /// winch. It's also a stretchy rope that never gets longer than it was, and
+    /// that's what turns a fast pass into a swing.
     fn pull_web(&mut self, position: Vec2, mut velocity: Vec2) -> Vec2 {
         let Some(web) = &mut self.web else { return velocity };
         let feel = &self.feel.web;
         let distance = math::length(web.anchor - position);
         let towards = math::unit_or(web.anchor - position, Vec2::Y);
 
-        // Reel in. Something may be holding the spider back, so the web never
-        // gets shorter than what it can stretch to.
-        let shortest = feel.min_length.max(distance - feel.stretch);
-        if web.length > feel.min_length {
-            web.length = (web.length - feel.reel_speed * STEP).max(feel.min_length);
+        if feel.pull > 0.0 {
+            if distance > feel.min_length {
+                let missing = (feel.pull_speed - velocity.dot(towards)).max(0.0);
+                velocity += towards * missing.min(feel.pull * STEP);
+            }
+            web.length = web.length.min(distance.max(feel.min_length));
         }
-        web.length = web.length.max(shortest);
+        // Something may be holding the spider back, so the web never gets
+        // shorter than what it can stretch to.
+        web.length = web.length.max(distance - feel.stretch);
 
         // Pushing the stick along the swing makes it bigger.
         let along = math::quarter_turn(towards);

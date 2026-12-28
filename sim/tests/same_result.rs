@@ -46,7 +46,8 @@ fn the_same_inputs_give_the_same_match() {
 fn the_seed_and_the_inputs_matter() {
     let inputs = recording(4, 7, 200);
     let mut others = inputs.clone();
-    others[150][2].aim ^= 512;
+    // Everyone, because somebody who's out can press what they want.
+    others[150].iter_mut().for_each(|input| input.aim ^= 512);
     let expected = hashes(&mut real_match(4, 7), &inputs);
     let other_input = hashes(&mut real_match(4, 7), &others);
     assert_eq!(expected[149], other_input[149]);
@@ -142,10 +143,10 @@ fn matches_the_known_numbers() {
         got.push((players, format!("{all:016x}")));
     }
     let known = [
-        (1, "81d8da970d29b829"),
-        (2, "c0b0887bfbed5728"),
-        (4, "a21359acf67b3f78"),
-        (8, "8d8ac080c9c78831"),
+        (1, "17c6e7ba0af32fba"),
+        (2, "baae244b2a622351"),
+        (4, "4f0ead07fedc285c"),
+        (8, "06043199ec63f28b"),
     ];
     let known: Vec<_> = known.iter().map(|(n, hash)| (*n, hash.to_string())).collect();
     assert_eq!(got, known);

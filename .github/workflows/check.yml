@@ -1,9 +1,9 @@
 # Checks that every system gets the same result, and builds the Windows game.
 #
-# Linux and Windows run on every push that touches code. So does the Mac when the
-# repo is public, because then it's free. In a private repo a Mac minute counts
-# ten times, so there it only runs when it's asked for, once per milestone:
-# Actions > check > Run workflow > tick "mac".
+# Linux and Windows run on every push that touches code. So do the Mac and Linux
+# on ARM when the repo is public, because then they're free. In a private repo a
+# Mac minute counts ten times, so there those two only run when they're asked
+# for, once per milestone: Actions > check > Run workflow > tick "mac".
 name: check
 
 on:
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       mac:
-        description: Also check on a Mac
+        description: Also check on a Mac and on Linux with ARM
         type: boolean
         default: false
       windows_game:
@@ -34,14 +34,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON((inputs.mac || !github.event.repository.private) && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        system: ${{ fromJSON((inputs.mac || !github.event.repository.private) && '["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       # The matches in sim/tests/same_result.rs have known numbers. If this
-      # system plays them differently, the test fails.
-      - run: cargo test -p sim --release
+      # system plays them differently, the test fails. The tests in net play
+      # online matches between several machines, all on this one. Neither needs
+      # the graphics.
+      - run: cargo test -p sim -p net --release
 
   windows-game:
     if: inputs.windows_game

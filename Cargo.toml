@@ -1,7 +1,7 @@
 [workspace]
-members = ["client", "net", "sim"]
-# A plain "cargo test" checks the rules and online play without building the graphics.
-default-members = ["net", "sim"]
+members = ["client", "harness", "net", "sim"]
+# A plain "cargo test" checks everything but the graphics, which take long to build.
+default-members = ["harness", "net", "sim"]
 resolver = "3"
 
 [workspace.package]

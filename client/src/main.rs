@@ -22,6 +22,7 @@ mod menu_screen;
 mod neon;
 mod online;
 mod paint;
+mod pretend;
 mod recording;
 mod remembered;
 mod replays;

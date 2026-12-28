@@ -2,13 +2,14 @@
 //! that doesn't exist, because that's mostly a typo.
 
 use super::feel::Change;
+use super::pad::{Pad, PadButton};
 use serde_json::{Map, Value};
 use sim::{AIM_STEPS, Buttons, Input, Vec2};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 const NAMES: &str = "start, step, pause, resume, input, bot, state, events, screenshot, save, \
-    load, replay, save_replay, quit";
+    load, replay, save_replay, pad, quit";
 
 /// An hour. Nobody waits longer for one answer.
 const MOST_FRAMES: u64 = 60 * 60 * sim::FRAMES_PER_SECOND as u64;
@@ -16,22 +17,48 @@ const MOST_FRAMES: u64 = 60 * 60 * sim::FRAMES_PER_SECOND as u64;
 const A_MINUTE: u64 = 60 * sim::FRAMES_PER_SECOND as u64;
 /// Far more than any map has room for. The map says how many really fit.
 const MOST_PLAYERS: u64 = 100;
+/// More gamepads than anybody plugs into one computer.
+const MOST_PADS: u64 = 16;
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
     Start(Start),
-    Step { frames: u32, until: Option<Until> },
+    Step {
+        frames: u32,
+        until: Option<Until>,
+    },
     Pause,
     Resume,
-    Input { player: usize, input: Input },
-    Bot { player: usize },
+    Input {
+        player: usize,
+        input: Input,
+    },
+    Bot {
+        player: usize,
+    },
     State,
     Events,
-    Screenshot { path: PathBuf },
-    Save { slot: String },
-    Load { slot: String },
-    Replay { path: PathBuf, frame: u32 },
-    SaveReplay { path: PathBuf },
+    Screenshot {
+        path: PathBuf,
+    },
+    Save {
+        slot: String,
+    },
+    Load {
+        slot: String,
+    },
+    Replay {
+        path: PathBuf,
+        frame: u32,
+    },
+    SaveReplay {
+        path: PathBuf,
+    },
+    /// Nothing means that it's pulled out.
+    Pad {
+        number: usize,
+        pad: Option<Pad>,
+    },
     Quit,
 }
 
@@ -93,6 +120,7 @@ pub fn read(line: &str) -> Result<Command, String> {
             frame: fields.whole("frame", 0..=u64::from(u32::MAX), Some(0))? as u32,
         },
         "save_replay" => Command::SaveReplay { path: fields.text("path")?.into() },
+        "pad" => read_pad(&mut fields)?,
         "quit" => Command::Quit,
         _ => return Err(format!("There's no command \"{name}\". These exist: {NAMES}.")),
     };
@@ -139,6 +167,29 @@ fn read_step(fields: &mut Fields) -> Result<Command, String> {
     let usual = if until.is_some() { A_MINUTE } else { 1 };
     let frames = fields.whole("frames", 1..=MOST_FRAMES, Some(usual))? as u32;
     Ok(Command::Step { frames, until })
+}
+
+/// Whatever this gamepad does, it gets plugged in for it.
+fn read_pad(fields: &mut Fields) -> Result<Command, String> {
+    let number = fields.whole("pad", 0..=MOST_PADS - 1, None)? as usize;
+    if let Some(plugged_in) = fields.take("plugged_in") {
+        return match plugged_in {
+            Value::Bool(true) => Ok(Command::Pad { number, pad: Some(Pad::default()) }),
+            Value::Bool(false) => Ok(Command::Pad { number, pad: None }),
+            _ => Err("\"plugged_in\" has to be true or false.".into()),
+        };
+    }
+    let mut hold = Vec::new();
+    for name in fields.list("hold")? {
+        let button = name.as_str().and_then(PadButton::read);
+        hold.push(button.ok_or_else(|| {
+            let all: Vec<_> = PadButton::ALL.iter().map(|(name, _)| *name).collect();
+            format!("\"hold\" is a list of: {}.", all.join(", "))
+        })?);
+    }
+    let left = fields.pair("left", 1.0)?.unwrap_or(Vec2::ZERO);
+    let right = fields.pair("right", 1.0)?.unwrap_or(Vec2::ZERO);
+    Ok(Command::Pad { number, pad: Some(Pad { hold, left, right }) })
 }
 
 /// Straight up, where a blade and a web go when nobody says anything else. It's
@@ -298,6 +349,23 @@ mod tests {
     }
 
     #[test]
+    fn a_pretend_gamepad_holds_things_or_is_gone() {
+        let read = |text| read(text).unwrap();
+        let pad = Pad { hold: vec![PadButton::A, PadButton::RT], left: -Vec2::X, ..Pad::default() };
+        assert_eq!(
+            read(r#"{"do":"pad","pad":2,"hold":["a","rt"],"left":[-1,0]}"#),
+            Command::Pad { number: 2, pad: Some(pad) }
+        );
+        let at_rest = Command::Pad { number: 0, pad: Some(Pad::default()) };
+        assert_eq!(read(r#"{"do":"pad","pad":0}"#), at_rest);
+        assert_eq!(read(r#"{"do":"pad","pad":0,"plugged_in":true}"#), at_rest);
+        assert_eq!(
+            read(r#"{"do":"pad","pad":0,"plugged_in":false}"#),
+            Command::Pad { number: 0, pad: None }
+        );
+    }
+
+    #[test]
     fn nonsense_gets_a_sentence() {
         let deep = "[".repeat(50_000);
         let cases = [
@@ -337,6 +405,12 @@ mod tests {
             (r#"{"do":"screenshot","path":""}"#, "text in quotes"),
             (r#"{"do":"save"}"#, "\"slot\" is missing"),
             (r#"{"do":"replay","path":"x","frame":-1}"#, "whole number"),
+            (r#"{"do":"pad"}"#, "\"pad\" is missing"),
+            (r#"{"do":"pad","pad":16}"#, "from 0 to 15"),
+            (r#"{"do":"pad","pad":0,"hold":["jump"]}"#, "a list of: a, b, x"),
+            (r#"{"do":"pad","pad":0,"left":[2,0]}"#, "from -1 to 1"),
+            (r#"{"do":"pad","pad":0,"plugged_in":1}"#, "true or false"),
+            (r#"{"do":"pad","pad":0,"plugged_in":false,"hold":["a"]}"#, "doesn't belong here"),
         ];
         for (line, part) in cases {
             let problem = read(line).unwrap_err();

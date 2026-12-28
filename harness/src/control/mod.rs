@@ -19,14 +19,17 @@
 //! - `lines.rs` reads the lines, and doesn't trust them.
 //! - `command.rs` turns a line into a command, or says what's wrong with it.
 //! - `feel.rs` changes values from the feel file for one match.
+//! - `pad.rs` is a pretend gamepad, for everything around a match.
 //! - `answers.rs` writes down what a script gets to see.
 
 mod answers;
 mod command;
 mod feel;
 mod lines;
+mod pad;
 
 pub use lines::{Line, Lines, Next};
+pub use pad::{Pad, PadButton};
 
 use crate::bots::Bot;
 use answers::Log;
@@ -74,6 +77,9 @@ pub trait Table {
     fn take_picture(&mut self, path: &Path) -> Result<(), String>;
     /// Whether that picture is on the disk by now, and nothing if not yet.
     fn picture(&mut self) -> Option<Result<(), String>>;
+    /// Holds a pretend gamepad like this until the next time. Nothing pulls it
+    /// out.
+    fn hold_pad(&mut self, number: usize, pad: Option<Pad>) -> Result<(), String>;
     /// Ends the program, after the answer.
     fn quit(&mut self);
 }
@@ -225,6 +231,7 @@ impl Control {
             Command::Save { slot } => self.save(slot, table)?,
             Command::Load { slot } => self.load(&slot, table)?,
             Command::SaveReplay { path } => self.save_replay(&path)?,
+            Command::Pad { number, pad } => table.hold_pad(number, pad)?,
             Command::Quit => table.quit(),
         }
         Ok(answers::done(table))
@@ -344,7 +351,11 @@ const NO_MATCH: &str = "There's no match yet. Begin one with start, or open a re
 fn allow(command: &Command, kind: Kind) -> Result<(), String> {
     let only_looks =
         matches!(command, Command::State | Command::Events | Command::Screenshot { .. });
-    let begins = matches!(command, Command::Start(_) | Command::Replay { .. } | Command::Quit);
+    // Someone with a gamepad can press buttons anywhere, and most of all in a menu.
+    let needs_no_match = matches!(
+        command,
+        Command::Start(_) | Command::Replay { .. } | Command::Pad { .. } | Command::Quit
+    );
     let plays =
         matches!(command, Command::Input { .. } | Command::Bot { .. } | Command::SaveReplay { .. });
     let saves = matches!(command, Command::Save { .. } | Command::Load { .. });
@@ -353,7 +364,7 @@ fn allow(command: &Command, kind: Kind) -> Result<(), String> {
             Err("This is an online match. A script can only look: state, events, screenshot."
                 .into())
         }
-        Kind::Nothing if !only_looks && !begins => Err(NO_MATCH.into()),
+        Kind::Nothing if !only_looks && !needs_no_match => Err(NO_MATCH.into()),
         Kind::People if plays => {
             Err("People play this match. A script only plays in one that it began with start."
                 .into())

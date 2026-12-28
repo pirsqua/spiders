@@ -1,6 +1,6 @@
 //! The match that a script plays in the harness, without a screen.
 
-use crate::control::{Kind, Table};
+use crate::control::{Kind, Pad, Table};
 use crate::{data, picture};
 use sim::{
     Event, GameData, Input, MOST_REPLAY_BYTES, MatchConfig, Playback, Replay, Sim, Snapshot,
@@ -102,6 +102,10 @@ impl Table for Headless {
     /// `take_picture` has done all of it.
     fn picture(&mut self) -> Option<Result<(), String>> {
         Some(Ok(()))
+    }
+
+    fn hold_pad(&mut self, _: usize, _: Option<Pad>) -> Result<(), String> {
+        Err("Nobody reads gamepads here. The real game does, and here there's input.".into())
     }
 
     fn quit(&mut self) {

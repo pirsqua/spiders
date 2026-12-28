@@ -414,9 +414,13 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 | `{"do":"save","slot":"a"}`, `{"do":"load","slot":"a"}` | Goes back to a moment of this match, bots and held inputs included |
 | `{"do":"replay","path":"x.replay","frame":900}` | Opens a replay at a frame. `step` goes on from there |
 | `{"do":"save_replay","path":"x.replay"}` | Writes down the match so far |
+| `{"do":"pad","pad":0,"hold":["a","rt"],"left":[1,0],"right":[0,1]}` | Only the real game: holds a pretend gamepad like this until the next one, and plugs it in if it isn't. What's left out is at rest |
+| `{"do":"pad","pad":0,"plugged_in":false}` | Pulls it out. With `true` it comes back, as the same one |
 | `{"do":"quit"}` | Ends the program |
 
 `until` knows `round_started`, `jumped`, `leapt`, `landed`, `web_stuck`, `web_missed`, `web_released`, `clash`, `hit`, `knocked_out`, `round_over` and `match_over`.
+
+A pretend gamepad has the buttons `a`, `b`, `x`, `y`, `lb`, `rb`, `lt`, `rt`, `start`, `select`, `up`, `down`, `left` and `right`. It sends the same raw messages as the driver of a real one, so all of the menu, joining, pausing and playing is the real code. After each of these commands the game gets one picture to do something about it. In a match that a script began with `start` it plays nothing, because there `input` does.
 
 - **Every answer** says if it worked, in which frame the match is and the hash of its state: `{"ok":true,"frame":312,"hash":"9a01..."}`. A mistake is an answer too: `{"ok":false,"error":"..."}`. It never ends the program.
 - **Time stands still** after `start`, `replay` and every `step`, so a script never has to hurry.
@@ -438,7 +442,7 @@ python3 harness/examples/knockout.py target/release/spiders --control
 **Only the person who started the program**, because it only reads standard input and writes standard output. There's no socket and no port, also not for the same computer. These rules don't have exceptions:
 
 - **In the game it's off**, unless it was started with `--control`. Nothing in the menu, a file, a replay or the network can turn it on.
-- **During an online match a script can only look**: `state`, `events` and `screenshot`. Everything else is refused, from the lobby on, because others play in it too. That's a list of what's allowed, so a new command is refused until somebody decides otherwise.
+- **During an online match a script can only look**: `state`, `events` and `screenshot`. Everything else is refused, from the lobby on, because others play in it too. That's a list of what's allowed, so a new command is refused until somebody decides otherwise. Pretend gamepads are pulled out at that moment, so none can go on playing there.
 - **Paths are used as they are given**, since whoever starts the program could write these files anyway. Nothing from a replay or the network is ever used as a path.
 
 The tests for that are in `harness/tests/control.rs`, `harness/tests/source_rules.rs` and `client/src/script.rs`.

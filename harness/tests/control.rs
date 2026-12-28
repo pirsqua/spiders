@@ -1,7 +1,7 @@
 //! Plays the game the way a script does, and compares it with matches that go
 //! straight through the sim.
 
-use harness::control::{Control, Kind, Table};
+use harness::control::{Control, Kind, Pad, Table};
 use harness::headless::Headless;
 use serde_json::{Value, json};
 use sim::{About, Buttons, Event, GameData, Input, MatchConfig, Mode, Origin, PlayerSetup};
@@ -343,6 +343,9 @@ impl Table for Online {
     fn picture(&mut self) -> Option<Result<(), String>> {
         self.inner.picture()
     }
+    fn hold_pad(&mut self, _: usize, _: Option<Pad>) -> Result<(), String> {
+        panic!("a pretend gamepad in an online match");
+    }
     fn quit(&mut self) {
         panic!("the end of the program during an online match");
     }
@@ -377,6 +380,8 @@ fn an_online_match_can_only_be_looked_at() {
         json!({ "do": "load", "slot": "a" }),
         json!({ "do": "replay", "path": path }),
         json!({ "do": "save_replay", "path": path }),
+        json!({ "do": "pad", "pad": 0, "hold": ["a"] }),
+        json!({ "do": "pad", "pad": 0, "plugged_in": false }),
         json!({ "do": "quit" }),
     ];
     for command in refused {

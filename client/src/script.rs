@@ -10,17 +10,21 @@
 //! A match that a script began belongs to the script: no key or gamepad plays
 //! in it, and data files that change on the disk don't count. That's why it goes
 //! exactly like the same one in the harness. R or Esc gets the game back.
+//!
+//! Everything around a match is different: there a script can plug in pretend
+//! gamepads (`pretend.rs`), and what they do goes the way of real ones.
 
 use crate::controls::Seats;
 use crate::draw::Scene;
 use crate::game::{FRAME, Game};
 use crate::menu::Screen;
+use crate::pretend::{Driver, PretendPads};
 use crate::watch::Watching;
 use crate::{Clock, Session, message};
 use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
-use harness::control::{Control, Kind, Lines, Next, Table};
+use harness::control::{Control, Kind, Lines, Next, Pad, Table};
 use sim::{Event, GameData, Input, MatchConfig, Sim, Snapshot, View};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -43,6 +47,10 @@ pub struct Script {
     lines: SyncCell<Lines>,
     control: Control,
     picture: Picture,
+    pads: PretendPads,
+    /// The game has just heard of a change of a gamepad, and gets one picture to
+    /// do something about it before the next command.
+    waits: bool,
 }
 
 /// A picture on its way to the disk.
@@ -63,7 +71,13 @@ type SaveResult = Arc<Mutex<Option<Result<(), String>>>>;
 impl Script {
     pub fn new(source: impl Read + Send + 'static) -> Self {
         let lines = SyncCell::new(Lines::read(source));
-        Script { lines, control: Control::default(), picture: Picture::default() }
+        Script {
+            lines,
+            control: Control::default(),
+            picture: Picture::default(),
+            pads: PretendPads::default(),
+            waits: false,
+        }
     }
 
     /// Remembers what happened in frames that the script didn't play.
@@ -75,10 +89,10 @@ impl Script {
     fn work(&mut self, session: &mut Session, seats: &mut Seats, aspect: f32) -> Work {
         let started = Instant::now();
         let mut work = Work::default();
-        while !work.quit {
+        while !work.quit && !self.pads.has_news() {
             let left = TIME_PER_PICTURE.saturating_sub(started.elapsed());
-            let (picture, quit) = (&mut self.picture, &mut work.quit);
-            let mut table = OnScreen { session, seats, aspect, picture, quit };
+            let (picture, pads, quit) = (&mut self.picture, &mut self.pads, &mut work.quit);
+            let mut table = OnScreen { session, seats, aspect, picture, pads, quit };
             let answer = if self.control.is_busy() {
                 self.control.go_on(&mut table, left)
             } else if left.is_zero() {
@@ -103,8 +117,8 @@ impl Script {
     /// Time runs in the script's match. Bots have to think again in every frame.
     fn let_time_pass(&mut self, session: &mut Session, seats: &mut Seats, seconds: f32) {
         for _ in 0..session.game.frames_due(seconds) {
-            let (picture, quit) = (&mut self.picture, &mut false);
-            let mut table = OnScreen { session, seats, aspect: 1.0, picture, quit };
+            let (picture, pads, quit) = (&mut self.picture, &mut self.pads, &mut false);
+            let mut table = OnScreen { session, seats, aspect: 1.0, picture, pads, quit };
             self.control.play_frame(&mut table);
         }
     }
@@ -124,12 +138,23 @@ pub fn follow(
     clock: Res<Clock>,
     window: Single<&Window>,
     mut commands: Commands,
+    mut driver: Driver,
     mut exit: MessageWriter<AppExit>,
 ) {
     // It gets the whole session, so it can't stay inside.
     let Some(mut script) = session.script.take() else { return };
     let aspect = window.width() / window.height().max(1.0);
-    let work = script.work(&mut session, &mut seats, aspect);
+    let work = if std::mem::take(&mut script.waits) {
+        Work::default()
+    } else {
+        script.work(&mut session, &mut seats, aspect)
+    };
+    if session.online.is_some() {
+        // The others play against people, not against a script.
+        script.pads.pull_all_out();
+    }
+    script.waits = script.pads.has_news();
+    script.pads.send(&mut driver);
     for answer in work.answers {
         // If nobody reads them, the game goes on all the same.
         let _ = writeln!(std::io::stdout(), "{answer}");
@@ -177,6 +202,7 @@ struct OnScreen<'a> {
     /// Width of the window divided by its height.
     aspect: f32,
     picture: &'a mut Picture,
+    pads: &'a mut PretendPads,
     quit: &'a mut bool,
 }
 
@@ -337,6 +363,11 @@ impl Table for OnScreen<'_> {
         Some(result)
     }
 
+    fn hold_pad(&mut self, number: usize, pad: Option<Pad>) -> Result<(), String> {
+        self.pads.hold(number, pad);
+        Ok(())
+    }
+
     fn quit(&mut self) {
         *self.quit = true;
     }
@@ -490,8 +521,8 @@ mod tests {
         let mut script = Script::new(std::io::empty());
         let mut seats = Seats::default();
         let begin = |script: &mut Script, session: &mut Session, seats: &mut Seats, line: &str| {
-            let (picture, quit) = (&mut script.picture, &mut false);
-            let mut table = OnScreen { session, seats, aspect: 1.5, picture, quit };
+            let (picture, pads, quit) = (&mut script.picture, &mut script.pads, &mut false);
+            let mut table = OnScreen { session, seats, aspect: 1.5, picture, pads, quit };
             script.control.answer(&Ok(line.into()), &mut table)
         };
         let start = r#"{"do":"start","seed":8,"bots":[0,1]}"#;
@@ -525,6 +556,7 @@ mod tests {
             {"do":"load","slot":"a"}
             {"do":"replay","path":"x"}
             {"do":"save_replay","path":"x"}
+            {"do":"pad","pad":0,"hold":["a"]}
             {"do":"quit"}"#;
         for answer in play(&mut session, commands) {
             assert!(answer.contains("This is an online match."), "{answer}");

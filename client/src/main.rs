@@ -27,6 +27,7 @@ mod remembered;
 mod replays;
 mod score;
 mod screen;
+mod script;
 mod shown;
 mod sign;
 mod spider;
@@ -35,6 +36,7 @@ mod watch;
 mod watch_screen;
 
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
 use controls::{MOST_PLAYERS, Seats};
@@ -46,6 +48,7 @@ use neon::{Eye, NeonPlugin};
 use online::{Online, Plan};
 use recording::Recording;
 use remembered::Remembered;
+use script::Script;
 use shown::Shown;
 use sim::Phase;
 use std::path::Path;
@@ -83,6 +86,8 @@ struct Session {
     show_details: bool,
     /// What everyone at this computer pressed last.
     inputs: Vec<sim::Input>,
+    /// Only if the game was started with `--control`.
+    script: Option<Script>,
 }
 
 impl Session {
@@ -127,6 +132,9 @@ impl Session {
 /// starts once somebody is there, and `--players` says how many play here.
 ///
 /// `--replay file` shows a replay.
+///
+/// `--control` takes commands from a script through standard input and answers
+/// through standard output (see `script.rs`). Nothing else turns that on.
 #[derive(Resource, Default)]
 struct Options {
     demo: bool,
@@ -142,6 +150,7 @@ struct Options {
     pictures: Vec<(String, f32)>,
     seed: Option<u64>,
     film: Option<Film>,
+    control: bool,
 }
 
 impl Options {
@@ -188,7 +197,7 @@ fn main() {
         println!("{}", clarity::judge(Path::new(&with), Path::new(&without)).unwrap_or_else(|e| e));
         return;
     }
-    let options = read_options();
+    let options = read_options(std::env::args().skip(1));
     let session = match start(&options) {
         Ok(session) => session,
         Err(problem) => {
@@ -197,8 +206,9 @@ fn main() {
             std::process::exit(1);
         }
     };
-    println!("Feel values: {}", session.folder.path().join("feel.toml").display());
-    println!("Change a number there and save, and the running game picks it up.");
+    // Answers for a script go to the ordinary output, so words go to the other.
+    eprintln!("Feel values: {}", session.folder.path().join("feel.toml").display());
+    eprintln!("Change a number there and save, and the running game picks it up.");
 
     let window = Window {
         title: "Spiders".into(),
@@ -206,8 +216,12 @@ fn main() {
         present_mode: PresentMode::AutoVsync,
         ..default()
     };
+    let window = WindowPlugin { primary_window: Some(window), ..default() };
+    // Otherwise everything that isn't ready to be drawn yet is just missing for a
+    // moment. A script could ask for a picture right then.
+    let render = RenderPlugin { synchronous_pipeline_compilation: options.control, ..default() };
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
+        .add_plugins(DefaultPlugins.set(window).set(render))
         .add_plugins(NeonPlugin)
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(session)
@@ -222,6 +236,7 @@ fn main() {
             Update,
             (tick, shortcuts, watch_files, play, screen::show, write_labels, take_pictures).chain(),
         )
+        .add_systems(Update, script::follow.after(shortcuts).before(play))
         .add_systems(Update, watch_screen::use_controls.after(tick).before(play))
         .add_systems(Update, watch_screen::show.after(play))
         // The menu comes last, so the press that closes it isn't a jump as well.
@@ -269,6 +284,7 @@ fn start(options: &Options) -> Result<Session, String> {
         seed,
         show_details: false,
         inputs: Vec::new(),
+        script: options.control.then(|| Script::new(std::io::stdin())),
     };
     if let Some(goal) = options.goal().filter(|_| options.demo) {
         flow::connect_from_menu(&mut session, goal, options.players.unwrap_or(1));
@@ -286,12 +302,13 @@ fn films_to_judge() -> Option<[String; 2]> {
     Some([words.next()?, words.next()?])
 }
 
-fn read_options() -> Options {
+fn read_options(words: impl Iterator<Item = String>) -> Options {
     let mut options = Options::default();
-    let mut words = std::env::args().skip(1).peekable();
+    let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--demo" => options.demo = true,
+            "--control" => options.control = true,
             "--players" => {
                 let count = words.next().and_then(|text| text.parse().ok()).unwrap_or(2);
                 options.players = Some(count.clamp(1, MOST_PLAYERS));
@@ -391,6 +408,11 @@ fn shortcuts(
 }
 
 fn restart(session: &mut Session, players: usize) {
+    if session.game.by_script {
+        // People get it back. The feel values may have been the script's own.
+        reload_files(session);
+        session.game.paused = false;
+    }
     session.seed += 1;
     if let Err(error) = session.game.restart(players, session.seed) {
         session.problem = Some(error.to_string());
@@ -435,6 +457,10 @@ fn watch_files(mut session: ResMut<Session>, time: Res<Time<Real>>) {
     if session.online.is_some() || time.elapsed_secs() < session.next_look {
         return;
     }
+    // A script counts on the values that its match began with.
+    if session.game.by_script {
+        return;
+    }
     session.next_look = time.elapsed_secs() + 0.25;
     reload_files(session);
 }
@@ -467,6 +493,10 @@ fn play(
     let session = &mut *session;
     if session.watching.is_some() {
         return watch_screen::play(session, clock.seconds);
+    }
+    if session.game.by_script && session.online.is_none() {
+        // `script::follow` plays that one.
+        return;
     }
     if session.is_local_match() {
         join_or_restart(session, &mut seats, &keys, &pads);
@@ -531,6 +561,10 @@ fn play(
     }
     let view = session.shown().view();
     session.stage.react(&events, &view);
+    // Nobody counts the fight behind the menu.
+    if let Some(script) = session.script.as_mut().filter(|_| !nobody_plays) {
+        script.note(&events, &view);
+    }
 }
 
 /// The fight behind the menu starts over after a while, so there's always one.
@@ -602,7 +636,8 @@ fn message(session: &Session) -> (String, Option<usize>) {
     if session.menu.is_open() {
         return (String::new(), None);
     }
-    if session.is_local_match() && session.game.paused {
+    // A script takes pictures while time stands still, and wants to see the game.
+    if session.is_local_match() && session.game.paused && !session.game.by_script {
         return ("Paused".into(), None);
     }
     match view.phase {
@@ -640,6 +675,7 @@ fn write_labels(
     for (label, mut text) in &mut labels {
         let new = match label {
             Label::Help if options.demo || session.menu.is_open() => String::new(),
+            Label::Help if session.game.by_script => String::new(),
             Label::Help if is_over => shown.what_next(),
             Label::Help if !session.is_local_match() => String::new(),
             Label::Help => help(&seats),

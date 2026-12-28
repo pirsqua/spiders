@@ -3,7 +3,8 @@
 
 use crate::recording::Recording;
 use sim::{BladeView, SpiderView};
-use sim::{Event, GameData, Input, MatchConfig, Mode, Phase, PlayerSetup, SetupError, Sim, View};
+use sim::{Event, GameData, Input, MatchConfig, Mode, Phase, PlayerSetup, SetupError, Sim};
+use sim::{Snapshot, View};
 
 pub const FRAME: f32 = 1.0 / sim::FRAMES_PER_SECOND as f32;
 
@@ -21,11 +22,17 @@ pub struct Game {
     pub slow_motion: bool,
     /// Writes this match down. Nobody does that for the fight behind the menu.
     pub recording: Option<Recording>,
+    /// A script began this match and plays all of it (see `script.rs`).
+    pub by_script: bool,
 }
 
 impl Game {
     pub fn new(data: GameData, players: usize, seed: u64) -> Result<Self, SetupError> {
-        let sim = Sim::new(&versus(players, seed), &data)?;
+        Self::with(data, &versus(players, seed))
+    }
+
+    fn with(data: GameData, config: &MatchConfig) -> Result<Self, SetupError> {
+        let sim = Sim::new(config, &data)?;
         let now = sim.view();
         Ok(Game {
             sim,
@@ -33,11 +40,17 @@ impl Game {
             before: now.clone(),
             now,
             waiting: 0.0,
-            taps: vec![0; players],
+            taps: vec![0; config.players.len()],
             paused: false,
             slow_motion: false,
             recording: None,
+            by_script: false,
         })
+    }
+
+    /// A match for a script. It stands still until the script lets time pass.
+    pub fn for_script(data: GameData, config: &MatchConfig) -> Result<Self, SetupError> {
+        Ok(Game { paused: true, by_script: true, ..Game::with(data, config)? })
     }
 
     /// A fresh match, with the current data.
@@ -63,17 +76,37 @@ impl Game {
         for (tap, input) in self.taps.iter_mut().zip(inputs) {
             *tap |= input.buttons;
         }
-        if self.paused {
-            return Vec::new();
-        }
-        // After a long hiccup the game slows down instead of racing to catch up.
-        self.waiting = (self.waiting + seconds * self.speed()).min(5.0 * FRAME);
         let mut events = Vec::new();
-        while self.waiting >= FRAME {
-            self.waiting -= FRAME;
+        for _ in 0..self.frames_due(seconds) {
             events.extend(self.one_frame(inputs));
         }
         events
+    }
+
+    /// Lets time pass, and says how many frames have to be played for it.
+    pub fn frames_due(&mut self, seconds: f32) -> u32 {
+        if self.paused {
+            return 0;
+        }
+        // After a long hiccup the game slows down instead of racing to catch up.
+        self.waiting = (self.waiting + seconds * self.speed()).min(5.0 * FRAME);
+        let mut frames = 0;
+        while self.waiting >= FRAME {
+            self.waiting -= FRAME;
+            frames += 1;
+        }
+        frames
+    }
+
+    /// Goes back to a moment of this match. A recording can't follow there, so
+    /// it ends.
+    pub fn load(&mut self, snapshot: &Snapshot) {
+        self.recording = None;
+        self.sim.load(snapshot);
+        self.now = self.sim.view();
+        self.before = self.now.clone();
+        self.waiting = 0.0;
+        self.taps.fill(0);
     }
 
     /// Plays exactly one frame, also while paused.

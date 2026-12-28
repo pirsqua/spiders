@@ -60,6 +60,8 @@ pub struct Watching {
     pub by_gamepad: bool,
     /// Someone has had enough.
     pub wants_to_leave: bool,
+    /// A script opened it. Then no buttons cover its pictures.
+    pub by_script: bool,
 }
 
 impl Watching {
@@ -90,6 +92,7 @@ impl Watching {
             untouched_for: 0.0,
             by_gamepad: false,
             wants_to_leave: false,
+            by_script: false,
             playback,
         })
     }
@@ -167,6 +170,24 @@ impl Watching {
         self.events.extend(self.playback.sim().events());
         self.before = std::mem::replace(&mut self.now, self.playback.sim().view());
         true
+    }
+
+    /// Plays exactly one frame, also while paused, and returns what happened.
+    /// It's nothing at the end.
+    pub fn one_frame(&mut self) -> Option<Vec<Event>> {
+        let went_on = self.play_frame();
+        self.before = self.now.clone();
+        went_on.then(|| std::mem::take(&mut self.events))
+    }
+
+    /// Stands still at this frame, and nothing from before it counts anymore.
+    pub fn stand_at(&mut self, frame: u32) {
+        self.paused = true;
+        self.jump(frame);
+    }
+
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
     }
 
     /// Lets time pass, and returns what happened. After a jump that's nothing.

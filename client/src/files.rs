@@ -57,6 +57,11 @@ impl DataFolder {
         self.look() != self.seen
     }
 
+    /// The next look finds something new, whatever is on the disk.
+    pub fn forget(&mut self) {
+        self.seen = (None, 0);
+    }
+
     fn look(&self) -> (Option<SystemTime>, usize) {
         let files = self.files();
         let saved = |(_, path): &(String, PathBuf)| path.metadata().ok()?.modified().ok();

@@ -172,7 +172,11 @@ pub fn play(session: &mut Session, seconds: f32) {
     } else if watching.take_jump() {
         session.stage.settle(&watching.view(), watching.sim().room());
     }
-    session.stage.react(&events, &watching.view());
+    let view = watching.view();
+    session.stage.react(&events, &view);
+    if let Some(script) = &mut session.script {
+        script.note(&events, &view);
+    }
 }
 
 pub fn show(
@@ -213,7 +217,7 @@ fn describe(watching: &Watching) -> Page {
     let knockouts = watching.knockouts().iter();
     Page {
         is_open: true,
-        has_controls: stands_still || watching.untouched_for < limit,
+        has_controls: !watching.by_script && (stands_still || watching.untouched_for < limit),
         play: match (watching.is_at_end(), watching.is_paused()) {
             (true, _) => "Again",
             (_, true) => "Play",

@@ -30,6 +30,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 ] }
 ggrs = { version = "=0.13.0", features = ["sync-send"] }
 rapier2d = { version = "=0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
+harness = { path = "harness" }
 libm = "=0.2.16"
 net = { path = "net" }
 postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }

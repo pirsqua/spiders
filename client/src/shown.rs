@@ -15,7 +15,7 @@ pub enum Shown<'a> {
     Replay(&'a Watching),
 }
 
-impl Shown<'_> {
+impl<'a> Shown<'a> {
     /// What to draw: a picture between the last two frames.
     pub fn view(self) -> View {
         match self {
@@ -25,7 +25,7 @@ impl Shown<'_> {
         }
     }
 
-    pub fn sim(&self) -> &Sim {
+    pub fn sim(self) -> &'a Sim {
         match self {
             Shown::Here(game) => game.sim(),
             Shown::Online(_, session) => session.sim(),

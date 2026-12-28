@@ -263,7 +263,8 @@ impl Online {
             return;
         }
         if let Some(hash) = session.final_hash(frame) {
-            println!(
+            // Not the ordinary output: that belongs to the answers for a script.
+            eprintln!(
                 "After {frame} frames the match is at {hash:016x}. Everyone has to have this."
             );
             self.hash = Some((frame, hash));

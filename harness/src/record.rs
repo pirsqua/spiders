@@ -1,7 +1,8 @@
 //! Makes a replay of a match between bots.
 
-use crate::bots::Bot;
-use crate::{HELP, data, time};
+use crate::{HELP, time};
+use harness::bots::Bot;
+use harness::data;
 use sim::{About, EventKind, FRAMES_PER_SECOND, MatchConfig, Mode, Origin, PlayerSetup};
 use sim::{Recorder, Sim};
 use std::path::Path;

@@ -1,8 +1,8 @@
 //! Plays replays again and compares the hashes.
 
 use crate::{HELP, time};
-use sim::{MOST_REPLAY_BYTES, Playback, Replay};
-use std::io::Read;
+use harness::headless::read_replay;
+use sim::{Playback, Replay};
 use std::path::{Path, PathBuf};
 
 pub fn run(words: &[String]) -> Result<(), String> {
@@ -47,7 +47,7 @@ fn files(words: &[String]) -> Result<Vec<PathBuf>, String> {
 }
 
 fn verify(file: &Path) -> Result<String, String> {
-    let bytes = read(file).map_err(|error| error.to_string())?;
+    let bytes = read_replay(file).map_err(|error| error.to_string())?;
     let replay = Replay::from_bytes(&bytes).map_err(|error| error.to_string())?;
     let frames = replay.frames();
     let (players, origin) = (replay.players(), replay.about().origin.clone());
@@ -64,11 +64,4 @@ fn verify(file: &Path) -> Result<String, String> {
             time(difference.same)
         )),
     }
-}
-
-/// Doesn't read more than a replay can have, because any file could be meant.
-fn read(file: &Path) -> std::io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(file)?.take(MOST_REPLAY_BYTES as u64 + 1).read_to_end(&mut bytes)?;
-    Ok(bytes)
 }

@@ -34,6 +34,7 @@ libm = "=0.2.16"
 net = { path = "net" }
 postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }
 sim = { path = "sim" }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
 

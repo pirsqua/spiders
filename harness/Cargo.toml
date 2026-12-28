@@ -1,12 +1,13 @@
 [package]
 name = "harness"
-description = "Plays the game without a screen: replays, bots, and later commands for debugging."
+description = "Plays the game without a screen: replays, bots, and commands for scripts."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 sim.workspace = true
 
 [lints]

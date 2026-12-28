@@ -9,7 +9,7 @@ name: check
 on:
   push:
     branches: [main]
-    paths: ["**.rs", "**.toml", "Cargo.lock", ".github/workflows/check.yml"]
+    paths: ["**.rs", "**.toml", "Cargo.lock", "**.py", ".github/workflows/check.yml"]
   workflow_dispatch:
     inputs:
       mac:
@@ -38,6 +38,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: cargo run -p harness --release -- record bots.replay players=4 seconds=180
+      # A script plays with the commands from DESIGN.md section 9, without a screen.
+      - run: python3 harness/examples/knockout.py
+      - run: cargo run -p harness --release -- verify knockout
       - uses: actions/upload-artifact@v7
         with:
           name: recorded-match

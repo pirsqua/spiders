@@ -9,7 +9,7 @@ pub mod sim_tests;
 pub use net::Conditions;
 use net::{Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
 use net::{Stage, Table, Transport};
-use sim::{Event, GameData, Input, Mode, PlayerSetup};
+use sim::{About, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay};
 use sim_tests::Bot;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -71,6 +71,8 @@ pub struct Machine {
     pub hashes: BTreeMap<u32, u64>,
     pub events: Vec<Event>,
     pub departures: Vec<Departure>,
+    /// Writes down the match, once it runs.
+    recorder: Option<Recorder>,
 }
 
 impl Machine {
@@ -90,6 +92,7 @@ impl Machine {
             hashes: BTreeMap::new(),
             events: Vec::new(),
             departures: Vec::new(),
+            recorder: None,
         }
     }
 
@@ -103,6 +106,7 @@ impl Machine {
         self.last_picture = now;
         self.frames += update.frames;
         self.most_at_once = self.most_at_once.max(update.frames);
+        self.record(&update.events);
         self.events.extend(update.events);
         self.departures.extend(update.departures);
         if let Stage::Playing(session) = self.game.stage() {
@@ -110,6 +114,29 @@ impl Machine {
             let new = known..=session.final_frame();
             self.hashes.extend(new.filter_map(|it| Some((it, session.final_hash(it)?))));
         }
+    }
+
+    fn record(&mut self, news: &[Event]) {
+        let Some(session) = self.game.session() else { return };
+        let recorder = self.recorder.get_or_insert_with(|| {
+            let config = session.sim().config();
+            let names = vec![String::new(); config.players.len()];
+            let about = About { origin: Origin::here(), began: 0, names };
+            Recorder::new(about, config, &data()).unwrap()
+        });
+        for event in news {
+            if let EventKind::MatchOver { winner } = event.kind {
+                recorder.decided(winner, event.frame);
+            }
+        }
+        session.record(recorder);
+    }
+
+    /// What this machine has written down so far.
+    pub fn take_replay(&mut self) -> Replay {
+        let mut recorder = self.recorder.take().expect("nothing was played");
+        recorder.finish();
+        Replay::from_bytes(&recorder.take()).unwrap()
     }
 
     /// The running match.

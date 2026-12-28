@@ -151,6 +151,13 @@ impl Timeline {
         (frame <= self.final_frame).then(|| self.hashes.get(&frame).copied())?
     }
 
+    /// The inputs that led to this frame, and its hash, once both are final. Not
+    /// too long ago, as well.
+    pub fn final_step(&self, frame: u32) -> Option<(&[Input], u64)> {
+        let inputs = self.inputs.get(&frame.checked_sub(1)?)?;
+        Some((inputs, self.final_hash(frame)?))
+    }
+
     pub fn copy(&self, frame: u32) -> Option<&Snapshot> {
         self.copies.get(&frame)
     }

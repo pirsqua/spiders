@@ -14,7 +14,7 @@ use crate::rollback::Rollback;
 use crate::settings::{MOST_DELAY, Settings};
 use crate::timeline::Timeline;
 use ggrs::GgrsError;
-use sim::{Buttons, Event, GameData, Input, Sim, View};
+use sim::{Buttons, Event, GameData, Input, Recorder, Sim, View};
 use std::ops::Range;
 use std::time::Duration;
 
@@ -504,6 +504,17 @@ impl Session {
     /// The hash of a frame from the last few seconds, once it's final.
     pub fn final_hash(&self, frame: u32) -> Option<u64> {
         self.timeline.final_hash(frame)
+    }
+
+    /// Gives a replay all frames that have become final since the last call. Call
+    /// it after every `update`, because older ones are only kept for a few
+    /// seconds. Guesses never get in, so everyone's replays are the same.
+    pub fn record(&self, recorder: &mut Recorder) {
+        while !recorder.is_finished()
+            && let Some((inputs, hash)) = self.timeline.final_step(recorder.frame() + 1)
+        {
+            recorder.add(inputs, hash);
+        }
     }
 
     /// The most frames that were ever played again at once.

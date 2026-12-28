@@ -145,7 +145,7 @@ fn between(before: &SpiderView, now: &SpiderView, share: f32) -> SpiderView {
         blade: BladeView {
             handle: before.blade.handle.lerp(now.blade.handle, share),
             tip: before.blade.tip.lerp(now.blade.tip, share),
-            width: now.blade.width,
+            ..now.blade
         },
         ..now.clone()
     }

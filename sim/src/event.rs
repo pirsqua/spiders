@@ -22,6 +22,12 @@ pub enum EventKind {
     Jumped {
         spider: usize,
     },
+    /// A charged weapon snapped out and threw its owner forward. `power` is how
+    /// long it was charged, from 0 to 1.
+    Leapt {
+        spider: usize,
+        power: f32,
+    },
     /// The legs grabbed a surface after being in the air.
     Landed {
         spider: usize,

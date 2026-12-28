@@ -23,6 +23,13 @@ pub struct Blade {
     collider: ColliderHandle,
     hinge: ImpulseJointHandle,
     clash_pause: u16,
+    /// From 0 to 1, while the attack button is held. It pulls the blade in.
+    charge: f32,
+    /// How much of the charge is still to snap out after letting go.
+    snap: f32,
+    /// How long the blade is right now, and before this physics step.
+    length: f32,
+    length_before: f32,
 }
 
 /// Both ends of a blade and how fast each was going.
@@ -49,23 +56,70 @@ impl Blade {
             // each other instead of ending up crossed.
             .soft_ccd_prediction(0.6);
         let body = world.bodies.insert(body);
-        let shape = ColliderBuilder::new(shape(feel))
+        let length = feel.blade.length;
+        let shape = ColliderBuilder::new(shape(feel, length))
             .mass(feel.blade.weight)
             .friction(0.1)
             .restitution(feel.blade.bounce)
             .collision_groups(groups(feel));
         let collider = world.colliders.insert_with_parent(shape, body, &mut world.bodies);
         let hinge = joints::hinge(&mut world.joints, owner, body);
-        Blade { body, collider, hinge, clash_pause: 0 }
+        Blade {
+            body,
+            collider,
+            hinge,
+            clash_pause: 0,
+            charge: 0.0,
+            snap: 0.0,
+            length,
+            length_before: length,
+        }
     }
 
     pub fn start_frame(&mut self) {
         self.clash_pause = self.clash_pause.saturating_sub(1);
     }
 
+    pub fn charge(&mut self, held: bool, feel: &Feel) -> Option<f32> {
+        // It has to be all the way out before the next charge.
+        if self.snap > 0.0 {
+            return None;
+        }
+        if held {
+            let step = 1.0 / f32::from(math::frames(feel.blade.charge_time).max(1));
+            self.charge = (self.charge + step).min(1.0);
+            return None;
+        }
+        self.snap = core::mem::take(&mut self.charge);
+        (self.snap > 0.0).then_some(self.snap)
+    }
+
+    pub fn charged(&self) -> f32 {
+        self.charge.max(self.snap)
+    }
+
+    pub fn pointing(&self, world: &World) -> Vec2 {
+        let turn = world.bodies[self.body].rotation();
+        Vec2::new(turn.re, turn.im)
+    }
+
+    /// Before every physics step: a charge pulls the blade in, and letting go
+    /// snaps it out.
+    fn change_length(&mut self, world: &mut World, feel: &Feel) {
+        self.snap = (self.snap - STEP / feel.blade.snap_time).max(0.0);
+        let pulled_in = self.charged() * (1.0 - feel.blade.charge_length);
+        self.length_before = self.length;
+        self.length = feel.blade.length * (1.0 - pulled_in);
+        if self.length != self.length_before
+            && let Some(collider) = world.colliders.get_mut(self.collider)
+        {
+            collider.set_shape(shape(feel, self.length));
+        }
+    }
+
     pub fn retune(&self, world: &mut World, feel: &Feel) {
         let Some(collider) = world.colliders.get_mut(self.collider) else { return };
-        collider.set_shape(shape(feel));
+        collider.set_shape(shape(feel, self.length));
         collider.set_mass(feel.blade.weight);
         collider.set_restitution(feel.blade.bounce);
         if collider.collision_groups() != group::LIMP_THING {
@@ -74,18 +128,18 @@ impl Blade {
     }
 
     pub fn push(
-        &self,
+        &mut self,
         world: &mut World,
         owner: RigidBodyHandle,
         aim: Vec2,
         grip: Option<Vec2>,
         feel: &Feel,
     ) {
+        self.change_length(world, feel);
         let owner_weight = world.bodies[owner].mass();
-        let turn = world.bodies[self.body].rotation();
-        let pointing = Vec2::new(turn.re, turn.im);
+        let pointing = self.pointing(world);
         let from = world.bodies[owner].translation();
-        let reach = feel.blade.hold + feel.blade.length + 0.15;
+        let reach = feel.blade.hold + self.length + 0.15;
         let aim = aim_with_room(world, from, aim, grip, reach);
         let missing = turn_with_room(world, from, pointing, aim, reach);
         let body = &mut world.bodies[self.body];
@@ -94,7 +148,7 @@ impl Blade {
         // little too, which makes it easier than around a fixed point.
         let weight = body.mass();
         let both = weight * owner_weight / (weight + owner_weight);
-        let middle = feel.blade.hold + feel.blade.length / 2.0;
+        let middle = feel.blade.hold + self.length / 2.0;
         let inertia = body.mass_properties().local_mprops.principal_inertia();
         let inertia = inertia + both * middle * middle;
 
@@ -122,20 +176,26 @@ impl Blade {
 
     /// The handle and the tip.
     pub fn ends(&self, world: &World, feel: &Feel) -> [Vec2; 2] {
-        let pose = world.bodies[self.body].position();
-        let along = Vec2::new(pose.rotation.re, pose.rotation.im);
-        let handle = pose.translation + along * feel.blade.hold;
-        [handle, handle + along * feel.blade.length]
+        self.ends_at(world, feel, self.length)
     }
 
+    fn ends_at(&self, world: &World, feel: &Feel, length: f32) -> [Vec2; 2] {
+        let along = self.pointing(world);
+        let handle = world.bodies[self.body].translation() + along * feel.blade.hold;
+        [handle, handle + along * length]
+    }
+
+    /// Where it was before the step and how fast it goes in it. A blade that
+    /// snaps out stabs, so the tip gets that speed on top.
     pub fn motion(&self, world: &World, feel: &Feel) -> Motion {
         let body = &world.bodies[self.body];
-        let [handle, tip] = self.ends(world, feel);
+        let [handle, tip] = self.ends_at(world, feel, self.length_before);
+        let snap = self.pointing(world) * ((self.length - self.length_before) / STEP);
         Motion {
             handle,
             tip,
             handle_velocity: body.velocity_at_point(handle),
-            tip_velocity: body.velocity_at_point(tip),
+            tip_velocity: body.velocity_at_point(tip) + snap,
         }
     }
 }
@@ -201,10 +261,10 @@ fn turn_with_room(world: &World, from: Vec2, pointing: Vec2, aim: Vec2, reach: f
 }
 
 /// A capsule that starts at the handle and points right, seen from the hinge.
-fn shape(feel: &Feel) -> SharedShape {
-    let round = (feel.blade.width / 2.0).min(feel.blade.length / 2.0);
+fn shape(feel: &Feel, length: f32) -> SharedShape {
+    let round = (feel.blade.width / 2.0).min(length / 2.0);
     let handle = Vec2::X * (feel.blade.hold + round);
-    let tip = Vec2::X * (feel.blade.hold + feel.blade.length - round);
+    let tip = Vec2::X * (feel.blade.hold + length - round);
     SharedShape::capsule(handle, tip, round)
 }
 

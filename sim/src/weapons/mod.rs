@@ -49,6 +49,21 @@ impl Weapon {
         }
     }
 
+    /// Once per frame, with whether the attack button is held. When a charge is
+    /// let go, it says how full it was, from 0 to 1.
+    pub fn charge(&mut self, held: bool, feel: &Feel) -> Option<f32> {
+        match self {
+            Weapon::Blade(blade) => blade.charge(held, feel),
+        }
+    }
+
+    /// Which way it really points, not where the player wants it to.
+    pub fn pointing(&self, world: &World) -> Vec2 {
+        match self {
+            Weapon::Blade(blade) => blade.pointing(world),
+        }
+    }
+
     pub fn retune(&self, world: &mut World, feel: &Feel) {
         match self {
             Weapon::Blade(blade) => blade.retune(world, feel),
@@ -58,7 +73,7 @@ impl Weapon {
     /// Before every physics step: turn towards where the player aims. `grip` is
     /// the direction away from the surface that the owner holds, if any.
     pub fn push(
-        &self,
+        &mut self,
         world: &mut World,
         owner: RigidBodyHandle,
         aim: Vec2,

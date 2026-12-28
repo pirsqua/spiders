@@ -104,8 +104,10 @@ fn read_keyboard(
     let to_mouse = mouse.pressed(MouseButton::Right) && !to_keys;
     let aim = Input::steps(aim, previous_aim);
     let web = if to_mouse { aim } else { Input::steps(movement, WEB_AT_REST) };
+    let attack = keys.pressed(KeyCode::KeyE) || mouse.pressed(MouseButton::Middle);
     let buttons = pressed(Buttons::JUMP, keys.pressed(KeyCode::Space))
-        | pressed(Buttons::WEB, to_keys || to_mouse);
+        | pressed(Buttons::WEB, to_keys || to_mouse)
+        | pressed(Buttons::USE, attack);
     Input::new(movement, aim, web, buttons)
 }
 
@@ -123,9 +125,10 @@ fn read_gamepad(pad: &Gamepad, previous_aim: u16) -> Input {
     let (aim, web) = (Input::steps(aim, previous_aim), Input::steps(movement, WEB_AT_REST));
 
     let jump = [GamepadButton::LeftTrigger, GamepadButton::LeftTrigger2, GamepadButton::South];
-    let shoot = [GamepadButton::RightTrigger, GamepadButton::RightTrigger2];
+    // Bevy calls the bumper a trigger, and the trigger a second one.
     let buttons = pressed(Buttons::JUMP, pad.any_pressed(jump))
-        | pressed(Buttons::WEB, pad.any_pressed(shoot));
+        | pressed(Buttons::WEB, pad.pressed(GamepadButton::RightTrigger))
+        | pressed(Buttons::USE, pad.pressed(GamepadButton::RightTrigger2));
     Input::new(movement, aim, web, buttons)
 }
 
@@ -182,6 +185,16 @@ mod tests {
             assert!(input.holds(Buttons::WEB));
             assert_eq!((input.aim, input.web), (0, web), "{button:?}");
         }
+    }
+
+    #[test]
+    fn the_right_trigger_and_e_charge_the_blade_and_nothing_else() {
+        let input = read_gamepad(&pad(&[GamepadButton::RightTrigger2], &[]), 0);
+        assert_eq!(input.buttons, Buttons::USE);
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::KeyE);
+        let input = read_keyboard(&keys, &ButtonInput::default(), sim::Vec2::X, 0);
+        assert_eq!(input.buttons, Buttons::USE);
     }
 
     #[test]

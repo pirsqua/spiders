@@ -37,6 +37,8 @@ pub struct SpiderView {
     pub web: Option<Vec2>,
     /// How far a web can shoot.
     pub web_range: f32,
+    /// How long until the next web can go, from 1 (the longest wait) to 0.
+    pub web_wait: f32,
     pub blade: BladeView,
     pub hits_left: u8,
     pub limp: bool,
@@ -47,6 +49,8 @@ pub struct BladeView {
     pub handle: Vec2,
     pub tip: Vec2,
     pub width: f32,
+    /// How far it's charged, from 0 to 1. The blade gets shorter with it.
+    pub charge: f32,
 }
 
 /// A box of the map.
@@ -74,7 +78,13 @@ impl Sim {
                 reach: spider.feel.crawl.reach,
                 web: spider.web.map(|web| web.anchor),
                 web_range: spider.feel.web.max_length,
-                blade: BladeView { handle, tip, width: spider.feel.blade.width },
+                web_wait: spider.web_wait(),
+                blade: BladeView {
+                    handle,
+                    tip,
+                    width: spider.feel.blade.width,
+                    charge: blade.charged(),
+                },
                 hits_left: spider.hits_left,
                 limp: spider.limp,
             }

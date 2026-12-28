@@ -35,7 +35,8 @@ The menu works with the arrow keys and Enter, a gamepad, or the mouse.
 | Move and crawl | W A S D | Left stick |
 | Aim the blade | Mouse | Right stick |
 | Jump | Space | Left bumper, left trigger or A |
-| Web: hold to get pulled in, let go to fly | Left button: where the keys point. Right button: to the mouse | Right bumper or trigger, goes where the left stick points |
+| Web: hold to get pulled in, let go to fly | Left button: where the keys point. Right button: to the mouse | Right bumper, goes where the left stick points |
+| Leap: hold to charge the blade, let go to shoot forward with it | E or the middle button | Right trigger |
 | Menu | Esc | Back, on a Steam Deck the View button |
 
 The blade stays where you aim it while you web around. With no direction held,

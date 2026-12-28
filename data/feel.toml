@@ -44,17 +44,20 @@ dive       = 15.0     # how much faster it falls with the stick down
 drag       = 0.03     # share of the speed lost each second
 
 [web]
-max_length = 24.0     # how far a web can shoot
+max_length = 32.0     # how far a web can shoot
 min_length = 0.5      # it doesn't pull closer than this
 tug        = 3.0      # speed towards the anchor that you get when it sticks
 pull       = 51.0     # how hard it pulls, the same at any length. 0 is a plain rope
-pull_speed = 31.0     # it doesn't pull faster than this
+pull_speed = 33.0     # it doesn't pull faster than this
 arrive     = 15.0     # slower than this at the anchor, the legs grab the wall
 stiffness  = 420.0    # lower is stretchier
 damping    = 10.0     # lower is bouncier
 stretch    = 0.6      # the most it can stretch
 swing      = 11.0     # how hard the stick pushes along the swing
-reload     = 0.12     # seconds before the next web
+least      = 0.25     # seconds a web lasts, even after a short tap
+wait       = 0.30     # seconds from one web to the next
+wait_more  = 0.20     # and this much more for every web since the last landing
+wait_most  = 1.50     # but never more than this
 
 [blade]
 length     = 3.0
@@ -70,6 +73,10 @@ hits_walls = false    # true makes the map solid for blades. They always lean aw
 clash_push = 6.0      # speed both spiders get when two blades clash
 clash_min  = 7.0      # slower touches between blades don't count as a clash
 knockout_speed = 5.0  # a slower touch only pushes
+charge_time   = 0.6   # seconds to charge, while the attack button is held
+charge_length = 0.35  # how much of the blade is left when it's fully charged
+snap_time     = 0.05  # seconds for it to snap out again
+leap          = 14.0  # speed that a full charge gives, where the blade points
 
 [round]
 wins_needed = 5       # rounds to win the match

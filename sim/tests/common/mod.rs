@@ -111,7 +111,8 @@ impl Bot {
             // Webs are held more often than not, so bots get around.
             let jump = if self.number().is_multiple_of(3) { Buttons::JUMP } else { 0 };
             let web = if self.number() % 5 < 3 { Buttons::WEB } else { 0 };
-            self.now.buttons = jump | web;
+            let attack = if self.number().is_multiple_of(4) { Buttons::USE } else { 0 };
+            self.now.buttons = jump | web | attack;
         }
         self.frames_left -= 1;
         self.now.aim = self.now.aim.wrapping_add(9);

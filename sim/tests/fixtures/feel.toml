@@ -53,7 +53,10 @@ stiffness  = 420.0    # lower is stretchier
 damping    = 10.0     # lower is bouncier
 stretch    = 0.9      # the most it can stretch
 swing      = 11.0     # how hard the stick pushes along the swing
-reload     = 0.12     # seconds before the next web
+least      = 0.10     # seconds a web lasts, even after a short tap
+wait       = 0.12     # seconds from one web to the next
+wait_more  = 0.10     # and this much more for every web since the last landing
+wait_most  = 1.00     # but never more than this
 
 [blade]
 length     = 1.7
@@ -69,6 +72,10 @@ hits_walls = false    # true makes the map solid for blades. They always lean aw
 clash_push = 9.0      # speed both spiders get when two blades clash
 clash_min  = 7.0      # slower touches between blades don't count as a clash
 knockout_speed = 6.5  # a slower touch only pushes
+charge_time   = 0.6   # seconds to charge, while the attack button is held
+charge_length = 0.35  # how much of the blade is left when it's fully charged
+snap_time     = 0.05  # seconds for it to snap out again
+leap          = 14.0  # speed that a full charge gives, where the blade points
 
 [round]
 wins_needed = 5       # rounds to win the match

@@ -97,7 +97,10 @@ pub struct WebFeel {
     pub damping: f32,
     pub stretch: f32,
     pub swing: f32,
-    pub reload: f32,
+    pub least: f32,
+    pub wait: f32,
+    pub wait_more: f32,
+    pub wait_most: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +118,10 @@ pub struct BladeFeel {
     pub clash_push: f32,
     pub clash_min: f32,
     pub knockout_speed: f32,
+    pub charge_time: f32,
+    pub charge_length: f32,
+    pub snap_time: f32,
+    pub leap: f32,
 }
 
 /// The rules of a match, from `[round]` in the feel file.
@@ -392,7 +399,10 @@ fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
         ("web", "damping", web.damping, 0.0, 100.0),
         ("web", "stretch", web.stretch, 0.01, 100.0),
         ("web", "swing", web.swing, 0.0, 10_000.0),
-        ("web", "reload", web.reload, 0.0, 60.0),
+        ("web", "least", web.least, 0.0, 60.0),
+        ("web", "wait", web.wait, 0.0, 60.0),
+        ("web", "wait_more", web.wait_more, 0.0, 60.0),
+        ("web", "wait_most", web.wait_most, 0.0, 60.0),
         ("blade", "length", blade.length, 0.1, 20.0),
         ("blade", "width", blade.width, 0.02, 5.0),
         ("blade", "hold", blade.hold, 0.0, 10.0),
@@ -404,6 +414,10 @@ fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
         ("blade", "clash_push", blade.clash_push, 0.0, 200.0),
         ("blade", "clash_min", blade.clash_min, 0.0, 1_000.0),
         ("blade", "knockout_speed", blade.knockout_speed, 0.0, 1_000.0),
+        ("blade", "charge_time", blade.charge_time, 0.02, 60.0),
+        ("blade", "charge_length", blade.charge_length, 0.05, 1.0),
+        ("blade", "snap_time", blade.snap_time, 0.02, 60.0),
+        ("blade", "leap", blade.leap, 0.0, 200.0),
     ];
     for (section, name, value, min, max) in checks {
         check_range(file, section, name, value, min, max)?;

@@ -587,10 +587,11 @@ fn more_details(shown: Shown) -> String {
 /// Who presses what, for the first time someone plays.
 fn controls_help() -> String {
     let keyboard = "Keyboard: W A S D to move, Space to jump, mouse to aim the blade\n\
-        Left button: web where the keys point. Right button: web to the mouse.";
+        Left button: web where the keys point. Right button: web to the mouse. E: leap.";
     let gamepad = "Gamepad: left stick to move and aim the web, right stick to aim the blade\n\
-        Left bumper: jump. Right bumper: web.";
-    let web = "Hold the web button to swing and reel in. Let go to fly.";
+        Left bumper: jump. Right bumper: web. Right trigger: leap.";
+    let web = "Hold the web button to get pulled in. Let go to fly.\n\
+        Hold the leap button to charge the blade. Let go to shoot forward with it.";
     format!("{keyboard}\n\n{gamepad}\n\n{web}")
 }
 

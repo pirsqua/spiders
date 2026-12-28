@@ -190,4 +190,21 @@ fn the_feel_file_in_body_widths() {
         }
         say(&format!("blade: {name} turn"), frames as f32 * FRAME, "s");
     }
+
+    // The charged leap, along flat ground and straight up.
+    for (name, aim) in [("along the ground", RIGHT), ("straight up", UP)] {
+        let mut sim = standing();
+        run(&mut sim, 90, &[input(REST, aim, Buttons::USE)]);
+        let from = spider(&sim, 0).at;
+        let mut fastest = 0.0f32;
+        let mut furthest = 0.0f32;
+        for _ in 0..120 {
+            run(&mut sim, 1, &[input(REST, aim, 0)]);
+            let spider = spider(&sim, 0);
+            fastest = fastest.max(spider.velocity.length());
+            furthest = furthest.max((spider.at - from).dot(Vec2::from(aim)));
+        }
+        say(&format!("full leap, {name}: speed"), fastest / bw, "bw/s");
+        say(&format!("full leap, {name}: distance"), furthest / bw, "bw");
+    }
 }

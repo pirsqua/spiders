@@ -4,7 +4,7 @@ A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
-Status: milestones 1, 2 and 2b are done. Next are the owner's notes on the swing, then the rest of the movement (2c). Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. The rest of the movement (2c) is built and tuned toward measured footage (section 5), and waits for the owner to try it. Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -163,8 +163,10 @@ The "has left" bit travels as an input, so a replay reproduces a disconnect exac
 - **Crawling:** the sim finds the nearest point of every solid within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls, ceilings and corners all work the same way. In a corner, the legs take the surface that lets the spider go where the stick points.
 - **Jumping:** away from the surface, tilted by the stick. A jump still counts a moment after leaving an edge, or a moment before landing.
 - **In the air:** the stick pushes to the side, and pushing down makes the fall faster.
-- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it pulls the spider in while the button is held. The pull is the same at any length, up to a top speed, like a winch. The web is also a rope that never gets longer, so a fast spider swings around the anchor instead of flying off. Releasing it keeps the momentum. The legs let go while a web is out, and take over by themselves once the spider arrives at the anchor and isn't just passing by. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned.
+- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it pulls the spider in while the button is held. The pull is the same at any length, up to a top speed, like a winch. The web is also a rope that never gets longer, so a fast spider swings around the anchor instead of flying off. Releasing it keeps the momentum. The legs let go while a web is out, and take over by themselves once the spider arrives at the anchor and isn't just passing by. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned. Even a short tap lasts a quarter of a second, so it gives a real pull.
+- **Wait between webs:** it counts from the shot and grows with every web since the last landing, up to a limit. As soon as the legs hold something, the next web is ready and the wait is short again. So nobody can stay in the air on webs alone.
 - **Blade:** a separate body on a free hinge, turned towards the aim with limited strength. Because it's a real object, blades clash, block each other and get knocked aside. When a wall is closer than the blade is long, it leans over, and it swings around the free side instead of through the floor. Whatever changes the spider's speed carries the blade along, so that a web or a jump doesn't twist it.
+- **Leap:** holding attack pulls the blade in. Letting go snaps it out, which stabs, and throws the spider where the blade points. The longer the charge, the faster, until the blade is all the way in. It comes on top of the speed the spider had, so a leap right after a jump goes much further.
 - **Knockout:** a blade that moves towards a body faster than a set speed knocks that spider out in one hit, but never through a wall. The number of hits is a value in the feel file.
 
 The first version of the blade collided with the map. A blade pointing up then jammed against the ceiling and stopped the spider from climbing there. So by default the map doesn't block blades, and leaning over does the job. `hits_walls = true` in the feel file brings the collision back.
@@ -228,7 +230,10 @@ On 28 December 2026 I measured SpiderHeck's movement in public clips, frame by f
 | Pull of a web | 76 to 90 bw/s², the same at any length | 85 |
 | Top speed on a web | 50 to 55 bw/s | 52 |
 | Steering in the air | 15 to 23 bw/s² | 18 |
+| Longest web | at least 53 bw | 53 |
 | Length of the blade | 8 bw | 5, because our room is smaller |
+
+The clips don't show everything. These come from a player's guide that gives the rule but no number, so **the numbers are guesses**: how much the wait between webs grows, how long a full charge takes and how fast it throws the spider. That a web lasts at least a quarter of a second is from the same guide.
 
 ## 6. Extensions we design for now
 
@@ -412,7 +417,8 @@ For tests there are options, described at `Options` in `main.rs`. `--open` or `-
 | Move | Left stick | W A S D |
 | Aim the weapon | Right stick | Mouse |
 | Jump | Left bumper, left trigger or A | Space |
-| Web | Right bumper or right trigger, goes where the left stick points | Left button goes where the keys point, right button goes to the mouse |
+| Web | Right bumper, goes where the left stick points | Left button goes where the keys point, right button goes to the mouse |
+| Charge the blade and leap | Right trigger | E or the middle mouse button |
 | Menu, or leave an online match | Back (Select) | Esc |
 
 The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. Guns will need a button of their own, which gets picked when the first one arrives.

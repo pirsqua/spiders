@@ -72,6 +72,7 @@ fn is_same(a: &EventKind, b: &EventKind) -> bool {
     let who = |kind: &EventKind| match *kind {
         EventKind::RoundStarted { round } => (Some(round as usize), None),
         EventKind::Jumped { spider }
+        | EventKind::Leapt { spider, .. }
         | EventKind::Landed { spider, .. }
         | EventKind::WebStuck { spider, .. }
         | EventKind::WebMissed { spider, .. }

@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn legs_stay_whole_whatever_the_feet_do() {
-        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16 };
+        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16, charge: 0.0 };
         let mut spider = SpiderView {
             at: Vec2::new(0.0, 0.7),
             velocity: Vec2::new(9.0, 0.0),
@@ -495,6 +495,7 @@ mod tests {
             reach: 1.15,
             web: None,
             web_range: 20.0,
+            web_wait: 0.0,
             blade,
             hits_left: 1,
             limp: false,

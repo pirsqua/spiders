@@ -8,7 +8,9 @@ use net::{DriftReport, EndReason, Settings};
 use sim::{Sim, Snapshot};
 use std::time::Duration;
 
-const NUDGE: u32 = 304;
+/// The last frame before a comparison. One wrong bit in the aim can come to
+/// nothing a frame later, because the next input replaces it.
+const NUDGE: u32 = 309;
 
 /// Plays with three machines, of which one gets a single bit wrong.
 fn play_with_a_nudge(compare_every: Option<u32>) -> Party {

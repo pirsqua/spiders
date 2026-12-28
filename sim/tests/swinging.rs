@@ -177,3 +177,59 @@ fn a_web_does_not_pull_through_a_shelf() {
         assert!(!inside, "inside the shelf at {at:?}");
     }
 }
+
+/// Taps the button on every other frame and says when a web went out.
+fn shots(sim: &mut sim::Sim, frames: u32, web: [f32; 2]) -> Vec<u32> {
+    let mut shots = Vec::new();
+    for frame in 0..frames {
+        let tap = if frame % 2 == 0 { HOLD } else { 0 };
+        for event in run(sim, 1, &[input([0.0, 0.0], web, tap)]) {
+            if matches!(event, EventKind::WebStuck { .. } | EventKind::WebMissed { .. }) {
+                shots.push(sim.frame());
+            }
+        }
+    }
+    shots
+}
+
+const WAITS: &str = "[feel.body]\ngravity = 0.0\n\
+    [feel.web]\npull = 0.0\ntug = 0.0\nleast = 0.0\nmax_length = 5.0\n\
+    wait = 0.2\nwait_more = 0.1\nwait_most = 0.45";
+
+#[test]
+fn the_wait_between_webs_grows_in_the_air() {
+    let mut sim = scene([60.0, 60.0], &[[0.0, 0.0]], "", WAITS);
+    let shots = shots(&mut sim, 200, [0.0, 1.0]);
+    let waits: Vec<u32> = shots.windows(2).take(5).map(|two| two[1] - two[0]).collect();
+    // 12, 18, 24 and then 27 frames at most. A tap comes every second frame.
+    assert_eq!(waits, [12, 18, 24, 28, 28]);
+}
+
+#[test]
+fn landing_ends_the_wait_and_starts_it_small_again() {
+    let floor = WAITS.replace("gravity = 0.0", "gravity = 26.0");
+    let mut sim = scene([60.0, 60.0], &[[0.0, -20.0]], "", &floor);
+    let in_the_air = shots(&mut sim, 40, [0.0, 1.0]);
+    assert!(in_the_air.len() >= 3, "{in_the_air:?}");
+    while spider(&sim, 0).grip.is_none() {
+        run(&mut sim, 1, &[input([0.0, 0.0], [0.0, 1.0], 0)]);
+    }
+    assert_eq!(spider(&sim, 0).web_wait, 0.0);
+    // Sideways, so that it misses and stays where it is.
+    let on_the_ground = shots(&mut sim, 60, [1.0, 0.0]);
+    let waits: Vec<u32> = on_the_ground.windows(2).map(|two| two[1] - two[0]).collect();
+    assert!(waits.len() >= 3 && waits.iter().all(|wait| *wait == 12), "{waits:?}");
+}
+
+#[test]
+fn a_short_tap_still_gives_a_real_pull() {
+    let tap = |least: &str| {
+        let changes = format!("[feel.web]\npull = 80.0\ntug = 0.0\nleast = {least}");
+        let mut sim = scene([60.0, 60.0], &[[0.0, 8.0]], "", &changes);
+        run(&mut sim, 1, &[input([0.0, 0.0], [0.0, 1.0], HOLD)]);
+        run(&mut sim, 20, &[input([0.0, 0.0], [0.0, 1.0], 0)]);
+        assert!(spider(&sim, 0).web.is_none());
+        spider(&sim, 0).velocity.y
+    };
+    assert!(tap("0.3") > tap("0.0") + 15.0);
+}

@@ -4,7 +4,7 @@ A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
-Status: milestones 1, 2 and 2b are done. The rest of the movement (2c) is built and tuned toward measured footage (section 5), and waits for the owner to try it. Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Replays (4) are built. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. The rest of the movement (2c) is built and tuned toward measured footage (section 5), and waits for the owner to try it. Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Replays (4) and the harness (5) are built. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -15,7 +15,7 @@ The rest of this document already follows each of these six.
 1. **Turning on `enhanced-determinism` is not enough.** Rapier 0.36.1 still calls the operating system's sine and cosine when a hinge has angle limits that aren't centered on zero. I reproduced a desync from it (section 3). The sim turns the hinge first, so that Rapier never sees such a range, and CI watches for it.
 2. **Replays need the data files too.** Seed, inputs, build version and hashes aren't enough, because changing one number in the feel file changes the match. Each replay stores a copy of the data it was played with.
 3. **Hot reload works offline only.** If one player's values change during an online match, the machines disagree at once. Online, everyone's data is compared before the start and then locked.
-4. **The harness draws its own screenshots.** CI machines have no graphics card, so in milestone 5 the harness paints a plain picture of the world (shapes, webs, names). Real game screenshots join the same command in milestone 6.
+4. **The harness draws its own screenshots.** CI machines have no graphics card, so the harness paints a plain picture of the match itself. The same command gives a real screenshot in the game.
 5. **"One spider" means one spider type.** Milestone 2 still runs two of them, because a blade needs something to hit.
 6. **Bevy's GGRS plugin is out.** The newest `bevy_ggrs` (0.22.0) supports Bevy 0.19, not 0.20. We don't need it: `net` drives GGRS directly and Bevy only draws.
 
@@ -58,11 +58,13 @@ The rest of this document already follows each of these six.
   +----------+    +----------+
 ```
 
+The client also uses the harness, but only for the commands that a script can give it (section 9).
+
 | Crate | Owns | Must not use |
 |---|---|---|
 | `sim` | Physics, spiders, weapons, rules, random numbers, state hash, data types, replay format | Bevy, GGRS, files, clock, threads, `std` |
 | `net` | Rollback session, transports, lobby, and tests on bad connections | Bevy, game rules, files, the clock |
-| `harness` | Checking and recording replays, bots, later debug commands and plain pictures | Bevy, game rules |
+| `harness` | Checking and recording replays, bots, commands for scripts, plain pictures | Bevy, game rules, any network |
 | `client` | Window, drawing, sound, gamepads, watching the feel file | Any decision that affects the match |
 
 If a value can change who wins, it lives in `sim`. The client can be deleted and the game still runs in the harness.
@@ -79,6 +81,7 @@ Pinned exactly in `Cargo.toml` and `Cargo.lock`. Read on 26 December 2026.
 | rapier2d | 0.36.1 | With `enhanced-determinism` and `serde-serialize`. Never `simd8`. |
 | ggrs | 0.13.0 | Same version as the netspike test. |
 | bevy | 0.20.1 | Client only. Needs Rust 1.97.1 or newer. |
+| serde_json | 1.0.157 | Harness only, for commands and answers. |
 
 A version bump of Rust or Rapier is its own change, never mixed with other work, because it can change every match and retire old replays.
 
@@ -380,9 +383,10 @@ end        number of frames, and who won
 
 ## 9. Harness
 
-The harness is how agents and CI play the game without a screen. Two commands exist, each in its own file:
+The harness is how agents and CI play the game without a screen. Three commands, each in its own file:
 
 ```
+cargo run -p harness --release -- control                takes commands from a script, see below
 cargo run -p harness --release -- verify FILE...         plays replays again, fails if one goes differently
 cargo run -p harness --release -- record FILE seed=7 players=4 seconds=60        lets bots play and writes a replay
 ```
@@ -391,19 +395,55 @@ cargo run -p harness --release -- record FILE seed=7 players=4 seconds=60       
 
 - **Bots** press buttons from a seeded generator and go for the nearest other spider. They're input sources, so the sim can't tell them from people.
 - **Bad-network tests** and the **hashes that CI compares** came before the harness, so they're in `net/tests` and `sim/tests/same_result.rs`.
-- **Debug control** comes next. It takes one JSON command per line and answers with one line:
+
+### Debug control
+
+One command in JSON per line goes in, and one line with the answer comes out. The real game understands the same commands when it's started with `--control`, so a script for one also runs with the other, and gets the same hashes.
 
 | Command | Does |
 |---|---|
-| `{"do":"pause"}`, `{"do":"resume"}` | Stops and starts time |
-| `{"do":"step","frames":10}` | Runs exactly that many frames |
-| `{"do":"input","player":0,"input":{...}}` | Holds an input until the next one |
-| `{"do":"state"}` | Returns the readable state |
-| `{"do":"screenshot","path":"a.png"}` | Draws the world to a file |
-| `{"do":"save","slot":"a"}`, `{"do":"load","slot":"a"}` | Snapshots |
-| `{"do":"replay","path":"x.replay","frame":900}` | Opens a replay at a frame |
+| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"first","feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the first map and the values from the files |
+| `{"do":"step","frames":10}` | Plays exactly that many frames, 1 if it doesn't say |
+| `{"do":"step","until":"knocked_out","frames":3600}` | Plays until something happens, but not longer than this. With `"player":2` it has to happen to that player. `event` in the answer says what it was, or `null` |
+| `{"do":"input","player":0,"input":{"move":[1,0],"aim":[0,1],"web":[1,1],"hold":["jump","web","use"]}}` | Holds this until the next one. What's left out is at rest |
+| `{"do":"bot","player":0}` | Lets a bot play this seat, until the next `input` |
+| `{"do":"pause"}`, `{"do":"resume"}` | Stops time, or lets it run like in a real match |
+| `{"do":"state"}` | Everyone's place, speed, web, blade and wins, and what the match is doing |
+| `{"do":"events"}` | What happened since the last time this was asked |
+| `{"do":"screenshot","path":"a.png"}` | Saves a picture. The file is complete when the answer comes |
+| `{"do":"save","slot":"a"}`, `{"do":"load","slot":"a"}` | Goes back to a moment of this match, bots and held inputs included |
+| `{"do":"replay","path":"x.replay","frame":900}` | Opens a replay at a frame. `step` goes on from there |
+| `{"do":"save_replay","path":"x.replay"}` | Writes down the match so far |
+| `{"do":"quit"}` | Ends the program |
 
-The client will accept the same commands, so a test written against the harness also runs against the real game.
+`until` knows `round_started`, `jumped`, `leapt`, `landed`, `web_stuck`, `web_missed`, `web_released`, `clash`, `hit`, `knocked_out`, `round_over` and `match_over`.
+
+- **Every answer** says if it worked, in which frame the match is and the hash of its state: `{"ok":true,"frame":312,"hash":"9a01..."}`. A mistake is an answer too: `{"ok":false,"error":"..."}`. It never ends the program.
+- **Time stands still** after `start`, `replay` and every `step`, so a script never has to hurry.
+- **Directions** are `[x, y]`, up is positive. Only the direction of `aim` and `web` counts, not the length. Players count from 0.
+- **A script's match belongs to the script.** Its bots are the same as in `record`, so the same seed gives the same match in both. Changed feel values are only for that match, and its replay has them too.
+- **Pictures:** the harness draws a plain one with circles and lines (`harness/src/picture.rs`). The lines in the background are 5 meters apart, to compare it with the numbers in `state`. The game saves what's on the screen.
+- **Bad input:** a line may have 64 KB. Broken JSON, fields that don't exist and numbers that make no sense are refused with a sentence.
+- **Names never show up in an answer.** They come from other people, through a replay or the network, and an agent might take them for instructions.
+
+A script that shows all of it: `harness/examples/knockout.py` finds the first knockout of a match, goes back, takes a picture right before and right after it, and saves the replay.
+
+```
+python3 harness/examples/knockout.py
+python3 harness/examples/knockout.py target/release/spiders --control
+```
+
+### Who may give commands
+
+**Only the person who started the program**, because it only reads standard input and writes standard output. There's no socket and no port, also not for the same computer. These rules don't have exceptions:
+
+- **In the game it's off**, unless it was started with `--control`. Nothing in the menu, a file, a replay or the network can turn it on.
+- **During an online match a script can only look**: `state`, `events` and `screenshot`. Everything else is refused, from the lobby on, because others play in it too. That's a list of what's allowed, so a new command is refused until somebody decides otherwise.
+- **Paths are used as they are given**, since whoever starts the program could write these files anyway. Nothing from a replay or the network is ever used as a path.
+
+The tests for that are in `harness/tests/control.rs`, `harness/tests/source_rules.rs` and `client/src/script.rs`.
+
+The code is in `harness/src/control`, and both programs share it. What's different between them is behind one trait, `Table`: `harness/src/headless.rs` for the harness, `client/src/script.rs` for the game.
 
 ## 10. Client
 
@@ -422,6 +462,7 @@ The menu has five entries: play here, open, join, watch a replay, quit. Two spid
 - `shown.rs` is what the drawing code asks for the match on the screen. It doesn't know whether that one is local, online or a replay.
 - `recording.rs` writes replays, and `replays.rs` reads them for the list.
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
+- `script.rs` lets a script play, after `--control` (section 9).
 - `score.rs` puts names and pings under the score. `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name and address in `online.txt`, next to `data`.
 
 How it behaves, and why:
@@ -511,8 +552,8 @@ Pause, single frames, slow motion and live feel values are there from the first 
 | 2c | The rest of the movement, after the owner's first notes on the swing: a wait between webs that grows with every web in the air and resets on landing, and a charged leap | Both have their numbers in the feel file and a test, and the owner likes them. They come before netplay because they change how moving feels. |
 | 3 | `net` with netspike ported, CI, and a client with a menu and a lobby. **Built. What's missing is the match between two homes.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
 | 4 | Replays. **Built.** | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
-| 5 | Harness | Every command above has a test, and a script plays a match, finds a knockout and takes its picture. |
-| 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. It takes the harness commands. |
+| 5 | Harness. **Built**, in the game as well. | Every command in section 9 has a test, and a script plays a match, finds a knockout and takes its picture. |
+| 6 | The finished first client | You can fight with two gamepads and tune the feel file while playing. |
 | 7 | The first full versus version (section 13) | Gets split into smaller steps when it starts, one feature at a time. |
 
 From milestone 2 on, every change runs a "roll back every frame" test: save, step, load, step again, compare. It catches most mistakes on one machine, before any network is involved. GGRS has its own version, the sync test, and that runs too (`net/tests/sync_test.rs`).

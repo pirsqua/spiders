@@ -131,6 +131,32 @@ Online, a change counts from the next match on, and everyone needs the same file
 `data/maps/first.toml` works too. A changed map shows up in the next round, or
 right away with R.
 
+## Let a script or an agent play
+
+A script can start matches, play them frame by frame, press buttons, read where
+everyone is and take pictures. It writes one command per line and gets one
+answer per line, both in JSON. This finds the first knockout in a match between
+bots, takes a picture right before and right after it, and saves the replay:
+
+```
+python3 harness/examples/knockout.py
+```
+
+It doesn't need the graphics, so it's quick, and its pictures are plain. The same
+script with the real game:
+
+```
+cargo build -p client --release
+python3 harness/examples/knockout.py target/release/spiders --control
+```
+
+The files go into the folder `knockout`. The script is short and has comments, so
+it's a good start for your own. [DESIGN.md](DESIGN.md#9-harness) lists every command.
+
+This is off unless you start the game with `--control`. Commands only come from
+the program that started it, never from the network, and in an online match a
+script can look but not touch. In a match that a script began, press R or Esc to get the game back.
+
 ## Test
 
 ```

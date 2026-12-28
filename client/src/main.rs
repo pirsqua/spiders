@@ -48,12 +48,29 @@ struct Session {
 /// For testing without a player: `--demo` lets the game play itself,
 /// `--players 4` starts with that many spiders, and
 /// `--picture file.png seconds` saves a picture. It can be given several times,
-/// and the game quits after the last one.
+/// and the game quits after the last one. `--seed 7` always plays the same
+/// match. `--film folder from to` saves every frame between two seconds, and
+/// the game waits for each of them, so a slow computer films smoothly too.
 #[derive(Resource)]
 struct Options {
     demo: bool,
     players: usize,
     pictures: Vec<(String, f32)>,
+    seed: Option<u64>,
+    film: Option<Film>,
+}
+
+struct Film {
+    folder: String,
+    from: f32,
+    to: f32,
+}
+
+/// Time since the last picture, for everything that moves.
+#[derive(Resource, Default)]
+struct Clock {
+    pictures: u32,
+    seconds: f32,
 }
 
 #[derive(Component)]
@@ -71,7 +88,7 @@ enum Label {
 
 fn main() {
     let options = read_options();
-    let session = match start(options.players) {
+    let session = match start(&options) {
         Ok(session) => session,
         Err(problem) => {
             eprintln!("The game can't start.\n\n{problem}\n\nPress Enter to close this window.");
@@ -95,18 +112,19 @@ fn main() {
         .insert_resource(session)
         .insert_resource(options)
         .init_resource::<Seats>()
+        .init_resource::<Clock>()
         .add_systems(Startup, set_up)
-        .add_systems(Update, (shortcuts, watch_files, play, paint, write_labels).chain())
+        .add_systems(Update, (tick, shortcuts, watch_files, play, paint, write_labels).chain())
         .add_systems(Update, take_pictures)
         .run();
 }
 
-fn start(players: usize) -> Result<Session, String> {
+fn start(options: &Options) -> Result<Session, String> {
     let mut folder = DataFolder::find()?;
     let data = folder.read()?;
     let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let seed = clock.map_or(1, |time| time.as_secs());
-    let game = Game::new(data, players, seed).map_err(|error| error.to_string())?;
+    let seed = options.seed.unwrap_or(clock.map_or(1, |time| time.as_secs()));
+    let game = Game::new(data, options.players, seed).map_err(|error| error.to_string())?;
     Ok(Session {
         game,
         stage: Stage::default(),
@@ -121,7 +139,8 @@ fn start(players: usize) -> Result<Session, String> {
 
 fn read_options() -> Options {
     // Two spiders from the start, so that there's always someone to hit.
-    let mut options = Options { demo: false, players: 2, pictures: Vec::new() };
+    let mut options =
+        Options { demo: false, players: 2, pictures: Vec::new(), seed: None, film: None };
     let mut words = std::env::args().skip(1);
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -134,6 +153,12 @@ fn read_options() -> Options {
                 let file = words.next().unwrap_or("picture.png".into());
                 let seconds = words.next().and_then(|text| text.parse().ok()).unwrap_or(3.0);
                 options.pictures.push((file, seconds));
+            }
+            "--seed" => options.seed = words.next().and_then(|text| text.parse().ok()),
+            "--film" => {
+                let folder = words.next().unwrap_or("film".into());
+                let mut second = |or| words.next().and_then(|text| text.parse().ok()).unwrap_or(or);
+                options.film = Some(Film { folder, from: second(0.0), to: second(5.0) });
             }
             _ => eprintln!("I don't know the option {word}"),
         }
@@ -206,6 +231,12 @@ fn name_and_color(player: usize) -> (&'static str, Color) {
     (name, Color::linear_rgb(ink.0, ink.1, ink.2))
 }
 
+/// While filming, every picture is exactly 1/60 of a second after the last one.
+fn tick(options: Res<Options>, time: Res<Time<Real>>, mut clock: ResMut<Clock>) {
+    clock.pictures += 1;
+    clock.seconds = if options.film.is_some() { 1.0 / 60.0 } else { time.delta_secs() };
+}
+
 /// Keys that belong to the game itself rather than to a player.
 fn shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
@@ -271,7 +302,7 @@ fn play(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     pads: Query<(Entity, &Gamepad)>,
-    time: Res<Time<Real>>,
+    clock: Res<Clock>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform)>,
 ) {
@@ -307,7 +338,7 @@ fn play(
     if session.game.paused && keys.just_pressed(KeyCode::Period) {
         events.extend(session.game.one_frame(&inputs));
     }
-    events.extend(session.game.advance(time.delta_secs(), &inputs));
+    events.extend(session.game.advance(clock.seconds, &inputs));
     session.inputs = inputs;
     let view = session.game.view();
     session.stage.react(&events, &view);
@@ -343,14 +374,14 @@ fn demo_inputs(view: &sim::View) -> Vec<sim::Input> {
 fn paint(
     mut session: ResMut<Session>,
     seats: Res<Seats>,
-    time: Res<Time<Real>>,
+    clock: Res<Clock>,
     picture: Single<&Mesh2d, With<Picture>>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let session = &mut *session;
     let slow = if session.game.slow_motion { 0.25 } else { 1.0 };
-    let seconds = if session.game.paused { 0.0 } else { time.delta_secs().min(0.1) * slow };
+    let seconds = if session.game.paused { 0.0 } else { clock.seconds.min(0.1) * slow };
     let view = session.game.view();
     let solids = session.game.sim().solids();
     // Everyone who plays on this screen sees where their next web would go.
@@ -458,9 +489,20 @@ fn take_pictures(
     mut commands: Commands,
     options: Res<Options>,
     time: Res<Time<Real>>,
+    clock: Res<Clock>,
     mut taken: Local<usize>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if let Some(film) = &options.film {
+        let now = clock.pictures as f32 / 60.0;
+        if (film.from..film.to).contains(&now) {
+            let file = format!("{}/{:05}.png", film.folder, clock.pictures);
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
+        } else if now > film.to + 0.5 {
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
     let Some((_, last)) = options.pictures.last() else { return };
     let now = time.elapsed_secs();
     if let Some((file, _)) = options.pictures.get(*taken).filter(|(_, seconds)| now > *seconds) {

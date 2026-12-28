@@ -108,6 +108,23 @@ impl Stage {
         }
     }
 
+    /// After a jump in time: nothing that flew around or trembled a moment ago
+    /// belongs here, and whoever is down is down already.
+    pub fn settle(&mut self, view: &View, room: Vec2) {
+        self.effects.clear();
+        self.memories.clear();
+        // Half a second of standing still, so that every leg finds its place.
+        for _ in 0..30 {
+            self.remember(view, 1.0 / 60.0);
+        }
+        for (memory, spider) in self.memories.iter_mut().zip(&view.spiders) {
+            memory.broken = spider.limp;
+        }
+        let standing = view.spiders.iter().filter(|spider| !spider.limp);
+        let spots: Vec<Vec2> = standing.map(|spider| spider.at).collect();
+        self.lens.update(&spots, room, self.lens.aspect, 2.0);
+    }
+
     /// The places where the picture bends, from new to old.
     pub fn shocks(&self) -> impl Iterator<Item = (Vec2, f32, f32)> + '_ {
         self.effects.shocks()

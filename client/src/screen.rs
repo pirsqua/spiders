@@ -129,13 +129,14 @@ pub fn show(
     let next_webs: Vec<_> = elsewhere.chain(here).collect();
     let (words, whose) = message(session);
     let ink = whose.map_or(SIGN, |player| crate::draw::colors(player).body);
+    let needed = shown.sim().wins_needed();
     session.stage.paint(&Scene {
         view: &view,
         solids: &solids,
         room,
         next_webs: &next_webs,
         words: (&words, ink),
-        needed: session.game.wins_needed(),
+        needed,
         aspect: window.width() / window.height().max(1.0),
         seconds,
         real_seconds: clock.seconds.min(0.1),

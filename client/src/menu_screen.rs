@@ -5,6 +5,8 @@ use crate::address::with_port;
 use crate::controls::{Device, MOST_PLAYERS, Seats};
 use crate::menu::{Goal, Item, KEYPAD_WIDTH, Menu, Screen};
 use crate::online::{How, Now, Online};
+use crate::recording::{KEPT, now};
+use crate::replays::{Entry, how_long_ago, time};
 use crate::shown::name_and_color;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -58,6 +60,12 @@ enum Row {
         keys: Vec<&'static str>,
         lit: usize,
     },
+    /// When it was, who played, how long, and who won.
+    Replay {
+        item: usize,
+        cells: [String; 4],
+        lit: bool,
+    },
     /// Some room between two groups.
     Gap,
 }
@@ -109,6 +117,13 @@ fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
         Screen::Form(Goal::Open) => "OPEN A MATCH",
         Screen::Form(Goal::Join) => "JOIN A MATCH",
         Screen::Keypad => "ADDRESS",
+        Screen::Replays => {
+            if menu.replays.is_empty() {
+                let text = "There are none yet. Every match gets recorded by itself.";
+                rows.push(words(text, 18.0, WORDS));
+            }
+            "REPLAYS"
+        }
         Screen::Players(_) => {
             who_plays(&mut rows, devices);
             "WHO PLAYS HERE?"
@@ -143,6 +158,10 @@ fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
         rows.push(match item {
             Item::Address => field(i, "Address", &menu.address, lit),
             Item::Name => field(i, "Your name", &menu.name, lit),
+            Item::Replay(replay) => {
+                let cells = menu.replays.get(*replay).map(describe).unwrap_or_default();
+                Row::Replay { item: i, cells, lit }
+            }
             _ => {
                 let works = *item != Item::StartMatch || can_start;
                 Row::Button { item: i, text: label(*item, menu, online), lit, works }
@@ -155,10 +174,33 @@ fn page(menu: &Menu, online: Option<&Online>, devices: &[Device]) -> Page {
     let help = match menu.screen() {
         Screen::Start => "Arrows and Enter, a gamepad, or the mouse      F11 full screen".into(),
         Screen::Players(_) => crate::controls_help(),
+        Screen::Replays => format!(
+            "The last {KEPT} stay in {}\nRename one to keep it for good. Whoever you send it to \
+             also gets the names\nand your data files, because they belong to the match.",
+            menu.replay_folder.display()
+        ),
         _ => return Page { title: title.into(), rows },
     };
     rows.extend([Row::Gap, words(help, 13.0, QUIET)]);
     Page { title: title.into(), rows }
+}
+
+fn describe(entry: &Entry) -> [String; 4] {
+    match &entry.about {
+        Ok(about) => {
+            let winner = about.winner.and_then(|winner| about.names.get(winner));
+            [
+                how_long_ago(about.began, now()),
+                about.names.join(", "),
+                time(about.frames),
+                winner.map_or("no winner".into(), |name| format!("{name} won")),
+            ]
+        }
+        Err(problem) => {
+            let name = entry.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            [name, problem.clone(), String::new(), String::new()]
+        }
+    }
 }
 
 fn field(item: usize, label: &'static str, text: &str, lit: bool) -> Row {
@@ -172,6 +214,9 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> String {
         Item::PlayHere => "Play on this screen",
         Item::Open => "Open an online match",
         Item::Join => "Join an online match",
+        Item::Replays => "Watch a replay",
+        Item::Older => "Older ones",
+        Item::Newer => "Newer ones",
         Item::Quit => "Quit",
         Item::Next => "Next",
         Item::Connect if *menu.screen() == Screen::Players(Goal::Open) => "Open the match",
@@ -186,7 +231,7 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> String {
         Item::Back if matches!(menu.screen(), Screen::Over(_)) => "Back to the menu",
         Item::Back => "Back",
         // These have their own place on the screen.
-        Item::Address | Item::Name | Item::Key(_) => "",
+        Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
         Item::Erase | Item::Clear | Item::Done => "",
     };
     label.into()
@@ -296,7 +341,7 @@ fn spawn(root: &mut ChildSpawnerCommands, page: &Page) {
         return;
     }
     let panel = Node {
-        width: px(640),
+        width: px(if page.title == "REPLAYS" { 860 } else { 640 }),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         padding: UiRect::axes(px(28), px(26)),
@@ -369,6 +414,18 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
                 field.spawn(line).with_child(text(value, 20.0, Color::WHITE));
             });
         }
+        Row::Replay { item, cells, lit } => {
+            let ink = if *lit { Color::WHITE } else { WORDS };
+            spawn_item(panel, *item, px(800), *lit).with_children(|line| {
+                for (cell, width) in cells.iter().zip([170, 350, 70, 180]) {
+                    let node = Node { width: px(width), overflow: Overflow::clip(), ..default() };
+                    line.spawn(node).with_children(|node| {
+                        // What doesn't fit gets cut off, not put on a second line.
+                        node.spawn(text(cell, 17.0, ink)).insert(TextLayout::no_wrap());
+                    });
+                }
+            });
+        }
         Row::Keypad { keys, lit } => {
             let grid = Node {
                 width: px(110 * KEYPAD_WIDTH as i32),
@@ -431,6 +488,7 @@ fn glow(ink: Color, reach: f32) -> BoxShadow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::replays::Summary;
 
     /// Bevy only notices at run time when something on a screen doesn't fit
     /// together.
@@ -441,6 +499,7 @@ mod tests {
             Screen::Form(Goal::Open),
             Screen::Form(Goal::Join),
             Screen::Keypad,
+            Screen::Replays,
             Screen::Players(Goal::Open),
             Screen::Lobby(Goal::Join),
             Screen::Leave,
@@ -449,6 +508,11 @@ mod tests {
         let mut world = World::new();
         for screen in screens {
             let mut menu = Menu::new("Sam", "192.0.2.10");
+            let names = vec!["Sam".into(), "Ann".into()];
+            let about = Summary { began: 0, names, frames: 600, winner: Some(1) };
+            menu.replays = [Ok(about), Err("It's broken.".into())]
+                .map(|about| Entry { path: "a.replay".into(), about })
+                .into();
             menu.show(screen);
             menu.note = Some("Something is wrong.".into());
             let page = page(&menu, None, &[Device::KeyboardAndMouse]);
@@ -457,7 +521,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 4 + 3 + 4 + 15 + 2 + 1 + 2 + 2);
+        assert_eq!(items, 5 + 3 + 4 + 15 + 3 + 2 + 1 + 2 + 2);
     }
 
     #[test]

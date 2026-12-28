@@ -6,3 +6,6 @@
 # and reports about matches that went differently on two computers.
 /online.txt
 /reports
+
+# The last matches.
+/replays

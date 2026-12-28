@@ -35,6 +35,11 @@ impl DataFolder {
         self.path.with_file_name(name)
     }
 
+    /// The folder that the data folder is in.
+    pub fn home(&self) -> PathBuf {
+        self.path.parent().map(Path::to_path_buf).unwrap_or_default()
+    }
+
     /// Reads every data file. The sim checks what's in them.
     pub fn read(&mut self) -> Result<GameData, String> {
         self.seen = self.look();

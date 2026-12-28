@@ -3,6 +3,8 @@
 
 use crate::address::{Address, PORT};
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
+use crate::replays::Entry;
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -13,6 +15,8 @@ pub enum Screen {
     Form(Goal),
     /// Digits for people without a keyboard.
     Keypad,
+    /// Matches from before, to watch them again.
+    Replays,
     /// Which devices play at this computer.
     Players(Goal),
     /// Everyone comes together before the match.
@@ -36,6 +40,7 @@ pub enum Item {
     PlayHere,
     Open,
     Join,
+    Replays,
     Quit,
     Address,
     Name,
@@ -49,6 +54,11 @@ pub enum Item {
     LeaveMatch,
     /// Opens or joins again after a match.
     Again,
+    /// One from the list, counted from the newest.
+    Replay(usize),
+    /// The next page of the list, and the one before.
+    Older,
+    Newer,
     Key(char),
     Erase,
     Clear,
@@ -85,7 +95,13 @@ pub enum Order {
     /// Leaves whatever is running, here or online.
     Leave,
     Again,
+    /// Looks for replays and shows the list.
+    ListReplays,
+    Watch(usize),
 }
+
+/// How many replays fit on the screen.
+pub const REPLAYS_PER_PAGE: usize = 7;
 
 /// The digits as on a phone, and what an address needs besides them.
 const KEYPAD: [Item; 15] = [
@@ -119,6 +135,12 @@ pub struct Menu {
     pub address: String,
     /// Where to open a match.
     pub port: u16,
+    pub replays: Vec<Entry>,
+    /// Where they are.
+    pub replay_folder: PathBuf,
+    /// Which part of the list is on the screen, and which replay was picked.
+    page: usize,
+    picked: usize,
     /// What's wrong with what was typed.
     pub note: Option<String>,
 }
@@ -131,6 +153,10 @@ impl Menu {
             name: clean_name(name),
             address: address.into(),
             port: PORT,
+            replays: Vec::new(),
+            replay_folder: PathBuf::new(),
+            page: 0,
+            picked: 0,
             note: None,
         }
     }
@@ -149,22 +175,53 @@ impl Menu {
             self.at = 0;
             self.note = None;
         }
+        // Back from watching one, the light is still on it.
+        if self.screen == Screen::Replays {
+            self.at = self.picked.saturating_sub(self.page * REPLAYS_PER_PAGE);
+        }
+    }
+
+    pub fn show_replays(&mut self, replays: Vec<Entry>, folder: PathBuf) {
+        (self.replays, self.replay_folder) = (replays, folder);
+        (self.page, self.picked) = (0, 0);
+        self.show(Screen::Replays);
     }
 
     /// What can be picked on this screen, from top to bottom.
-    pub fn items(&self) -> &'static [Item] {
+    pub fn items(&self) -> Vec<Item> {
         match self.screen {
-            Screen::Closed => &[],
-            Screen::Start => &[Item::PlayHere, Item::Open, Item::Join, Item::Quit],
-            Screen::Form(Goal::Open) => &[Item::Name, Item::Next, Item::Back],
-            Screen::Form(Goal::Join) => &[Item::Address, Item::Name, Item::Next, Item::Back],
-            Screen::Keypad => &KEYPAD,
-            Screen::Players(_) => &[Item::Connect, Item::Back],
-            Screen::Lobby(Goal::Open) => &[Item::StartMatch, Item::LeaveMatch],
-            Screen::Lobby(Goal::Join) => &[Item::LeaveMatch],
-            Screen::Leave => &[Item::Stay, Item::LeaveMatch],
-            Screen::Over(_) => &[Item::Again, Item::Back],
+            Screen::Closed => vec![],
+            Screen::Start => {
+                vec![Item::PlayHere, Item::Open, Item::Join, Item::Replays, Item::Quit]
+            }
+            Screen::Form(Goal::Open) => vec![Item::Name, Item::Next, Item::Back],
+            Screen::Form(Goal::Join) => vec![Item::Address, Item::Name, Item::Next, Item::Back],
+            Screen::Keypad => KEYPAD.to_vec(),
+            Screen::Replays => self.replay_items(),
+            Screen::Players(_) => vec![Item::Connect, Item::Back],
+            Screen::Lobby(Goal::Open) => vec![Item::StartMatch, Item::LeaveMatch],
+            Screen::Lobby(Goal::Join) => vec![Item::LeaveMatch],
+            Screen::Leave => vec![Item::Stay, Item::LeaveMatch],
+            Screen::Over(_) => vec![Item::Again, Item::Back],
         }
+    }
+
+    fn replay_items(&self) -> Vec<Item> {
+        let first = self.page * REPLAYS_PER_PAGE;
+        let end = self.replays.len().min(first + REPLAYS_PER_PAGE);
+        let mut items: Vec<Item> = (first..end).map(Item::Replay).collect();
+        items.extend((end < self.replays.len()).then_some(Item::Older));
+        items.extend((self.page > 0).then_some(Item::Newer));
+        items.push(Item::Back);
+        items
+    }
+
+    /// The light stays on the button that turned the page, as long as it's there.
+    fn turn_page(&mut self, by: isize) {
+        let lit = self.lit();
+        let last = self.replays.len().saturating_sub(1) / REPLAYS_PER_PAGE;
+        self.page = self.page.saturating_add_signed(by).min(last);
+        self.at = self.items().iter().position(|item| Some(*item) == lit).unwrap_or(0);
     }
 
     /// The item that's lit up, if there's a menu.
@@ -205,8 +262,10 @@ impl Menu {
     }
 
     fn step_sideways(&mut self, by: isize) {
-        if self.screen == Screen::Keypad {
-            self.move_by(by);
+        match self.screen {
+            Screen::Keypad => self.move_by(by),
+            Screen::Replays => self.turn_page(by),
+            _ => {}
         }
     }
 
@@ -223,6 +282,13 @@ impl Menu {
             Item::Quit => return Some(Order::Quit),
             Item::Open => self.show(Screen::Form(Goal::Open)),
             Item::Join => self.show(Screen::Form(Goal::Join)),
+            Item::Replays => return Some(Order::ListReplays),
+            Item::Replay(replay) => {
+                self.picked = replay;
+                return Some(Order::Watch(replay));
+            }
+            Item::Older => self.turn_page(1),
+            Item::Newer => self.turn_page(-1),
             // Enter in a field goes on to the next one.
             Item::Address => {
                 self.note = Address::read(&self.address).err();
@@ -270,7 +336,7 @@ impl Menu {
         match self.screen {
             // Escape doesn't quit by accident, but it shows the way out.
             Screen::Start => self.at = self.items().len() - 1,
-            Screen::Form(_) => self.show(Screen::Start),
+            Screen::Form(_) | Screen::Replays => self.show(Screen::Start),
             Screen::Keypad => self.show(Screen::Form(Goal::Join)),
             Screen::Players(goal) => self.show(Screen::Form(goal)),
             Screen::Leave => self.show(Screen::Closed),
@@ -445,6 +511,7 @@ mod tests {
         let ways_out = [
             (Screen::Form(Goal::Join), None, Screen::Start),
             (Screen::Keypad, None, Screen::Form(Goal::Join)),
+            (Screen::Replays, None, Screen::Start),
             (Screen::Players(Goal::Open), None, Screen::Form(Goal::Open)),
             (Screen::Leave, None, Screen::Closed),
             (Screen::Lobby(Goal::Open), Some(Order::Leave), Screen::Lobby(Goal::Open)),
@@ -460,6 +527,38 @@ mod tests {
         let mut menu = menu();
         assert_eq!(menu.press(Press::Back), None);
         assert_eq!(menu.lit(), Some(Item::Quit));
+    }
+
+    #[test]
+    fn a_long_list_of_replays_has_pages() {
+        let mut menu = menu();
+        menu.press(Press::Click(3));
+        assert_eq!(*menu.screen(), Screen::Start, "someone has to look for them first");
+        let entry = Entry { path: "a.replay".into(), about: Err("It's empty.".into()) };
+        let count = 2 * REPLAYS_PER_PAGE + 1;
+        menu.show_replays(vec![entry; count], "replays".into());
+        assert_eq!(menu.items()[REPLAYS_PER_PAGE..], [Item::Older, Item::Back]);
+        menu.press(Press::Up);
+        menu.press(Press::Up);
+        menu.press(ENTER);
+        assert_eq!(menu.lit(), Some(Item::Older), "so another press goes on");
+        assert_eq!(menu.items()[REPLAYS_PER_PAGE..], [Item::Older, Item::Newer, Item::Back]);
+        menu.press(ENTER);
+        assert_eq!(menu.items(), [Item::Replay(count - 1), Item::Newer, Item::Back]);
+        assert_eq!(menu.press(ENTER), Some(Order::Watch(count - 1)));
+        // Watching closes the menu, and afterwards everything is as it was.
+        menu.show(Screen::Closed);
+        menu.show(Screen::Replays);
+        assert_eq!(menu.lit(), Some(Item::Replay(count - 1)));
+        for _ in 0..5 {
+            menu.press(Press::Left);
+        }
+        assert_eq!(menu.lit(), Some(Item::Replay(0)));
+        menu.show_replays(Vec::new(), "replays".into());
+        assert_eq!(menu.items(), [Item::Back]);
+        menu.press(Press::Right);
+        assert_eq!(menu.press(ENTER), None);
+        assert_eq!(*menu.screen(), Screen::Start);
     }
 
     #[test]

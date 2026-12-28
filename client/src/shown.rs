@@ -4,6 +4,7 @@
 use crate::draw::PLAYERS;
 use crate::game::Game;
 use crate::online::Online;
+use crate::watch::Watching;
 use bevy::color::Color;
 use sim::{Sim, View};
 
@@ -11,6 +12,7 @@ use sim::{Sim, View};
 pub enum Shown<'a> {
     Here(&'a Game),
     Online(&'a Online, &'a net::Session),
+    Replay(&'a Watching),
 }
 
 impl Shown<'_> {
@@ -19,6 +21,7 @@ impl Shown<'_> {
         match self {
             Shown::Here(game) => game.view(),
             Shown::Online(online, session) => online.view(session),
+            Shown::Replay(watching) => watching.view(),
         }
     }
 
@@ -26,6 +29,7 @@ impl Shown<'_> {
         match self {
             Shown::Here(game) => game.sim(),
             Shown::Online(_, session) => session.sim(),
+            Shown::Replay(watching) => watching.sim(),
         }
     }
 
@@ -33,7 +37,7 @@ impl Shown<'_> {
     /// after that one.
     pub fn first_here(self) -> usize {
         match self {
-            Shown::Here(_) => 0,
+            Shown::Here(_) | Shown::Replay(_) => 0,
             Shown::Online(_, session) => session.my_players().start,
         }
     }
@@ -43,6 +47,7 @@ impl Shown<'_> {
         let person = match self {
             Shown::Here(_) => None,
             Shown::Online(online, session) => online.name(session, player),
+            Shown::Replay(watching) => watching.names.get(player).cloned(),
         };
         person.unwrap_or(name_and_color(player).0.into())
     }
@@ -52,6 +57,7 @@ impl Shown<'_> {
         match self {
             Shown::Here(game) => game.speed(),
             Shown::Online(..) => 1.0,
+            Shown::Replay(watching) => watching.speed(),
         }
     }
 
@@ -62,6 +68,7 @@ impl Shown<'_> {
             Shown::Online(online, _) => {
                 format!("Back to the lobby in {}", online.seconds_to_lobby())
             }
+            Shown::Replay(_) => String::new(),
         }
     }
 }

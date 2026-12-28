@@ -6,8 +6,10 @@ use crate::controls::Seats;
 use crate::hands::Hands;
 use crate::menu::{Goal, Item, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
-use crate::{Options, Session, reload_files, restart};
+use crate::watch::Watching;
+use crate::{Options, Session, recording, reload_files, replays, restart};
 use bevy::prelude::*;
+use std::path::Path;
 
 /// How many spiders there are before anybody has joined.
 const TO_START_WITH: usize = 2;
@@ -25,7 +27,8 @@ pub fn use_menu(
     let before = session.menu.screen().clone();
     let presses = hands.presses(session.menu.is_typing());
     if before == Screen::Closed {
-        if hands.want_menu() {
+        let leaves_replay = session.watching.as_ref().is_some_and(|it| it.wants_to_leave);
+        if hands.want_menu() || leaves_replay {
             ask_or_leave(session, &mut seats);
         }
         return;
@@ -74,12 +77,45 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
             }
         }
         Order::Again => connect_again(session),
+        Order::ListReplays => list_replays(session),
+        Order::Watch(number) => {
+            if let Some(entry) = session.menu.replays.get(number) {
+                let path = entry.path.clone();
+                watch(session, &path);
+            }
+        }
         Order::Leave => leave(session, seats),
     }
 }
 
-/// Someone wants out of a running match.
+pub fn list_replays(session: &mut Session) {
+    let folder = session.folder.beside(recording::FOLDER);
+    // The whole path, because people have to find it.
+    let shown = std::path::absolute(&folder).unwrap_or(folder.clone());
+    session.menu.show_replays(replays::find(&folder), shown);
+}
+
+/// Shows a replay, or says in the list why that's not possible.
+pub fn watch(session: &mut Session, path: &Path) {
+    match Watching::open(path) {
+        Ok(watching) => {
+            session.watching = Some(watching);
+            session.clear_stage();
+            session.menu.show(Screen::Closed);
+        }
+        Err(problem) => {
+            eprintln!("{}: {problem}", path.display());
+            session.menu.note = Some(problem);
+        }
+    }
+}
+
+/// Someone wants out of a running match, or back from a replay to the list.
 fn ask_or_leave(session: &mut Session, seats: &mut Seats) {
+    if session.watching.take().is_some() {
+        session.clear_stage();
+        return session.menu.show(Screen::Replays);
+    }
     match &session.online {
         Some(online) if online.is_playing() => session.menu.show(Screen::Leave),
         _ => leave(session, seats),
@@ -144,7 +180,7 @@ fn connect(session: &mut Session, plan: Plan) {
     let plan = Plan { seed: session.seed, ..plan };
     let goal = goal(&plan);
     let data = session.game.data().clone();
-    session.online = Some(Online::start(plan, data, &session.folder.beside("reports")));
+    session.online = Some(Online::start(plan, data, &session.folder.home()));
     session.menu.show(Screen::Lobby(goal));
 }
 
@@ -175,11 +211,18 @@ fn follow_online(session: &mut Session, demo: bool, skip_result: bool) {
 }
 
 /// Someone closes the window in the middle of it. The others shouldn't have to
-/// find that out by waiting.
+/// find that out by waiting, and the replay gets its last seconds.
 pub fn say_goodbye(mut session: ResMut<Session>, mut exits: MessageReader<AppExit>) {
-    if exits.read().count() > 0
-        && let Some(online) = &mut session.online
-    {
+    if exits.read().count() == 0 {
+        return;
+    }
+    if let Some(recording) = &mut session.game.recording {
+        recording.finish_and_wait();
+    }
+    if let Some(online) = &mut session.online {
         online.leave();
+        if let Some(recording) = online.recording() {
+            recording.finish_and_wait();
+        }
     }
 }

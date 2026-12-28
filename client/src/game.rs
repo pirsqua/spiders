@@ -1,10 +1,11 @@
 //! The match on this computer: runs the sim at its own fixed speed, whatever
 //! the screen does. An online one is in `online.rs`.
 
+use crate::recording::Recording;
 use sim::{BladeView, SpiderView};
 use sim::{Event, GameData, Input, MatchConfig, Mode, Phase, PlayerSetup, SetupError, Sim, View};
 
-const FRAME: f32 = 1.0 / sim::FRAMES_PER_SECOND as f32;
+pub const FRAME: f32 = 1.0 / sim::FRAMES_PER_SECOND as f32;
 
 pub struct Game {
     sim: Sim,
@@ -18,6 +19,8 @@ pub struct Game {
     taps: Vec<u16>,
     pub paused: bool,
     pub slow_motion: bool,
+    /// Writes this match down. Nobody does that for the fight behind the menu.
+    pub recording: Option<Recording>,
 }
 
 impl Game {
@@ -33,6 +36,7 @@ impl Game {
             taps: vec![0; players],
             paused: false,
             slow_motion: false,
+            recording: None,
         })
     }
 
@@ -46,6 +50,9 @@ impl Game {
     /// New feel values, right in the middle of the match.
     pub fn reload(&mut self, data: GameData) -> Result<(), SetupError> {
         self.sim.reload(&data)?;
+        if let Some(recording) = &mut self.recording {
+            recording.reload(&data);
+        }
         self.data = data;
         Ok(())
     }
@@ -76,6 +83,9 @@ impl Game {
             input.buttons |= std::mem::take(tap);
         }
         self.sim.step(&inputs);
+        if let Some(recording) = &mut self.recording {
+            recording.add(&inputs, self.sim.hash(), self.sim.events());
+        }
         self.before = std::mem::replace(&mut self.now, self.sim.view());
         self.sim.events().to_vec()
     }
@@ -95,7 +105,7 @@ impl Game {
 
     /// Rounds that win the match.
     pub fn wins_needed(&self) -> u32 {
-        self.data.round.wins_needed
+        self.sim.wins_needed()
     }
 
     pub fn phase(&self) -> Phase {

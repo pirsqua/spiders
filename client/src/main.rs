@@ -22,13 +22,17 @@ mod menu_screen;
 mod neon;
 mod online;
 mod paint;
+mod recording;
 mod remembered;
+mod replays;
 mod score;
 mod screen;
 mod shown;
 mod sign;
 mod spider;
 mod walls;
+mod watch;
+mod watch_screen;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -40,10 +44,12 @@ use game::Game;
 use menu::{Goal, Menu, Screen};
 use neon::{Eye, NeonPlugin};
 use online::{Online, Plan};
+use recording::Recording;
 use remembered::Remembered;
 use shown::Shown;
 use sim::Phase;
 use std::path::Path;
+use watch::Watching;
 
 /// Everything the game keeps between two pictures.
 #[derive(Resource)]
@@ -57,14 +63,20 @@ struct Session {
     online: Option<Online>,
     /// How to get into the last online match again.
     plan: Option<Plan>,
+    /// The replay that's on the screen, instead of a match.
+    watching: Option<Watching>,
     /// Nothing if the options said what to do. Those aren't worth remembering.
     remembered: Option<Remembered>,
     stage: Stage,
     /// Whether the stage shows the online match.
     stage_is_online: bool,
+    /// The stage hasn't had its first picture yet.
+    stage_is_new: bool,
     folder: DataFolder,
     /// What's wrong with a data file, until it's fixed.
     problem: Option<String>,
+    /// Something else that went wrong, and for how many seconds it still shows.
+    news: Option<(String, f32)>,
     next_look: f32,
     /// A different number for every match, so rounds don't repeat.
     seed: u64,
@@ -76,6 +88,9 @@ struct Session {
 impl Session {
     /// The match that's on the screen.
     fn shown(&self) -> Shown<'_> {
+        if let Some(watching) = &self.watching {
+            return Shown::Replay(watching);
+        }
         let online = self.online.as_ref().and_then(|online| Some((online, online.session()?)));
         match online {
             Some((online, session)) => Shown::Online(online, session),
@@ -86,7 +101,16 @@ impl Session {
     /// Whether people play on this computer only. Then they can pause, start
     /// over and change the data files.
     fn is_local_match(&self) -> bool {
-        self.online.is_none() && !self.menu.is_open()
+        self.online.is_none() && self.watching.is_none() && !self.menu.is_open()
+    }
+
+    /// Another match comes onto the screen, and nothing from the last one stays.
+    fn clear_stage(&mut self) {
+        let last_map = self.stage.map_version;
+        self.stage = Stage::default();
+        // The new map has to get another number, or the old one stays visible.
+        self.stage.map_version = last_map;
+        self.stage_is_new = true;
     }
 }
 
@@ -101,6 +125,8 @@ impl Session {
 /// `--open 7777` and `--join address` go straight to an online match, under the
 /// name from `--name`. With `--demo` nobody has to press anything: the opener
 /// starts once somebody is there, and `--players` says how many play here.
+///
+/// `--replay file` shows a replay.
 #[derive(Resource, Default)]
 struct Options {
     demo: bool,
@@ -112,6 +138,7 @@ struct Options {
     /// The address to join.
     join: Option<String>,
     name: Option<String>,
+    replay: Option<String>,
     pictures: Vec<(String, f32)>,
     seed: Option<u64>,
     film: Option<Film>,
@@ -187,11 +214,16 @@ fn main() {
         .insert_resource(options)
         .init_resource::<Seats>()
         .init_resource::<Clock>()
-        .add_systems(Startup, (screen::set_up, set_up, score::set_up, menu_screen::set_up))
+        .add_systems(
+            Startup,
+            (screen::set_up, set_up, score::set_up, menu_screen::set_up, watch_screen::set_up),
+        )
         .add_systems(
             Update,
             (tick, shortcuts, watch_files, play, screen::show, write_labels, take_pictures).chain(),
         )
+        .add_systems(Update, watch_screen::use_controls.after(tick).before(play))
+        .add_systems(Update, watch_screen::show.after(play))
         // The menu comes last, so the press that closes it isn't a jump as well.
         .add_systems(
             Update,
@@ -225,11 +257,14 @@ fn start(options: &Options) -> Result<Session, String> {
         menu,
         online: None,
         plan: None,
+        watching: None,
         remembered: (!has_options).then_some(remembered),
         stage: Stage::default(),
         stage_is_online: false,
+        stage_is_new: true,
         folder,
         problem: None,
+        news: None,
         next_look: 0.0,
         seed,
         show_details: false,
@@ -237,6 +272,10 @@ fn start(options: &Options) -> Result<Session, String> {
     };
     if let Some(goal) = options.goal().filter(|_| options.demo) {
         flow::connect_from_menu(&mut session, goal, options.players.unwrap_or(1));
+    }
+    if let Some(file) = &options.replay {
+        flow::list_replays(&mut session);
+        flow::watch(&mut session, Path::new(file));
     }
     Ok(session)
 }
@@ -267,6 +306,7 @@ fn read_options() -> Options {
             }
             "--join" => options.join = Some(words.next().unwrap_or_default()),
             "--name" => options.name = words.next(),
+            "--replay" => options.replay = Some(words.next().unwrap_or_default()),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());
                 let seconds = words.next().and_then(|text| text.parse().ok()).unwrap_or(3.0);
@@ -355,7 +395,37 @@ fn restart(session: &mut Session, players: usize) {
     if let Err(error) = session.game.restart(players, session.seed) {
         session.problem = Some(error.to_string());
     }
-    session.stage = Stage::default();
+    session.clear_stage();
+}
+
+/// How long a message stays that nobody has to act on, in seconds.
+const NEWS_SHOWN: f32 = 8.0;
+
+/// Every match gets written down, from its first frame on. Not being able to is
+/// no reason to stop playing.
+fn record(session: &mut Session, seconds: f32) {
+    if session.is_local_match()
+        && session.game.recording.is_none()
+        && session.game.sim().frame() == 0
+    {
+        let folder = session.folder.beside(recording::FOLDER);
+        let config = session.game.sim().config();
+        let names = vec![String::new(); config.players.len()];
+        let recording = Recording::start(&folder, names, config, session.game.data());
+        session.game.recording = recording.ok();
+    }
+    let here = session.game.recording.as_mut();
+    let online = session.online.as_mut().and_then(Online::recording);
+    for recording in here.into_iter().chain(online) {
+        if let Some(problem) = recording.problem() {
+            eprintln!("{problem}");
+            session.news = Some((problem, NEWS_SHOWN));
+        }
+    }
+    session.news.take_if(|(_, left)| {
+        *left -= seconds;
+        *left < 0.0
+    });
 }
 
 /// Picks up saved data files while the game runs. Not online: there, everyone
@@ -395,9 +465,13 @@ fn play(
     camera: Single<(&Camera, &GlobalTransform), With<Eye>>,
 ) {
     let session = &mut *session;
+    if session.watching.is_some() {
+        return watch_screen::play(session, clock.seconds);
+    }
     if session.is_local_match() {
         join_or_restart(session, &mut seats, &keys, &pads);
     }
+    record(session, clock.seconds);
 
     let shown = session.shown();
     let (view, first) = (shown.view(), shown.first_here());
@@ -446,13 +520,13 @@ fn play(
     let is_online = matches!(session.shown(), Shown::Online(..));
     if is_online != session.stage_is_online {
         session.stage_is_online = is_online;
-        session.stage = Stage::default();
+        session.clear_stage();
         // They happened in the match that was on the screen until now.
         events.clear();
     }
     // Before its first picture a stage has no air that anything could stir up.
     // All it needs to know then is that a round starts.
-    if session.stage.map_version == 0 {
+    if std::mem::take(&mut session.stage_is_new) {
         events.retain(|event| matches!(event.kind, sim::EventKind::RoundStarted { .. }));
     }
     let view = session.shown().view();
@@ -569,7 +643,10 @@ fn write_labels(
             Label::Help if is_over => shown.what_next(),
             Label::Help if !session.is_local_match() => String::new(),
             Label::Help => help(&seats),
-            Label::Problem => session.problem.clone().unwrap_or_default(),
+            Label::Problem => {
+                let news = session.news.as_ref().map(|(news, _)| news);
+                session.problem.as_ref().or(news).cloned().unwrap_or_default()
+            }
             Label::Details if session.show_details => {
                 let spider = view.spiders.first();
                 let speed = spider.map_or(0.0, |spider| spider.velocity.length());
@@ -594,7 +671,7 @@ fn write_labels(
 fn more_details(shown: Shown) -> String {
     match shown {
         Shown::Here(game) if game.slow_motion => "\nslow motion".into(),
-        Shown::Here(_) => String::new(),
+        Shown::Here(_) | Shown::Replay(_) => String::new(),
         Shown::Online(online, session) => {
             let same = online.hash.map(|(at, hash)| format!("\nframe {at} had {hash:016x}"));
             let longest = session.longest_rollback();

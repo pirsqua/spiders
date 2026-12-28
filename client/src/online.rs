@@ -5,6 +5,7 @@
 use crate::address::{self, Address, Own};
 use crate::controls::MOST_PLAYERS;
 use crate::game::{blend, versus};
+use crate::recording::{self, Recording};
 use net::packet::{Difference, Problem};
 use net::{Departure, DriftReport, EndReason, LobbyEntry, Me, OnlineGame, Refusal};
 use net::{Settings, Stage, Table, UdpTransport};
@@ -52,8 +53,11 @@ pub struct Plan {
 pub struct Online {
     pub plan: Plan,
     data: GameData,
-    /// Where to put a report if the computers get different results.
-    reports: PathBuf,
+    /// The folder that has `data` in it. Replays go next to that, and reports if
+    /// the computers get different results.
+    home: PathBuf,
+    /// Writes the match down.
+    recording: Option<Recording>,
     /// Finds the computer behind a name. The system can take seconds for that,
     /// so it happens on the side.
     look_up: Option<JoinHandle<Result<SocketAddr, String>>>,
@@ -85,10 +89,11 @@ pub enum Now<'a> {
 }
 
 impl Online {
-    pub fn start(plan: Plan, data: GameData, reports: &Path) -> Self {
+    pub fn start(plan: Plan, data: GameData, home: &Path) -> Self {
         let mut online = Online {
             data,
-            reports: reports.into(),
+            home: home.into(),
+            recording: None,
             look_up: None,
             game: None,
             own_addresses: Vec::new(),
@@ -176,6 +181,7 @@ impl Online {
             *time += elapsed;
         }
         self.news.take_if(|(_, shown)| *shown > NEWS_SHOWN);
+        self.record(&update.events);
         self.notice_results(&update.events);
         self.notice_departures(&update.departures);
         self.notice_hash();
@@ -190,6 +196,27 @@ impl Online {
             Ok(Err(problem)) => self.over = Some(problem),
             Err(_) => self.over = Some("Looking for that computer failed.".into()),
         }
+    }
+
+    /// Everyone writes their own replay, and all of them are the same.
+    fn record(&mut self, news: &[Event]) {
+        if self.recording.is_none() {
+            let Some(session) = self.session() else { return };
+            let config = session.sim().config();
+            let name = |player| self.name(session, player).unwrap_or_default();
+            let names = (0..config.players.len()).map(name).collect();
+            let folder = self.home.join(recording::FOLDER);
+            self.recording = Recording::start(&folder, names, config, &self.data).ok();
+        }
+        if let Some(recording) = &mut self.recording
+            && let Some(session) = self.game.as_ref().and_then(OnlineGame::session)
+        {
+            recording.follow(session, news);
+        }
+    }
+
+    pub fn recording(&mut self) -> Option<&mut Recording> {
+        self.recording.as_mut()
     }
 
     /// These events only come once nothing can change them anymore.
@@ -247,9 +274,24 @@ impl Online {
         if self.over.is_some() {
             return;
         }
-        if let Some(Stage::Ended(reason)) = self.game.as_ref().map(OnlineGame::stage) {
-            self.over = Some(self.explain(reason));
+        let Some(Stage::Ended(reason)) = self.game.as_ref().map(OnlineGame::stage) else { return };
+        let mut why = self.explain(reason);
+        if let EndReason::Drifted(report) = reason {
+            let saved = match save_report(&self.home.join("reports"), report) {
+                Ok(path) => {
+                    if let Some(recording) = &mut self.recording {
+                        recording.finish_with_copy(path.with_extension("replay"));
+                    }
+                    let path = path.display();
+                    format!(
+                        "What's needed to find out why is in {path} and in the replay next to it."
+                    )
+                }
+                Err(error) => format!("I couldn't save a report about it: {error}"),
+            };
+            why = format!("{why}\n{saved}");
         }
+        self.over = Some(why);
     }
 
     fn explain(&self, reason: &EndReason) -> String {
@@ -262,13 +304,6 @@ impl Online {
                 problem: Problem::Different { what: Difference::Data, .. },
                 ..
             } => format!("{reason}\n{DATA}"),
-            EndReason::Drifted(report) => {
-                let saved = match save_report(&self.reports, report) {
-                    Ok(path) => format!("What's needed to find out why is in {}", path.display()),
-                    Err(error) => format!("I couldn't save a report about it: {error}"),
-                };
-                format!("{reason}\n{saved}")
-            }
             _ => reason.to_string(),
         }
     }
@@ -398,6 +433,7 @@ fn save_report(folder: &Path, report: &DriftReport) -> std::io::Result<PathBuf> 
 mod tests {
     use super::*;
     use crate::files::DataFolder;
+    use sim::{Playback, Replay};
 
     fn data() -> GameData {
         DataFolder::find().unwrap().read().unwrap()
@@ -409,7 +445,8 @@ mod tests {
         Plan { how, name: name.into(), players: 1, seed: 1, again: false, settings }
     }
 
-    fn reports(test: &str) -> PathBuf {
+    /// Where a test puts its replays and reports.
+    fn home(test: &str) -> PathBuf {
         std::env::temp_dir().join(format!("spiders-{}-{test}", std::process::id()))
     }
 
@@ -440,9 +477,9 @@ mod tests {
     }
 
     /// Two computers in a match.
-    fn match_between(open: Plan, joining: Plan, reports: &Path) -> [Online; 2] {
-        let opener = Online::start(open, data(), reports);
-        let guest = Online::start(Plan { how: join(&opener), ..joining }, data(), reports);
+    fn match_between(open: Plan, joining: Plan, home: &Path) -> [Online; 2] {
+        let opener = Online::start(open, data(), home);
+        let guest = Online::start(Plan { how: join(&opener), ..joining }, data(), home);
         let mut both = [opener, guest];
         run_until(&mut both, "the guest is in the lobby", |both| both[0].can_start());
         both[0].start_match();
@@ -453,7 +490,7 @@ mod tests {
     #[test]
     fn everyone_has_a_name_and_can_leave() {
         let open = Plan { players: 2, ..plan(How::Open { port: 0 }, "Ann") };
-        let mut both = match_between(open, plan(How::Open { port: 0 }, "Bo"), &reports("names"));
+        let mut both = match_between(open, plan(How::Open { port: 0 }, "Bo"), &home("names"));
         for online in &both {
             let session = online.session().unwrap();
             let names: Vec<_> = (0..3).map(|player| online.name(session, player)).collect();
@@ -467,25 +504,37 @@ mod tests {
 
     #[test]
     fn different_results_end_the_match_and_leave_a_report() {
-        let folder = reports("drift");
+        let home = home("drift");
         let mut joining = plan(How::Open { port: 0 }, "Bo");
         joining.settings.nudge_at = Some(40);
-        let mut both = match_between(plan(How::Open { port: 0 }, "Ann"), joining, &folder);
+        let mut both = match_between(plan(How::Open { port: 0 }, "Ann"), joining, &home);
         run_until(&mut both, "both noticed", |both| both.iter().all(|it| !end(it).is_empty()));
         assert!(end(&both[0]).contains("it went differently for player"), "{}", end(&both[0]));
-        assert!(end(&both[0]).contains(&folder.display().to_string()), "{}", end(&both[0]));
-        let files: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().collect();
-        assert_eq!(files.len(), 2);
-        for file in files {
-            DriftReport::from_bytes(&std::fs::read(file.path()).unwrap()).unwrap();
+        let reports = home.join("reports");
+        assert!(end(&both[0]).contains(&reports.display().to_string()), "{}", end(&both[0]));
+        both.iter_mut().filter_map(Online::recording).for_each(Recording::finish_and_wait);
+        let files: Vec<_> = std::fs::read_dir(&reports).unwrap().flatten().collect();
+        let mut were_right = Vec::new();
+        for path in files.iter().map(|file| file.path()) {
+            let bytes = std::fs::read(&path).unwrap();
+            if path.extension().unwrap() == "report" {
+                DriftReport::from_bytes(&bytes).unwrap();
+            } else {
+                let mut playback = Playback::new(Replay::from_bytes(&bytes).unwrap()).unwrap();
+                assert_eq!(playback.replay().about().names, ["Ann", "Bo"]);
+                were_right.push(playback.verify().is_ok());
+            }
         }
-        std::fs::remove_dir_all(folder).unwrap();
+        // One replay shows the match as it should be, and one the mistake.
+        were_right.sort_unstable();
+        assert_eq!((files.len(), were_right), (4, vec![false, true]));
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn other_data_files_get_a_hint_what_to_do() {
         const SPIDER: &str = include_str!("../../data/spiders/basic.toml");
-        let folder = reports("data");
+        let folder = home("data");
         let opener = Online::start(plan(How::Open { port: 0 }, "Ann"), data(), &folder);
         // One more kind of spider is enough of a difference.
         let other = GameData::from_files(&[

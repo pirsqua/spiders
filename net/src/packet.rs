@@ -1,0 +1,236 @@
+//! Everything that goes over the network. Whoever sends it can't be trusted to
+//! make sense: a packet that can't be read is dropped, and whoever uses one
+//! checks the numbers in it first.
+
+use serde::{Deserialize, Serialize};
+use sim::{Input, MatchConfig, PlayerSetup};
+use std::net::SocketAddr;
+
+/// Bigger packets get split up on the way, and then one lost piece loses it all.
+pub const MAX_PACKET: usize = 1200;
+
+/// The first bytes of every packet of ours. Anything else is somebody else's.
+const MARK: [u8; 3] = *b"SPD";
+/// Goes up whenever the packets below change. Old and new versions then know
+/// that they can't talk, instead of misreading each other.
+const FORMAT: u8 = 1;
+
+/// The longest name that is shown for a machine.
+const NAME_LENGTH: usize = 24;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Packet {
+    Lobby(LobbyMessage),
+    /// "This is what I'd play with." Goes from everyone to everyone, right
+    /// before a match.
+    Check {
+        match_id: u64,
+        from: usize,
+        check: Check,
+    },
+    /// The match can't start.
+    Stop {
+        match_id: u64,
+        problem: Problem,
+    },
+    Match {
+        match_id: u64,
+        message: MatchMessage,
+    },
+}
+
+/// Between the player who opened the match and one who joins. `visit` is a
+/// random number that belongs to one try to join, so that late packets from an
+/// earlier one don't confuse anybody.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum LobbyMessage {
+    /// Sent again and again until the match starts.
+    Join {
+        visit: u64,
+        name: String,
+        build: String,
+        data: u64,
+        players: Vec<PlayerSetup>,
+    },
+    /// The answer, also again and again: who's in the lobby so far.
+    Welcome {
+        visit: u64,
+        lobby: Vec<LobbyEntry>,
+    },
+    Refused {
+        visit: u64,
+        why: Refusal,
+    },
+    Start {
+        visit: u64,
+        plan: MatchPlan,
+    },
+    /// The one who joined goes away.
+    Leave {
+        visit: u64,
+    },
+    /// The one who opened the match goes away.
+    Closed {
+        visit: u64,
+    },
+}
+
+/// One machine in the lobby.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbyEntry {
+    pub name: String,
+    /// How many people play on it.
+    pub players: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Refusal {
+    Full { seats: usize },
+    Build { name: String, build: String },
+    Data { name: String },
+    OtherFormat,
+}
+
+/// Everything about a match that the opener decides.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchPlan {
+    /// Random, so that packets from an earlier match are never taken for this one.
+    pub match_id: u64,
+    pub config: MatchConfig,
+    /// The players of the first machine get the first seats, and so on.
+    pub machines: Vec<PlannedMachine>,
+    /// Which one of them the receiver is.
+    pub you: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedMachine {
+    pub name: String,
+    pub players: usize,
+    /// As the opener sees it. Nothing for the opener itself: everyone else
+    /// already knows how to reach that one.
+    pub address: Option<SocketAddr>,
+}
+
+/// What has to be the same on every machine, and who has been heard so far.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    pub build: String,
+    pub data: u64,
+    /// Stands for the whole match plan.
+    pub setup: u64,
+    /// The result of a short trial match.
+    pub rules: u64,
+    /// One entry per machine: whether its check has arrived here.
+    pub heard: Vec<bool>,
+}
+
+/// What two machines disagree about.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Difference {
+    Build,
+    Data,
+    Setup,
+    Rules,
+}
+
+/// Why a match can't start. Machines are named by their place in the plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Problem {
+    Different { machines: [usize; 2], what: Difference },
+    CantReach { pairs: Vec<[usize; 2]> },
+    Left { machine: usize },
+}
+
+/// Between two machines during a match.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum MatchMessage {
+    Play(Play),
+    /// Inputs of a machine that dropped out, for someone who didn't get them.
+    Relay {
+        machine: usize,
+        first: u32,
+        frames: Vec<Vec<Input>>,
+    },
+    /// "I'm leaving."
+    Bye,
+    /// "We lost you and play on without you."
+    Dropped,
+    Drift(Drift),
+}
+
+/// The packet that a match consists of. One goes to every other machine in
+/// every frame. It repeats whatever hasn't been confirmed, so a lost one
+/// doesn't matter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Play {
+    /// Inputs of the sender's players, one list per frame, starting at `first`.
+    pub first: u32,
+    pub frames: Vec<Vec<Input>>,
+    /// The next frame of the receiver's inputs that the sender needs.
+    pub wants: u32,
+    /// The frame that the sender is at.
+    pub now_at: u32,
+    /// The sender's clock, in milliseconds.
+    pub sent: u32,
+    /// The receiver's clock from its latest packet, and how many milliseconds
+    /// ago that arrived. That gives the ping.
+    pub echo: Option<(u32, u32)>,
+    /// Hashes of the latest final frames, to notice when the games drift apart.
+    pub hashes: Vec<(u32, u64)>,
+    /// Machines that dropped out, and how many frames of their inputs the
+    /// sender has.
+    pub missing: Vec<(usize, u32)>,
+}
+
+/// Two machines got different results for the same frame.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drift {
+    pub machines: [usize; 2],
+    pub hashes: [u64; 2],
+    /// The last frame both agreed on.
+    pub agreed: u32,
+    /// The first frame that was compared and differs.
+    pub differs: u32,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BadPacket {
+    /// Damaged, too long, or not from this game at all.
+    Broken,
+    /// From this game, but from a version that talks differently.
+    OtherFormat,
+}
+
+impl Packet {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = MARK.to_vec();
+        bytes.push(FORMAT);
+        // Writing to memory never fails. If it did, nobody could read the
+        // packet, and that's the same as a lost one.
+        bytes.extend(postcard::to_allocvec(self).unwrap_or_default());
+        bytes
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, BadPacket> {
+        if bytes.len() > MAX_PACKET {
+            return Err(BadPacket::Broken);
+        }
+        let Some([format, body @ ..]) = bytes.strip_prefix(&MARK) else {
+            return Err(BadPacket::Broken);
+        };
+        if *format != FORMAT {
+            return Err(BadPacket::OtherFormat);
+        }
+        match postcard::take_from_bytes(body) {
+            Ok((packet, [])) => Ok(packet),
+            _ => Err(BadPacket::Broken),
+        }
+    }
+}
+
+/// A name from another machine, made safe to put on the screen.
+pub fn readable(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(NAME_LENGTH).collect();
+    if name.trim().is_empty() { "Somebody".into() } else { name.trim().into() }
+}

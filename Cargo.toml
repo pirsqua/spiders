@@ -1,7 +1,7 @@
 [workspace]
-members = ["client", "sim"]
-# A plain "cargo test" checks the rules without building the graphics.
-default-members = ["sim"]
+members = ["client", "net", "sim"]
+# A plain "cargo test" checks the rules and online play without building the graphics.
+default-members = ["net", "sim"]
 resolver = "3"
 
 [workspace.package]
@@ -27,6 +27,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
   "wayland",
   "x11",
 ] }
+ggrs = { version = "=0.13.0", features = ["sync-send"] }
 rapier2d = { version = "=0.36.1", features = ["enhanced-determinism", "serde-serialize"] }
 libm = "=0.2.16"
 postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }

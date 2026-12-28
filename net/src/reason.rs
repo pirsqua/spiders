@@ -1,0 +1,105 @@
+//! Why an online game is over, in words for the person at the screen.
+
+use crate::packet::{Difference, Problem, Refusal};
+use crate::report::DriftReport;
+use std::fmt;
+use std::net::SocketAddr;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EndReason {
+    /// The player here left.
+    YouLeft,
+    /// Nobody answered at the typed address.
+    NoAnswer(SocketAddr),
+    Refused(Refusal),
+    /// The one who opened the match went away before it started.
+    Closed,
+    /// The match didn't start. Names stand in the same order as in the plan.
+    NotStarted {
+        problem: Problem,
+        machines: Vec<String>,
+        you: usize,
+    },
+    /// The match that was handed out can't be played.
+    BadSetup(String),
+    /// The others lost the connection to this machine and play on without it.
+    Dropped,
+    /// The games drifted apart.
+    Drifted(Box<DriftReport>),
+    /// A mistake in this program.
+    Bug(String),
+}
+
+impl fmt::Display for EndReason {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            EndReason::YouLeft => write!(f, "You left the match."),
+            EndReason::NoAnswer(address) => write!(
+                f,
+                "Nobody answers at {address}. Is the match open, and is the address right?"
+            ),
+            EndReason::Refused(why) => write_refusal(f, why),
+            EndReason::Closed => write!(f, "The player who opened the match is gone."),
+            EndReason::NotStarted { problem, machines, you } => {
+                write_problem(f, problem, machines, *you)
+            }
+            EndReason::BadSetup(problem) => write!(f, "The match can't start: {problem}."),
+            EndReason::Dropped => {
+                write!(f, "The others lost the connection to you and play on without you.")
+            }
+            EndReason::Drifted(report) => write!(f, "{report}"),
+            EndReason::Bug(what) => write!(f, "The match stopped because of a bug: {what}"),
+        }
+    }
+}
+
+fn write_refusal(f: &mut fmt::Formatter, why: &Refusal) -> fmt::Result {
+    match why {
+        Refusal::Full { seats } => write!(f, "The match is full. It has {seats} places."),
+        Refusal::Build { name, build } => {
+            write!(f, "{name} has another version of the game: {build}. Everyone needs the same.")
+        }
+        Refusal::Data { name } => write!(
+            f,
+            "Your data files differ from the ones {name} has. Everyone needs the same data folder."
+        ),
+        Refusal::OtherFormat => {
+            write!(f, "The other side has another version of the game. Everyone needs the same.")
+        }
+    }
+}
+
+fn write_problem(
+    f: &mut fmt::Formatter,
+    problem: &Problem,
+    machines: &[String],
+    you: usize,
+) -> fmt::Result {
+    let name = |i: usize| match machines.get(i) {
+        Some(_) if i == you => "you",
+        Some(name) => name,
+        None => "somebody",
+    };
+    write!(f, "The match didn't start: ")?;
+    match problem {
+        Problem::Different { machines: [a, b], what } => {
+            let what = match what {
+                Difference::Build => "versions of the game",
+                Difference::Data => "data files",
+                Difference::Setup => "match setups",
+                Difference::Rules => "results in a short trial match, so their builds differ",
+            };
+            write!(f, "{} and {} have different {what}.", name(*a), name(*b))
+        }
+        Problem::CantReach { pairs } => {
+            let pairs = pairs.iter().map(|[a, b]| format!("{} and {}", name(*a), name(*b)));
+            let pairs = pairs.collect::<Vec<_>>().join(", ");
+            write!(
+                f,
+                "no connection between {pairs}. During a match, every machine has to reach every \
+                 other one directly. A private network app like Tailscale on all of them helps."
+            )
+        }
+        Problem::Left { machine } => write!(f, "{} left.", name(*machine)),
+    }
+}

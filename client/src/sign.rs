@@ -1,6 +1,7 @@
 //! Big words, and the score. The words are wide capitals like the ones on an old
-//! screen. They come and go in a short storm of static, and stand still in
-//! between, so that anyone can read them.
+//! screen. They come and go in a short storm of static, or slam in letter by
+//! letter when somebody wins. In between they stand still, so that anyone can
+//! read them.
 
 use crate::paint::{Ink, Painter, chance};
 use crate::spider::Colors;
@@ -16,8 +17,6 @@ const HIGH: f32 = 20.0;
 const WIDER: f32 = 1.07;
 /// How far the letters lean over, for each step up.
 const LEAN: f32 = 0.12;
-/// The way a line runs: slightly up.
-const TILT: Vec2 = Vec2::new(0.9986, 0.0523);
 /// White space between two letters, on average.
 const SPACING: f32 = 3.0;
 /// Width of a space.
@@ -26,6 +25,15 @@ const SPACE: f32 = 9.0;
 /// Seconds of static when a word comes, and how much later a second line does.
 const COMES: f32 = 0.26;
 const SECOND: f32 = 0.12;
+/// When somebody wins, every letter falls for so many seconds from this close to
+/// the eye, compared to its size.
+const FALLS: f32 = 0.15;
+const CLOSE: f32 = 2.1;
+/// Seconds from one letter to the next, but never longer than this for all.
+const NEXT: f32 = 0.055;
+const ALL_DOWN: f32 = 0.50;
+/// After the last one, a gleam runs along the line for so many seconds.
+const GLEAM: f32 = 0.45;
 /// Seconds until it's gone, once its time is over.
 const LEAVES: f32 = 0.20;
 
@@ -194,7 +202,7 @@ fn lay_out(line: &str) -> (Vec<(Glyph, f32)>, f32) {
     (letters, end)
 }
 
-/// Words that come out of static, stand there, and break up again.
+/// Words that come out of static or slam in, stand there, and break up again.
 #[derive(Default)]
 pub struct Sign {
     words: String,
@@ -203,16 +211,20 @@ pub struct Sign {
     age: f32,
     /// How long ago its time was over.
     off: f32,
+    /// Somebody won, so the letters slam in.
+    slams: bool,
 }
 
 impl Sign {
-    /// New words wait for so many seconds before they come.
-    pub fn update(&mut self, words: &str, colors: Colors, wait: f32, seconds: f32) {
+    /// New words wait for so many seconds before they come. They slam in when
+    /// it's a `win`.
+    pub fn update(&mut self, words: &str, colors: Colors, wait: f32, win: bool, seconds: f32) {
         self.age += seconds;
         if words.is_empty() {
             self.off += seconds;
         } else if self.words != words || self.off > 0.0 {
-            *self = Sign { words: words.into(), colors: Some(colors), age: -wait, off: 0.0 };
+            let (words, colors) = (words.into(), Some(colors));
+            *self = Sign { words, colors, age: -wait, off: 0.0, slams: win };
         }
     }
 
@@ -227,14 +239,18 @@ impl Sign {
         let (letters, long) = lay_out(first);
         let at = top - Vec2::Y * size.y * 0.165;
         let unit = (size.y * 0.115 / HIGH).min(size.x * 0.80 / long);
-        self.paint_line(painter, &Line { letters, long, at, unit, wait: 0.0 });
-        // A second line stands under the end of the first one.
+        let line = Line { letters, long, at, unit, wait: 0.0, slams: self.slams };
+        self.paint_line(painter, &line);
+        // A second line stands under the end of the first one, and comes once
+        // that's there.
+        let wait = if self.slams { line.falls_at(line.letters.len()) } else { SECOND };
         if let Some(second) = lines.next() {
             let (letters, short) = lay_out(second);
             let small = unit * 0.42;
             let right = (long * unit - short * small) / 2.0 - 2.0 * unit;
-            let at = at + TILT.rotate(Vec2::new(right, -HIGH * 0.98 * unit));
-            self.paint_line(painter, &Line { letters, long: short, at, unit: small, wait: SECOND });
+            let at = at + Vec2::new(right, -HIGH * 0.98 * unit);
+            let line = Line { letters, long: short, at, unit: small, wait, slams: false };
+            self.paint_line(painter, &line);
         }
     }
 
@@ -250,8 +266,8 @@ impl Sign {
         let coming = 1.0 - (age / COMES).min(1.0);
         let leaving = (self.off / LEAVES).min(1.0);
         let twitch = if (age - 0.9).rem_euclid(2.1) < 0.10 && age > 0.9 { 0.9 } else { 0.0 };
-        let broken = (9.0 * coming * coming).max(16.0 * leaving).max(twitch);
-        let there = (age / 0.05).min(1.0) * (1.0 - leaving);
+        let static_in = if line.slams { 0.0 } else { (9.0 * coming * coming).max(twitch) };
+        let broken = static_in.max(16.0 * leaving);
         let beat = (self.age * 24.0) as u32;
         let shift = |high: f32| {
             let band = BANDS.iter().filter(|edge| **edge <= high).count() as u32;
@@ -267,16 +283,65 @@ impl Sign {
         };
         let ghost = 0.95 + 0.25 * broken;
 
-        paint_halo(painter, line, body, there);
-        line.fill(painter, |glyph| fat(glyph, 1.5), |_| BLACK.faded(0.8 * there));
-        line.fill(painter, |glyph| whole(glyph, -ghost), |_| other.bright(1.4).faded(there));
-        line.fill(painter, |glyph| whole(glyph, ghost), |_| body.bright(0.8).faded(there));
+        let falls: Vec<Fall> = (0..line.letters.len())
+            .map(|i| {
+                let fall = line.fall(i, age);
+                Fall { there: fall.there * (1.0 - leaving), ..fall }
+            })
+            .collect();
+        // The gleam: a slanted stripe that's gone before anybody reads for long.
+        let gone = (age - line.falls_at(line.letters.len())) / GLEAM;
+        let gleam = |at: Vec2| {
+            let middle = -10.0 + (line.long + 20.0) * gone;
+            let near = 1.0 - (at.x + at.y * 0.5 - 5.0 - middle).abs() / 9.0;
+            if line.slams && (0.0..1.0).contains(&gone) { near.max(0.0) } else { 0.0 }
+        };
+
+        paint_halo(painter, line, &falls, body);
         line.fill(
             painter,
+            &falls,
+            |glyph| fat(glyph, 1.5),
+            |_, fall| BLACK.faded(0.8 * fall.there),
+        );
+        line.fill(
+            painter,
+            &falls,
+            |glyph| whole(glyph, -ghost),
+            |_, fall| other.bright(1.4).faded(fall.there),
+        );
+        line.fill(
+            painter,
+            &falls,
+            |glyph| whole(glyph, ghost),
+            |_, fall| body.bright(0.8).faded(fall.there),
+        );
+        line.fill(
+            painter,
+            &falls,
             |glyph| whole(glyph, 0.0),
-            |high| body.mix(WHITE, 0.25 + 0.60 * high).bright(1.7).faded(there),
+            |at, fall| {
+                // On its way down it still has all of its color.
+                let hot = fall.hot.max(gleam(at));
+                let ink =
+                    body.mix(WHITE, (0.25 + 0.60 * at.y / HIGH) * fall.there).mix(WHITE, 0.8 * hot);
+                ink.bright(1.7 + 2.2 * hot).faded(fall.there)
+            },
         );
     }
+}
+
+/// Where a letter is on its way down.
+#[derive(Copy, Clone)]
+struct Fall {
+    /// How much bigger it looks while it's still close to the eye.
+    closer: f32,
+    /// How wide and high it is while it gives way under the blow.
+    squashed: Vec2,
+    /// How much of it can be seen, from 0 to 1.
+    there: f32,
+    /// It lights up when it hits, from 1 down to 0.
+    hot: f32,
 }
 
 /// Where the static tears a letter apart.
@@ -284,28 +349,30 @@ const BANDS: [f32; 5] = [3.1, 5.3, 11.4, 13.2, 17.0];
 
 /// A soft light around the whole line. It gets weaker with the distance to the
 /// closest letter, so that it's even where two of them stand side by side.
-fn paint_halo(painter: &mut Painter, line: &Line, ink: Ink, power: f32) {
+fn paint_halo(painter: &mut Painter, line: &Line, falls: &[Fall], ink: Ink) {
     const STEP: f32 = 1.25;
     const FAR: f32 = 7.0;
     let across = ((line.long + FAR * 2.0) / STEP) as usize + 2;
     let up = ((HIGH + FAR * 2.0) / STEP) as usize + 2;
     let spot = |x: usize, y: usize| Vec2::new(x as f32, y as f32) * STEP - Vec2::splat(FAR);
-    let mut away = vec![FAR; across * up];
-    for (glyph, start) in &line.letters {
+    // How much light arrives at every spot. The brightest letter counts.
+    let mut lit = vec![0.0f32; across * up];
+    for ((glyph, start), fall) in line.letters.iter().zip(falls) {
+        // It only lights up what's around it once it's there.
+        let power = fall.there.powi(4) * (0.55 + 0.45 * fall.hot);
         let first = (start / STEP) as usize;
         let last = (((start + glyph.wide + FAR * 2.0) / STEP) as usize + 2).min(across);
         for x in first..last {
             for y in 0..up {
                 let far = glyph.distance(spot(x, y) - Vec2::X * *start);
-                let away = &mut away[x * up + y];
-                *away = away.min(far);
+                let near = (1.0 - far / FAR).max(0.0);
+                let lit = &mut lit[x * up + y];
+                *lit = lit.max(near * near * power);
             }
         }
     }
-    let light = |x: usize, y: usize| {
-        let near = 1.0 - away[x * up + y] / FAR;
-        (line.place(spot(x, y)), ink.bright(1.25).faded(0.55 * near * near * power))
-    };
+    let light =
+        |x: usize, y: usize| (line.place(spot(x, y)), ink.bright(1.25).faded(lit[x * up + y]));
     for x in 1..across {
         for y in 1..up {
             painter.blend([light(x - 1, y - 1), light(x, y - 1), light(x, y), light(x - 1, y)]);
@@ -353,6 +420,7 @@ struct Line {
     unit: f32,
     /// How much later it comes than the first line.
     wait: f32,
+    slams: bool,
 }
 
 impl Line {
@@ -360,21 +428,54 @@ impl Line {
     fn place(&self, corner: Vec2) -> Vec2 {
         let apart = corner - Vec2::new(self.long, HIGH) / 2.0;
         let leaning = Vec2::new(apart.x + apart.y * LEAN, apart.y);
-        self.at + TILT.rotate(leaning) * self.unit
+        self.at + leaning * self.unit
     }
 
-    /// Paints the same thing for every letter. The ink depends on the height,
-    /// from 0 to 1.
+    /// When a letter hits the line, in seconds. The one after the last tells when
+    /// all of them are there.
+    fn falls_at(&self, letter: usize) -> f32 {
+        let next = NEXT.min(ALL_DOWN / self.letters.len().max(1) as f32);
+        FALLS + next * letter as f32
+    }
+
+    fn fall(&self, letter: usize, age: f32) -> Fall {
+        let still = Fall { closer: 1.0, squashed: Vec2::ONE, there: 1.0, hot: 0.0 };
+        if !self.slams {
+            return Fall { there: (age / 0.05).min(1.0), ..still };
+        }
+        let since = age - self.falls_at(letter);
+        if since < 0.0 {
+            // It gets faster and faster, and it's faint while it's big.
+            let way = (1.0 + since / FALLS).max(0.0).powi(2);
+            return Fall { closer: CLOSE + (1.0 - CLOSE) * way, there: 0.85 * way * way, ..still };
+        }
+        let give = (-since * 13.0).exp() * (since * 32.0).cos();
+        let squashed = Vec2::new(1.0 + 0.14 * give, 1.0 - 0.26 * give);
+        Fall { squashed, hot: (-since * 9.0).exp(), ..still }
+    }
+
+    /// Paints the same thing for every letter. The ink depends on the place on the
+    /// line, and on how far the letter has come.
     fn fill(
         &self,
         painter: &mut Painter,
+        falls: &[Fall],
         shapes: impl Fn(&Glyph) -> Vec<[Vec2; 4]>,
-        ink: impl Fn(f32) -> Ink,
+        ink: impl Fn(Vec2, &Fall) -> Ink,
     ) {
-        for (glyph, start) in &self.letters {
+        for ((glyph, start), fall) in self.letters.iter().zip(falls) {
+            if fall.there <= 0.0 {
+                continue;
+            }
+            let (middle, foot) = (Vec2::new(glyph.wide, HIGH) / 2.0, Vec2::X * glyph.wide / 2.0);
+            let moved = |at: Vec2| {
+                let at = middle + (at - middle) * fall.closer;
+                foot + (at - foot) * fall.squashed + Vec2::X * *start
+            };
             for shape in shapes(glyph) {
-                painter
-                    .blend(shape.map(|at| (self.place(at + Vec2::X * *start), ink(at.y / HIGH))));
+                painter.blend(
+                    shape.map(|at| (self.place(moved(at)), ink(at + Vec2::X * *start, fall))),
+                );
             }
         }
     }
@@ -458,16 +559,34 @@ mod tests {
         };
         assert!(!shows(&sign));
         for _ in 0..60 {
-            sign.update("Round 1", ink, 0.2, 1.0 / 60.0);
+            sign.update("Round 1", ink, 0.2, false, 1.0 / 60.0);
         }
         assert!(shows(&sign));
         for _ in 0..60 {
-            sign.update("", ink, 0.0, 1.0 / 60.0);
+            sign.update("", ink, 0.0, false, 1.0 / 60.0);
         }
         assert!(!shows(&sign));
-        sign.update("Round 1", ink, 0.2, 1.0);
-        sign.update("Round 1", ink, 0.2, 1.0);
+        sign.update("Round 1", ink, 0.2, false, 1.0);
+        sign.update("Round 1", ink, 0.2, false, 1.0);
         assert!(shows(&sign));
+    }
+
+    #[test]
+    fn after_a_win_the_letters_fall_one_by_one_and_then_stand_still() {
+        for words in ["PINK WINS", "TWELVE LETTERS WINS"] {
+            let (letters, long) = lay_out(words);
+            let count = letters.len();
+            let line = Line { letters, long, at: Vec2::ZERO, unit: 1.0, wait: 0.0, slams: true };
+            // All of them are down in time to read them.
+            assert!(line.falls_at(count) <= FALLS + ALL_DOWN + 1.0e-3);
+            let falling = line.falls_at(1) - 0.02;
+            assert!(line.fall(0, falling).closer == 1.0 && line.fall(1, falling).closer > 1.0);
+            for i in 0..count {
+                assert_eq!(line.fall(i, 0.0).there, 0.0, "{words} {i}");
+                let still = line.fall(i, line.falls_at(count) + GLEAM);
+                assert!(still.squashed.distance(Vec2::ONE) < 0.01 && still.hot < 0.02);
+            }
+        }
     }
 
     #[test]

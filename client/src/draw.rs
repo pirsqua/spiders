@@ -270,7 +270,7 @@ impl Stage {
         // First you see who got hit, and then you read who won.
         let over = matches!(view.phase, Phase::RoundOver { .. } | Phase::MatchOver { .. });
         let wait = if over { 0.3 } else { 0.0 };
-        self.sign.update(scene.words.0, scene.words.1, wait, scene.real_seconds);
+        self.sign.update(scene.words.0, scene.words.1, wait, over, scene.real_seconds);
 
         let mut lamps = std::mem::take(&mut self.lamps);
         lamps.clear();

@@ -64,10 +64,11 @@ use neon::{Eye, NeonPlugin};
 use online::{Online, Plan};
 use recording::Recording;
 use remembered::Remembered;
-use script::Script;
+use script::{SaveResult, Script};
 use shown::Shown;
 use sim::Phase;
 use std::path::Path;
+use std::time::Duration;
 use watch::Watching;
 
 /// Everything the game keeps between two pictures.
@@ -830,7 +831,7 @@ fn take_pictures(
     window: Single<&Window>,
     time: Res<Time<Real>>,
     clock: Res<Clock>,
-    mut taken: Local<usize>,
+    mut taken: Local<Vec<SaveResult>>,
     mut marks: Local<String>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -853,13 +854,25 @@ fn take_pictures(
     }
     let Some((_, last)) = options.pictures.last() else { return };
     let now = time.elapsed_secs();
-    if let Some((file, _)) = options.pictures.get(*taken).filter(|(_, seconds)| now > *seconds) {
-        *taken += 1;
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file.clone()));
+    if let Some((file, _)) = options.pictures.get(taken.len()).filter(|(_, seconds)| now > *seconds)
+    {
+        let result = SaveResult::default();
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(script::save(file.into(), result.clone()));
+        taken.push(result);
     }
-    // A little later the files are on disk.
-    if now > last + 2.0 && *taken == options.pictures.len() {
-        exit.write(AppExit::Success);
+    if taken.len() < options.pictures.len() {
+        return;
+    }
+    let waited = Duration::from_secs_f32((now - last).max(0.0));
+    match script::all_saved(&taken, waited) {
+        Some(Ok(())) => _ = exit.write(AppExit::Success),
+        Some(Err(problem)) => {
+            eprintln!("{problem}");
+            exit.write(AppExit::error());
+        }
+        None => {}
     }
 }
 

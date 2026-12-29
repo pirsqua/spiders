@@ -67,7 +67,7 @@ enum Picture {
 }
 
 /// Nothing until the file is written.
-type SaveResult = Arc<Mutex<Option<Result<(), String>>>>;
+pub type SaveResult = Arc<Mutex<Option<Result<(), String>>>>;
 
 impl Script {
     pub fn new(source: impl Read + Send + 'static) -> Self {
@@ -181,13 +181,28 @@ pub fn follow(
 }
 
 /// Bevy's own `save_to_disk` doesn't say when it's done or what went wrong.
-fn save(path: PathBuf, result: SaveResult) -> impl FnMut(On<ScreenshotCaptured>) {
+pub fn save(path: PathBuf, result: SaveResult) -> impl FnMut(On<ScreenshotCaptured>) {
     move |captured| {
         let saved = write(&captured.image, &path);
         if let Ok(mut result) = result.lock() {
             *result = Some(saved);
         }
     }
+}
+
+/// How it went with a few pictures, or nothing while one of them is still on its
+/// way. A computer without a graphics card can take many seconds for one.
+pub fn all_saved(pictures: &[SaveResult], waited: Duration) -> Option<Result<(), String>> {
+    for picture in pictures {
+        let result = picture.lock().map_or(None, |result| result.clone());
+        match result {
+            Some(Ok(())) => {}
+            Some(problem) => return Some(problem),
+            None if waited < LONGEST_WAIT => return None,
+            None => return Some(Err("The picture didn't come.".into())),
+        }
+    }
+    Some(Ok(()))
 }
 
 fn write(image: &Image, path: &Path) -> Result<(), String> {
@@ -391,6 +406,23 @@ mod tests {
     use harness::control::PadButton;
     use harness::headless::Headless;
     use harness::picture;
+
+    /// The game used to quit two seconds after the last picture was asked for. A
+    /// computer without a graphics card takes longer than that, so it lost them.
+    #[test]
+    fn the_game_stays_until_its_pictures_are_saved() {
+        let slow = Duration::from_secs(30);
+        let (first, second) = (SaveResult::default(), SaveResult::default());
+        let both = [first.clone(), second.clone()];
+        assert_eq!(all_saved(&both, slow), None);
+        *first.lock().unwrap() = Some(Ok(()));
+        assert_eq!(all_saved(&both, slow), None);
+        assert!(all_saved(&both, LONGEST_WAIT).unwrap().is_err());
+        *second.lock().unwrap() = Some(Ok(()));
+        assert_eq!(all_saved(&both, slow), Some(Ok(())));
+        *second.lock().unwrap() = Some(Err("The disk is full.".into()));
+        assert_eq!(all_saved(&both, slow), Some(Err("The disk is full.".into())));
+    }
 
     /// The game right after it was started with these options, without a window.
     fn session(options: &str) -> Session {

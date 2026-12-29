@@ -28,6 +28,7 @@ struct Seat {
     aim: u16,
     /// The buttons that the match got last.
     given: u16,
+    webs: WebButtons,
     /// Buttons that are still down from before. They don't count until they've
     /// been let go once, or the press that starts a match would be a jump too.
     stale: u16,
@@ -54,6 +55,7 @@ impl Seats {
                 // Straight up, until the stick says something else.
                 aim: sim::AIM_STEPS / 4,
                 given: 0,
+                webs: WebButtons::default(),
                 stale: 0,
                 looked_away: true,
                 is_lost: false,
@@ -164,10 +166,12 @@ impl Seats {
         }
     }
 
-    /// One input per player. Seats that nobody took do nothing.
+    /// One input per player. Seats that nobody took do nothing. `seconds` is the
+    /// time since the last call.
     pub fn read(
         &mut self,
         players: usize,
+        seconds: f32,
         keys: &ButtonInput<KeyCode>,
         mouse: &ButtonInput<MouseButton>,
         pads: &[(Entity, &Gamepad)],
@@ -180,7 +184,8 @@ impl Seats {
             *input = match device {
                 Device::KeyboardAndMouse => {
                     let aim = from_spider_to_mouse(player).unwrap_or_default();
-                    read_keyboard(keys, mouse, aim, seat.aim)
+                    let web = seat.webs.read(keys, mouse, seconds);
+                    read_keyboard(keys, mouse, aim, seat.aim, web)
                 }
                 Device::Gamepad(entity) => match pads.iter().find(|(other, _)| other == entity) {
                     Some((_, pad)) => read_gamepad(pad, seat.aim),
@@ -206,6 +211,52 @@ fn make(pad: &Gamepad) -> Make {
 /// Where a web goes when the stick or the keys point nowhere: straight up.
 const WEB_AT_REST: u16 = sim::AIM_STEPS / 4;
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+enum WebTo {
+    #[default]
+    Keys,
+    Mouse,
+}
+
+/// Next to a keyboard there's more than one button for webs. Each press has to
+/// give a new web, also while a finger is still on another one.
+#[derive(Default)]
+struct WebButtons {
+    last: WebTo,
+    /// For so many seconds, the match hears that nothing is pressed. To it, all
+    /// of them are the same button, which has to go up before it goes down.
+    up_for: f32,
+}
+
+impl WebButtons {
+    /// Longer than one frame of the match, so that it can't miss it.
+    const UP_FOR: f32 = 0.03;
+
+    fn read(
+        &mut self,
+        keys: &ButtonInput<KeyCode>,
+        mouse: &ButtonInput<MouseButton>,
+        seconds: f32,
+    ) -> Option<WebTo> {
+        let click = |button| (mouse.pressed(button), mouse.just_pressed(button));
+        let shift = (keys.pressed(KeyCode::ShiftLeft), keys.just_pressed(KeyCode::ShiftLeft));
+        let buttons = [
+            (WebTo::Keys, click(MouseButton::Left)),
+            (WebTo::Keys, shift),
+            (WebTo::Mouse, click(MouseButton::Right)),
+        ];
+        self.up_for = (self.up_for - seconds).max(0.0);
+        let is_old = |(_, (down, new)): &(WebTo, (bool, bool))| *down && !*new;
+        if let Some((to, _)) = buttons.iter().find(|(_, (_, new))| *new) {
+            self.last = *to;
+            self.up_for = if buttons.iter().any(is_old) { Self::UP_FOR } else { 0.0 };
+        }
+        let down = || buttons.iter().filter(|(_, (down, _))| *down).map(|(to, _)| *to);
+        let to = down().find(|to| *to == self.last).or(down().next());
+        to.filter(|_| self.up_for == 0.0)
+    }
+}
+
 /// The mouse aims the weapon, and never anything else unless you ask for it:
 /// the left button shoots a web where the keys point, so the weapon can stay on
 /// an enemy. The right button shoots it at the mouse, for a precise shot.
@@ -214,6 +265,7 @@ fn read_keyboard(
     mouse: &ButtonInput<MouseButton>,
     aim: sim::Vec2,
     previous_aim: u16,
+    web: Option<WebTo>,
 ) -> Input {
     let axis = |less: [KeyCode; 2], more: [KeyCode; 2]| {
         f32::from(keys.any_pressed(more)) - f32::from(keys.any_pressed(less))
@@ -222,13 +274,12 @@ fn read_keyboard(
         axis([KeyCode::KeyA, KeyCode::ArrowLeft], [KeyCode::KeyD, KeyCode::ArrowRight]),
         axis([KeyCode::KeyS, KeyCode::ArrowDown], [KeyCode::KeyW, KeyCode::ArrowUp]),
     );
-    let to_keys = mouse.pressed(MouseButton::Left) || keys.pressed(KeyCode::ShiftLeft);
-    let to_mouse = mouse.pressed(MouseButton::Right) && !to_keys;
     let aim = Input::steps(aim, previous_aim);
-    let web = if to_mouse { aim } else { Input::steps(movement, WEB_AT_REST) };
+    let shoots = web.is_some();
+    let web = if web == Some(WebTo::Mouse) { aim } else { Input::steps(movement, WEB_AT_REST) };
     let attack = keys.pressed(KeyCode::KeyE) || mouse.pressed(MouseButton::Middle);
     let buttons = pressed(Buttons::JUMP, keys.pressed(KeyCode::Space))
-        | pressed(Buttons::WEB, to_keys || to_mouse)
+        | pressed(Buttons::WEB, shoots)
         | pressed(Buttons::USE, attack);
     Input::new(movement, aim, web, buttons)
 }
@@ -303,7 +354,8 @@ mod tests {
         for (button, web) in [(MouseButton::Left, sim::AIM_STEPS / 2), (MouseButton::Right, 0)] {
             let mut mouse = ButtonInput::default();
             mouse.press(button);
-            let input = read_keyboard(&keys, &mouse, enemy, 0);
+            let to = WebButtons::default().read(&keys, &mouse, 0.0);
+            let input = read_keyboard(&keys, &mouse, enemy, 0, to);
             assert!(input.holds(Buttons::WEB));
             assert_eq!((input.aim, input.web), (0, web), "{button:?}");
         }
@@ -315,7 +367,7 @@ mod tests {
         assert_eq!(input.buttons, Buttons::USE);
         let mut keys = ButtonInput::default();
         keys.press(KeyCode::KeyE);
-        let input = read_keyboard(&keys, &ButtonInput::default(), sim::Vec2::X, 0);
+        let input = read_keyboard(&keys, &ButtonInput::default(), sim::Vec2::X, 0, None);
         assert_eq!(input.buttons, Buttons::USE);
     }
 
@@ -325,7 +377,7 @@ mod tests {
     /// Two gamepads, and what the match gets from them.
     fn read(seats: &mut Seats, pads: &[(Entity, &Gamepad)]) -> Vec<u16> {
         let (keys, mouse) = (ButtonInput::default(), ButtonInput::default());
-        let inputs = seats.read(seats.devices.len(), &keys, &mouse, pads, |_| None);
+        let inputs = seats.read(seats.devices.len(), 0.0, &keys, &mouse, pads, |_| None);
         inputs.iter().map(|input| input.buttons).collect()
     }
 
@@ -365,7 +417,7 @@ mod tests {
         assert!(!seats.notice(&both[..1]));
         assert_eq!((seats.lost(), seats.name(1)), (vec![1], "Gamepad 2".into()));
         let (keys, mouse) = (ButtonInput::default(), ButtonInput::default());
-        let inputs = seats.read(2, &keys, &mouse, &both[..1], |_| None);
+        let inputs = seats.read(2, 0.0, &keys, &mouse, &both[..1], |_| None);
         assert_eq!(inputs[1], Input { aim: sim::AIM_STEPS / 2, ..Input::default() });
         assert!(!seats.notice(&both));
         assert!(seats.lost().is_empty());
@@ -426,7 +478,8 @@ mod tests {
         keys.press(KeyCode::KeyW);
         keys.press(KeyCode::Space);
         mouse.press(MouseButton::Left);
-        let input = read_keyboard(&keys, &mouse, sim::Vec2::new(-5.0, 0.0), 0);
+        let to = WebButtons::default().read(&keys, &mouse, 0.0);
+        let input = read_keyboard(&keys, &mouse, sim::Vec2::new(-5.0, 0.0), 0, to);
         assert_eq!(input.move_x, input.move_y);
         assert!(input.move_x > 80, "diagonal, but not faster than straight");
         assert_eq!(input.aim, sim::AIM_STEPS / 2);

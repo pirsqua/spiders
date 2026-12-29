@@ -234,6 +234,47 @@ mod tests {
     }
 
     #[test]
+    fn each_web_button_gives_a_web_while_another_one_is_down() {
+        use crate::controls::{Device, Seats};
+        use bevy::prelude::{ButtonInput, KeyCode, MouseButton};
+        for screen in [30.0, 60.0, 90.0, 144.0, 240.0] {
+            let mut game = game();
+            while game.phase() != Phase::Fight {
+                game.advance(FRAME, &[]);
+            }
+            let mut seats = Seats::default();
+            seats.take(Device::KeyboardAndMouse);
+            let (keys, mut mouse) = (ButtonInput::<KeyCode>::default(), ButtonInput::default());
+            let mut anchors = Vec::new();
+            let enemy = |_| Some(sim::Vec2::new(-1.0, 0.2));
+            // The left button, then the right one too, and then the left one again.
+            for picture in 0..(screen * 0.9) as u32 {
+                mouse.clear();
+                let now = |seconds: f32| picture == (screen * seconds) as u32;
+                if now(0.6) {
+                    mouse.release(MouseButton::Left);
+                }
+                if now(0.1) || now(0.7) {
+                    mouse.press(MouseButton::Left);
+                }
+                if now(0.4) {
+                    mouse.press(MouseButton::Right);
+                }
+                let inputs = seats.read(1, 1.0 / screen, &keys, &mouse, &[], enemy);
+                for event in game.advance(1.0 / screen, &inputs) {
+                    if let sim::EventKind::WebStuck { spider: 0, at } = event.kind {
+                        anchors.push(at);
+                    }
+                }
+            }
+            let [first, second, third] = anchors[..] else {
+                panic!("three webs, not {anchors:?} at {screen}");
+            };
+            assert!(first.y > second.y + 1.0 && third.y > second.y + 1.0, "{anchors:?}");
+        }
+    }
+
+    #[test]
     fn pause_and_slow_motion() {
         let mut game = game();
         game.paused = true;

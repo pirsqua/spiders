@@ -30,8 +30,9 @@ pub struct Spider {
     /// Points away from the surface it held last. Jumps go this way.
     away: Vec2,
     pub web: Option<Web>,
-    /// How many webs it has shot since its legs held something.
-    webs_in_a_row: u16,
+    /// The web button was pressed too soon after the last web. The next one goes
+    /// this way as soon as it can, so no press is ever lost.
+    next_web: Option<Vec2>,
     /// How fast it was before the last physics step. A wall it hits takes the
     /// speed away before the legs get to grab it.
     speed_before: f32,
@@ -106,7 +107,7 @@ impl Spider {
             grip: None,
             away: Vec2::Y,
             web: None,
-            webs_in_a_row: 0,
+            next_web: None,
             speed_before: 0.0,
             hits_left: feel.body.hits,
             limp: false,
@@ -140,7 +141,7 @@ impl Spider {
 
     /// How much of the wait for the next web is left, from 1 to 0.
     pub fn web_wait(&self) -> f32 {
-        let whole = math::frames(self.feel.web.wait_most).max(1);
+        let whole = math::frames(self.feel.web.wait).max(1);
         (f32::from(self.timers.web) / f32::from(whole)).min(1.0)
     }
 
@@ -159,6 +160,7 @@ impl Spider {
         self.limp = true;
         self.grip = None;
         self.web = None;
+        self.next_web = None;
         self.stick = Vec2::ZERO;
         if let Some(ball) = world.colliders.get_mut(self.collider) {
             ball.set_collision_groups(group::LIMP_THING);
@@ -199,14 +201,19 @@ impl Spider {
             events.push(EventKind::Leapt { spider: me, power });
         }
 
-        if let Some(web) = &mut self.web {
+        if pressed & Buttons::WEB != 0 {
+            self.next_web = Some(input.web_direction());
+        }
+        if let Some(towards) = self.next_web.take_if(|_| self.timers.web == 0) {
+            // Also when the last one is still out, because a tap lasts a moment.
+            self.let_go_of_web(me, events);
+            events.push(self.shoot_web(me, towards, world));
+        } else if let Some(web) = &mut self.web {
             // Even a short tap gives a real pull.
-            web.age += 1;
+            web.age = web.age.saturating_add(1);
             if !input.holds(Buttons::WEB) && web.age >= math::frames(self.feel.web.least) {
                 self.let_go_of_web(me, events);
             }
-        } else if pressed & Buttons::WEB != 0 && self.timers.web == 0 {
-            events.push(self.shoot_web(me, input.web_direction(), world));
         }
     }
 
@@ -248,16 +255,17 @@ impl Spider {
     fn shoot_web(&mut self, me: usize, towards: Vec2, world: &mut World) -> EventKind {
         let from = self.position(world);
         let feel = &self.feel.web;
-        // The wait counts from the shot. It grows until the legs hold
-        // something again, so nobody can stay in the air on webs alone.
-        let wait = feel.wait + feel.wait_more * f32::from(self.webs_in_a_row);
-        self.timers.web = math::frames(wait.min(feel.wait_most));
-        self.webs_in_a_row = self.webs_in_a_row.saturating_add(1);
+        // It counts from the shot, and it's always the same.
+        self.timers.web = math::frames(feel.wait);
         match world.first_solid(from, towards, feel.max_length) {
             Some(Surface { point: anchor, .. }) => {
                 let length = math::length(anchor - from).max(feel.min_length);
                 self.web = Some(Web { anchor, length, age: 0 });
-                self.change_velocity(world, self.velocity(world) + towards * feel.tug);
+                // Not on top of the speed it has that way already. Many quick
+                // webs would be faster than one that's held.
+                let velocity = self.velocity(world);
+                let tug = (feel.tug - velocity.dot(towards)).clamp(0.0, feel.tug);
+                self.change_velocity(world, velocity + towards * tug);
                 EventKind::WebStuck { spider: me, at: anchor }
             }
             None => EventKind::WebMissed { spider: me, towards },
@@ -303,9 +311,7 @@ impl Spider {
             if self.grip.is_none() {
                 let speed = math::length(velocity).max(self.speed_before);
                 events.push(EventKind::Landed { spider: me, speed });
-                self.timers.web = 0;
             }
-            self.webs_in_a_row = 0;
             self.grip = Some(Grip { point: surface.point, normal: surface.normal });
             self.away = surface.normal;
             velocity = self.crawl(velocity, surface);

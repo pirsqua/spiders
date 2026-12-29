@@ -46,7 +46,7 @@ drag       = 0.03     # share of the speed lost each second
 [web]
 max_length = 32.0     # how far a web can shoot
 min_length = 0.5      # it doesn't pull closer than this
-tug        = 3.0      # speed towards the anchor that you get when it sticks
+tug        = 3.0      # speed towards the anchor when it sticks, if you had less
 pull       = 51.0     # how hard it pulls, the same at any length. 0 is a plain rope
 pull_speed = 33.0     # it doesn't pull faster than this
 arrive     = 15.0     # slower than this at the anchor, the legs grab the wall
@@ -54,10 +54,8 @@ stiffness  = 420.0    # lower is stretchier
 damping    = 10.0     # lower is bouncier
 stretch    = 0.6      # the most it can stretch
 swing      = 11.0     # how hard the stick pushes along the swing
-least      = 0.25     # seconds a web lasts, even after a short tap
-wait       = 0.30     # seconds from one web to the next
-wait_more  = 0.20     # and this much more for every web since the last landing
-wait_most  = 1.50     # but never more than this
+least      = 0.25     # seconds a web lasts after a short tap, unless the next one goes out
+wait       = 0.15     # seconds from one web to the next, always the same
 
 [blade]
 length     = 3.0

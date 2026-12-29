@@ -615,7 +615,7 @@ fn play(
         session.inputs.iter().map(still).collect()
     } else {
         let pads: Vec<_> = pads.iter().collect();
-        seats.read(players_here, &keys, &mouse, &pads, from_spider_to_mouse)
+        seats.read(players_here, clock.seconds, &keys, &mouse, &pads, from_spider_to_mouse)
     };
 
     let mut events = Vec::new();

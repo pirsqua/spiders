@@ -168,8 +168,8 @@ The "has left" bit travels as an input, so a replay reproduces a disconnect exac
 - **Crawling:** the sim finds the nearest point of every solid within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls, ceilings and corners all work the same way. In a corner, the legs take the surface that lets the spider go where the stick points.
 - **Jumping:** away from the surface, tilted by the stick. A jump still counts a moment after leaving an edge, or a moment before landing.
 - **In the air:** the stick pushes to the side, and pushing down makes the fall faster.
-- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it pulls the spider in while the button is held. The pull is the same at any length, up to a top speed, like a winch. The web is also a rope that never gets longer, so a fast spider swings around the anchor instead of flying off. Releasing it keeps the momentum. The legs let go while a web is out, and take over by themselves once the spider arrives at the anchor and isn't just passing by. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned. Even a short tap lasts a quarter of a second, so it gives a real pull.
-- **Wait between webs:** it counts from the shot and grows with every web since the last landing, up to a limit. As soon as the legs hold something, the next web is ready and the wait is short again. So nobody can stay in the air on webs alone.
+- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it pulls the spider in while the button is held. The pull is the same at any length, up to a top speed, like a winch. The web is also a rope that never gets longer, so a fast spider swings around the anchor instead of flying off. Releasing it keeps the momentum. The legs let go while a web is out, and take over by themselves once the spider arrives at the anchor and isn't just passing by. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned. A short tap lasts a quarter of a second, so it gives a real pull, unless the next web goes out before that.
+- **A web at any time:** every press gives one, whether the spider stands, crawls, jumps, charges, leaps or still hangs on another web. The only limit is a short wait, 0.15 seconds from one shot to the next, always the same. The owner wants it that way, for quick movement. A press that comes too soon isn't lost: that web goes as soon as it can, to where the stick was. A new web doesn't add its first tug to speed that the spider already has, so hammering the button isn't faster than holding it.
 - **Blade:** a separate body on a free hinge, turned towards the aim with limited strength. Because it's a real object, blades clash, block each other and get knocked aside. When a wall is closer than the blade is long, it leans over, and it swings around the free side instead of through the floor. Whatever changes the spider's speed carries the blade along, so that a web or a jump doesn't twist it.
 - **Leap:** holding attack pulls the blade in. Letting go snaps it out, which stabs, and throws the spider where the blade points. The longer the charge, the faster, until the blade is all the way in. It comes on top of the speed the spider had, so a leap right after a jump goes much further.
 - **Knockout:** a blade that moves towards a body faster than a set speed knocks that spider out in one hit, but never through a wall. The number of hits is a value in the feel file.
@@ -206,9 +206,10 @@ A taste of `feel.toml`:
 
 ```toml
 [web]
-max_length = 24.0     # how far a web can shoot
+max_length = 32.0     # how far a web can shoot
 pull       = 51.0     # how hard it pulls, the same at any length. 0 is a plain rope
-pull_speed = 31.0     # it doesn't pull faster than this
+pull_speed = 33.0     # it doesn't pull faster than this
+wait       = 0.15     # seconds from one web to the next, always the same
 
 [crawl]
 speed      = 6.9      # top speed on floors, walls and ceilings
@@ -233,12 +234,12 @@ On 28 December 2026 I measured SpiderHeck's movement in public clips, frame by f
 | Crawling | 11 to 12 bw/s | 11.5 |
 | A short jump | 3.7 to 4.2 bw high, 0.5 s to the top | 4.1 bw, 0.48 s |
 | Pull of a web | 76 to 90 bw/s², the same at any length | 85 |
-| Top speed on a web | 50 to 55 bw/s | 52 |
+| Top speed on a web | 50 to 55 bw/s | 55 |
 | Steering in the air | 15 to 23 bw/s² | 18 |
 | Longest web | at least 53 bw | 53 |
 | Length of the blade | 8 bw | 5, because our room is smaller |
 
-The clips don't show everything. These come from a player's guide that gives the rule but no number, so **the numbers are guesses**: how much the wait between webs grows, how long a full charge takes and how fast it throws the spider. That a web lasts at least a quarter of a second is from the same guide.
+The clips don't show everything. The charged leap comes from a player's guide that gives the rule but no number, so **its numbers are guesses**: how long a full charge takes and how fast it throws the spider. That a web lasts at least a quarter of a second is from the same guide. The guide also says that the wait between webs grows in the air there. Ours doesn't, on purpose.
 
 ## 6. Extensions we design for now
 
@@ -509,7 +510,7 @@ For tests there are options, described at `Options` in `main.rs`. `--open` or `-
 | Charge the blade and leap | Right trigger | E or the middle mouse button |
 | Pause, or leave an online match | Start, or Back (Select) | Esc, or P here |
 
-The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. Guns will need a button of their own, which gets picked when the first one arrives.
+The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. Pressing one while the other is still down gives a new web as well. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. Guns will need a button of their own, which gets picked when the first one arrives.
 
 ### The look
 
@@ -570,7 +571,7 @@ Single frames, slow motion and live feel values are there from the first version
 | 1 | This file and `CLAUDE.md` | Approved, 26 December 2026 |
 | 2 | `sim` with crawling, swinging, one blade, one map | Tests show a spider circling a room by floor, wall and ceiling, a swing that keeps its speed, a blade knockout, and a save and load that changes nothing. Hashes match for 1, 2, 4 and 8 spiders. |
 | 2b | A rough playable client: two players on one screen, a first neon look, the feel file reloading live | The owner can start it, swing, and say what feels wrong |
-| 2c | The rest of the movement, after the owner's first notes on the swing: a wait between webs that grows with every web in the air and resets on landing, and a charged leap | Both have their numbers in the feel file and a test, and the owner likes them. They come before netplay because they change how moving feels. |
+| 2c | The rest of the movement, after the owner's first notes on the swing: a short wait between webs, and a charged leap | Both have their numbers in the feel file and a test, and the owner likes them. They come before netplay because they change how moving feels. |
 | 3 | `net` with netspike ported, CI, and a client with a menu and a lobby. **Built. What's missing is the match between two homes.** | Four machines stay in sync at 100, 175 and 270 ms ping with 3, 8 and 10% loss (section 7 has the numbers). Windows, macOS (ARM) and Linux (x86-64 and ARM) get the same hashes, or CI fails. A single wrong bit on one machine is caught, and the test fails if the comparison is switched off. Then the first match between two homes. |
 | 4 | Replays. **Built.** | A recorded match verifies on all three systems. Seeking to a frame gives the same hash as playing to it. A changed byte is caught. |
 | 5 | Harness. **Built**, in the game as well. | Every command in section 9 has a test, and a script plays a match, finds a knockout and takes its picture. |
@@ -595,7 +596,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 
 - **Players:** 2 to 4, on one couch, online, or both at once. A match with one player is practice.
 - **Rules:** one hit knocks you out, the last one standing wins the round, and 5 rounds win the match. After about 30 seconds, deadly walls creep in so that nobody can hide.
-- **Movement:** crawling, jumping and swinging as they are, plus the wait between webs and the charged leap. For the leap you hold attack and the blade shrinks, then let go and it snaps out and launches you.
+- **Movement:** crawling, jumping and swinging as they are, plus the charged leap. For the leap you hold attack and the blade shrinks, then let go and it snaps out and launches you.
 - **Weapons:** the blade, a spear, a piercing pistol, a shotgun and a grenade. Everyone starts with a blade.
 - **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. A grenade sticks to a blade, and blasts set off other explosives.
 - **Maps:** the one we have, a pit with bounce pads, a room of loose crates, platforms hanging on chains, and one without gravity. Each round picks another one, with no repeats until all were played. Webs stick to things that move.

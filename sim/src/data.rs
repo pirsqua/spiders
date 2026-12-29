@@ -107,8 +107,6 @@ pub struct WebFeel {
     pub swing: f32,
     pub least: f32,
     pub wait: f32,
-    pub wait_more: f32,
-    pub wait_most: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -411,8 +409,6 @@ fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
         ("web", "swing", web.swing, 0.0, 10_000.0),
         ("web", "least", web.least, 0.0, 60.0),
         ("web", "wait", web.wait, 0.0, 60.0),
-        ("web", "wait_more", web.wait_more, 0.0, 60.0),
-        ("web", "wait_most", web.wait_most, 0.0, 60.0),
         ("blade", "length", blade.length, 0.1, 20.0),
         ("blade", "width", blade.width, 0.02, 5.0),
         ("blade", "hold", blade.hold, 0.0, 10.0),

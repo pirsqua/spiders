@@ -36,6 +36,7 @@ mod screen;
 mod script;
 mod shown;
 mod sign;
+mod sparks;
 mod spider;
 mod strip;
 mod tags;

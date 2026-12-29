@@ -1,11 +1,8 @@
-// The last touch on the finished picture: shockwaves bend it, hard hits split
-// its colors for a moment, the corners are a little darker, and bright light is
-// tamed so that it fits on a screen.
+// The last touch on the finished picture: hard hits split its colors for a
+// moment, the corners are a little darker, bright light is tamed so that it fits
+// on a screen, and a little grain keeps soft light free of stripes.
 
 struct Finish {
-    // Middle on screen, radius and strength of each shockwave.
-    shocks: array<vec4<f32>, 4>,
-    aspect: f32,
     // How far red and blue slide apart.
     split: f32,
     corners: f32,
@@ -35,28 +32,24 @@ fn tame(light: vec3<f32>) -> vec3<f32> {
     ));
 }
 
+// A number from 0 to 1 for each dot of the screen, spread out evenly.
+fn grain(dot_at: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(dot_at, vec2(0.06711056, 0.00583715))));
+}
+
 @fragment
-fn fragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-    var at = uv;
-    var bent = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let shock = finish.shocks[i];
-        if shock.w > 0.0 {
-            let apart = (uv - shock.xy) * vec2(finish.aspect, 1.0);
-            let far = length(apart);
-            // A lens in the shape of a ring, thin and steep.
-            let near = (far - shock.z) / 0.055;
-            let push = shock.w * near * exp(-near * near);
-            at -= apart / max(far, 0.0001) * vec2(1.0 / finish.aspect, 1.0) * push;
-            bent += abs(push);
-        }
-    }
-    let middle = at - 0.5;
-    let apart = middle * (finish.split * dot(middle, middle) * 4.0 + bent * 0.35);
-    let red = textureSampleLevel(screen, screen_sampler, at + apart, 0.0).r;
-    let green = textureSampleLevel(screen, screen_sampler, at, 0.0).g;
-    let blue = textureSampleLevel(screen, screen_sampler, at - apart, 0.0).b;
-    let edge = dot(uv - 0.5, uv - 0.5);
-    let shade = 1.0 - finish.corners * smoothstep(0.12, 0.62, edge);
-    return vec4(tame(vec3(red, green, blue) * shade), 1.0);
+fn fragment(@builtin(position) dot_at: vec4<f32>, @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let middle = uv - 0.5;
+    let far = dot(middle, middle);
+    let apart = middle * finish.split * far * 4.0;
+    let red = textureSampleLevel(screen, screen_sampler, uv + apart, 0.0).r;
+    let green = textureSampleLevel(screen, screen_sampler, uv, 0.0).g;
+    let blue = textureSampleLevel(screen, screen_sampler, uv - apart, 0.0).b;
+    let shade = 1.0 - finish.corners * smoothstep(0.12, 0.62, far);
+    let color = tame(vec3(red, green, blue) * shade);
+    // A screen only has 256 steps from black to white, and in the dark you'd see
+    // each of them as a stripe. Half a step up or down blurs them. The steps are
+    // even for the eye and not for the light, hence the way there and back.
+    let steps = pow(color, vec3(1.0 / 2.2)) + (grain(dot_at.xy) - 0.5) / 255.0;
+    return vec4(pow(max(steps, vec3(0.0)), vec3(2.2)), 1.0);
 }

@@ -170,13 +170,6 @@ pub fn show(
         (place.translation.x, place.translation.y) = (slide.x, slide.y);
     }
 
-    finish.shocks = [Vec4::ZERO; 4];
-    for (slot, (at, radius, strength)) in finish.shocks.iter_mut().zip(stage.shocks()) {
-        let on_screen = (at - lens.center - shaken) / lens.size();
-        let high = lens.size().y;
-        *slot = Vec4::new(on_screen.x + 0.5, 0.5 - on_screen.y, radius / high, strength);
-    }
-    finish.aspect = lens.aspect;
     finish.split = 0.0035 * lens.trouble().powi(2);
     finish.corners = 0.25;
     finish.time = clock.pictures as f32 / 60.0;
@@ -190,7 +183,7 @@ pub fn show(
             size: shine.size,
             room: stage.haze.covers(),
             time: (clock.pictures % 216_000) as f32 / 60.0,
-            strength: 0.032,
+            strength: 0.055,
         };
     }
     stage.haze.picture(&mut screen.dots);

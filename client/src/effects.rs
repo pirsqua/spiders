@@ -1,46 +1,18 @@
-//! Sparks, paint, explosions and flashes. They start when something happens in
+//! Paint, explosions, flashes and fireworks. They start when something happens in
 //! the match, live for a moment, and never flow back into the sim.
 
 use crate::haze::Haze;
 use crate::lens::Lens;
 use crate::light::Light;
 use crate::paint::{Ink, Painter, chance, side, towards, wander};
+use crate::sparks::{Burst, EMBER, FIREWORK, METAL, STEEL, Sparks};
 use crate::spider::{Colors, paint_limb};
 use crate::walls::Walls;
 use sim::Vec2;
 use std::f32::consts::{PI, TAU};
 
-/// More than this at once is only noise, and costs time on a small computer.
-const MOST_SPARKS: usize = 900;
 const MOST_SPLATS: usize = 70;
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
-
-/// A glowing bit of metal: short, fat and hot.
-struct Spark {
-    at: Vec2,
-    velocity: Vec2,
-    width: f32,
-    ink: Ink,
-    /// Share of its speed that it loses each second, and how hard it falls.
-    drag: f32,
-    gravity: f32,
-    /// Seconds left, and how many it started with.
-    left: f32,
-    life: f32,
-}
-
-/// A group of sparks that fly off together.
-pub struct Burst {
-    pub at: Vec2,
-    pub ink: Ink,
-    pub count: u32,
-    /// Speed of the fastest ones.
-    pub speed: f32,
-    /// Which way most of them go. Zero means every way.
-    pub towards: Vec2,
-    pub width: f32,
-    pub life: f32,
-}
 
 /// A thin circle, for small things like a web that sticks.
 struct Ring {
@@ -67,6 +39,14 @@ struct Flash {
     life: f32,
 }
 
+impl Flash {
+    /// At its brightest right away, and gone fast.
+    fn light(&self) -> Light {
+        let left = 1.0 - self.age / self.life;
+        Light { at: self.at, ink: self.ink.faded(left * left), reach: self.reach }
+    }
+}
+
 /// Points of light where two things hit each other.
 struct Star {
     at: Vec2,
@@ -77,7 +57,7 @@ struct Star {
 }
 const STAR_LIFE: f32 = 0.13;
 
-/// The heart of an explosion: a disc of light that burns away from the inside.
+/// The heart of an explosion: thin rays of light that shoot out and fade.
 struct Blast {
     at: Vec2,
     colors: Colors,
@@ -85,16 +65,7 @@ struct Blast {
     seed: u32,
     age: f32,
 }
-const BLAST_LIFE: f32 = 0.26;
-
-/// Bends the picture like a lens, see `finish.wgsl`.
-struct Shock {
-    at: Vec2,
-    size: f32,
-    strength: f32,
-    age: f32,
-}
-const SHOCK_LIFE: f32 = 0.5;
+const BLAST_LIFE: f32 = 0.24;
 
 /// Wet paint on its way to a wall.
 struct Drop {
@@ -148,20 +119,18 @@ struct Mote {
 
 #[derive(Default)]
 pub struct Effects {
-    sparks: Vec<Spark>,
+    pub sparks: Sparks,
     rings: Vec<Ring>,
     flashes: Vec<Flash>,
     rockets: Vec<Rocket>,
     stars: Vec<Star>,
     blasts: Vec<Blast>,
-    shocks: Vec<Shock>,
     drops: Vec<Drop>,
     splats: Vec<Splat>,
     legs: Vec<Leg>,
     loose_webs: Vec<LooseWeb>,
     motes: Vec<Mote>,
     /// Goes up all the time, to make everything a little irregular.
-    turn: f32,
     count: u32,
     time: f32,
 }
@@ -170,7 +139,7 @@ impl Effects {
     /// A clean room for the next round. Only the dust stays.
     pub fn clear(&mut self) {
         let motes = std::mem::take(&mut self.motes);
-        *self = Effects { motes, turn: self.turn, time: self.time, ..Effects::default() };
+        *self = Effects { motes, count: self.count, time: self.time, ..Effects::default() };
     }
 
     fn next(&mut self) -> f32 {
@@ -178,32 +147,11 @@ impl Effects {
         chance(self.count)
     }
 
-    pub fn burst(&mut self, burst: Burst) {
-        for _ in 0..burst.count {
-            // Steps of the golden angle spread out evenly without being regular.
-            self.turn += 2.399_963;
-            let (a, b, c) = (self.next(), self.next(), self.next());
-            let around = towards(self.turn);
-            let velocity =
-                (around + burst.towards).clamp_length_max(1.6) * burst.speed * (0.15 + 0.85 * a);
-            // A few big ones among many small ones.
-            let width = burst.width * (0.55 + 1.25 * b * b * b);
-            let life = burst.life * (0.4 + 0.6 * c);
-            let (drag, gravity) = (1.9, 20.0);
-            let at = burst.at + around * width;
-            let ink = burst.ink;
-            self.sparks.push(Spark { at, velocity, width, ink, drag, gravity, left: life, life });
-        }
-    }
-
     /// Glowing specks that hang in the air for a while.
     pub fn embers(&mut self, at: Vec2, ink: Ink, count: u32) {
-        let before = self.sparks.len();
         let (speed, towards) = (8.0, Vec2::ZERO);
-        self.burst(Burst { at, ink, count, speed, towards, width: 0.05, life: 2.4 });
-        for spark in &mut self.sparks[before..] {
-            (spark.drag, spark.gravity) = (3.0, 0.6);
-        }
+        let burst = Burst { at, ink, count, speed, towards, width: 0.05, life: 2.4 };
+        self.sparks.burst(burst, EMBER);
     }
 
     /// Fireworks all over the screen, for whoever wins the match.
@@ -231,20 +179,21 @@ impl Effects {
             };
             self.flash(at, one.bright(5.0), 13.0, 0.7);
             self.star(at, WHITE.bright(4.0), 3.0);
-            let before = self.sparks.len();
             for (ink, count, speed) in [(one, 64, 30.0), (other, 30, 14.0)] {
-                let (ink, towards) = (ink.bright(4.5), Vec2::ZERO);
-                self.burst(Burst { at, ink, count, speed, towards, width: 0.09, life: 1.9 });
-            }
-            // They stop in the air as a ball and then sink.
-            for spark in &mut self.sparks[before..] {
-                (spark.drag, spark.gravity) = (3.4, 5.0);
+                let towards = Vec2::ZERO;
+                let burst = Burst { at, ink, count, speed, towards, width: 0.09, life: 1.9 };
+                self.sparks.burst(burst, FIREWORK);
             }
         }
     }
 
     pub fn ring(&mut self, at: Vec2, ink: Ink, size: f32, life: f32) {
         self.rings.push(Ring { at, ink, size, age: 0.0, life });
+    }
+
+    #[cfg(test)]
+    pub fn rings(&self) -> usize {
+        self.rings.len()
     }
 
     pub fn flash(&mut self, at: Vec2, ink: Ink, reach: f32, life: f32) {
@@ -254,10 +203,6 @@ impl Effects {
     pub fn star(&mut self, at: Vec2, ink: Ink, size: f32) {
         let turn = self.next() * PI;
         self.stars.push(Star { at, ink, size, turn, age: 0.0 });
-    }
-
-    pub fn shock(&mut self, at: Vec2, size: f32, strength: f32) {
-        self.shocks.push(Shock { at, size, strength, age: 0.0 });
     }
 
     pub fn loose_web(&mut self, from: Vec2, to: Vec2, ink: Ink) {
@@ -275,22 +220,21 @@ impl Effects {
         haze: &mut Haze,
         lens: &mut Lens,
     ) {
-        let hot = colors.body.mix(WHITE, 0.5);
         self.count = self.count.wrapping_add(5);
-        self.blasts.push(Blast { at, colors, size: 4.2, seed: self.count, age: 0.0 });
-        self.flash(at, colors.body.mix(WHITE, 0.10).bright(4.5), 15.0, 0.30);
-        self.star(at, hot.bright(4.0), 5.0);
-        self.shock(at, 11.0, 0.030);
+        self.blasts.push(Blast { at, colors, size: 5.0, seed: self.count, age: 0.0 });
+        // For a moment it's the brightest lamp in the room, and everything that
+        // stands near it throws a shadow.
+        self.flash(at, colors.body.mix(WHITE, 0.15).bright(5.0), 18.0, 0.40);
         lens.hit(0.75);
-        haze.blast(at, 4.2, 26.0, colors.body.bright(0.10));
+        haze.blast(at, 4.2, 26.0, colors.body.bright(0.05));
 
         let push = way * 0.45;
-        for (ink, count, speed, width, life) in [
-            (hot.bright(4.0), 14, 46.0, 0.055, 0.34),
-            (colors.body.bright(2.6), 22, 34.0, 0.06, 0.55),
-            (colors.blade.bright(2.6), 12, 26.0, 0.05, 0.60),
-        ] {
-            self.burst(Burst { at, ink, count, speed, towards: push, width, life });
+        self.sparks.strike(at, 26, 40.0, push, &[]);
+        for (ink, count, speed, life) in
+            [(colors.body, 24, 34.0, 0.85), (colors.blade, 8, 28.0, 0.75)]
+        {
+            let burst = Burst { at, ink, count, speed, towards: push, width: 0.062, life };
+            self.sparks.burst(burst, METAL);
         }
 
         for i in 0..14 {
@@ -377,21 +321,8 @@ impl Effects {
     /// Moves everything on by this many seconds.
     pub fn update(&mut self, walls: &Walls, haze: &Haze, room: Vec2, seconds: f32) {
         self.time += seconds;
-        self.turn += seconds * 6.0;
         self.move_motes(walls, haze, room, seconds);
-        let extra = self.sparks.len().saturating_sub(MOST_SPARKS);
-        self.sparks.drain(..extra);
-        for spark in &mut self.sparks {
-            spark.left -= seconds;
-            spark.velocity *= (-spark.drag * seconds).exp();
-            if spark.gravity < 2.0 {
-                // Light enough for the wind to carry.
-                spark.velocity += haze.wind(spark.at) * 4.0 * seconds;
-            }
-            spark.velocity.y -= spark.gravity * seconds;
-            bounce(&mut spark.at, &mut spark.velocity, walls, seconds, 0.45);
-        }
-        self.sparks.retain(|spark| spark.left > 0.0);
+        self.sparks.update(walls, haze, seconds);
 
         let mut wet = Vec::new();
         for drop in &mut self.drops {
@@ -427,8 +358,6 @@ impl Effects {
         self.stars.retain(|star| star.age < STAR_LIFE);
         self.blasts.iter_mut().for_each(|blast| blast.age += seconds);
         self.blasts.retain(|blast| blast.age < BLAST_LIFE);
-        self.shocks.iter_mut().for_each(|shock| shock.age += seconds);
-        self.shocks.retain(|shock| shock.age < SHOCK_LIFE);
         self.splats.iter_mut().for_each(|splat| splat.age += seconds);
         self.splats.retain(|splat| splat.age < SPLAT_LIFE);
         self.loose_webs.iter_mut().for_each(|web| web.age += seconds);
@@ -465,19 +394,29 @@ impl Effects {
 
     /// Everything here that shines on its surroundings.
     pub fn lights(&self) -> impl Iterator<Item = Light> + '_ {
-        self.flashes.iter().map(|flash| {
-            let left = 1.0 - flash.age / flash.life;
-            Light { at: flash.at, ink: flash.ink.faded(left * left), reach: flash.reach }
-        })
+        self.flashes.iter().map(Flash::light)
     }
 
-    /// Where the picture bends right now: place, radius and strength.
-    pub fn shocks(&self) -> impl Iterator<Item = (Vec2, f32, f32)> + '_ {
-        self.shocks.iter().rev().map(|shock| {
-            let age = shock.age / SHOCK_LIFE;
-            let grown = 1.0 - (1.0 - age).powi(3);
-            (shock.at, shock.size * grown, shock.strength * (1.0 - age).powi(2))
-        })
+    /// How much of that falls on a place, from 0 to 1. A spider that sees a
+    /// flash lights up with it. Only quick ones count: the long glow of a winner
+    /// would turn them pale.
+    pub fn falls_on(&self, at: Vec2, walls: &Walls) -> f32 {
+        let of = |light: Light| {
+            let far = light.at.distance(at);
+            let way = (at - light.at) / far.max(1.0e-3);
+            if far >= light.reach || walls.distance(light.at, way, far) < far - 0.05 {
+                return 0.0;
+            }
+            let Ink(red, green, blue, _) = light.ink;
+            light.strength_at(far) * red.max(green).max(blue) * 0.22
+        };
+        self.flashes
+            .iter()
+            .filter(|flash| flash.life < 0.5)
+            .map(Flash::light)
+            .map(of)
+            .sum::<f32>()
+            .min(1.0)
     }
 
     /// What's behind the spiders: dust and paint on the walls.
@@ -539,19 +478,7 @@ impl Effects {
             let radius = ring.size * (1.0 - (1.0 - age).powi(3));
             painter.ring(ring.at, radius, 0.30 * (1.0 - age), ring.ink.faded((1.0 - age).powi(2)));
         }
-        for spark in &self.sparks {
-            let left = (spark.left / spark.life).max(0.0);
-            // Fast ones become streaks, and slow ones are fat drops of light.
-            let long = (spark.velocity * 0.040).clamp_length_max(1.5);
-            let width = spark.width * (left * 2.2).min(1.0);
-            let (tail, head) = (spark.at - long, spark.at);
-            // They cool down from white to their own color.
-            let ink = spark.ink.faded((left * 3.0).min(1.0));
-            let hot = ink.mix(WHITE.bright(4.0), (left - 0.62).max(0.0));
-            painter.beam(tail, head, width * 4.5, ink.faded(0.02), ink.faded(0.09));
-            painter.limb(tail, head, [width * 0.35, width], [ink.light(), hot.light()]);
-            painter.circle(head, width * 0.5, hot.light());
-        }
+        self.sparks.paint(painter);
         for star in &self.stars {
             let left = 1.0 - star.age / STAR_LIFE;
             for i in 0..4 {
@@ -562,7 +489,8 @@ impl Effects {
                 let (tip, middle) = (along * long, star.at);
                 painter.shape(&[middle - tip, middle - wide, middle + tip, middle + wide], ink);
             }
-            painter.glow(star.at, star.size * 0.34, star.ink.faded(0.6 * left));
+            painter.glow(star.at, star.size * 0.75, STEEL.bright(1.6 * left * left));
+            painter.glow(star.at, star.size * 0.22, star.ink.faded(0.7 * left));
         }
     }
 }
@@ -577,41 +505,29 @@ fn bounce(at: &mut Vec2, velocity: &mut Vec2, walls: &Walls, seconds: f32, keep:
     true
 }
 
-/// A burst with sharp points that a hole eats from the inside. It has to look
-/// fast and be gone fast.
+/// A small white heart, and rays of all lengths that shoot out of it. They get
+/// thinner until nothing is left, so it's gone fast and never turns into a ring.
 fn paint_blast(painter: &mut Painter, blast: &Blast) {
-    let age = blast.age;
-    let grown = 1.0 - (1.0 - (age / 0.11).min(1.0)).powi(3);
-    let outer = blast.size * (0.35 + 0.65 * grown);
-    // The hole starts a moment later and catches up.
-    let eaten = ((age - 0.02) / 0.17).clamp(0.0, 1.0).powf(0.7);
-    let left = (1.0 - age / BLAST_LIFE).max(0.0);
-    let (body, hot) = (blast.colors.body, blast.colors.body.mix(WHITE, 0.75));
-    const POINTS: u32 = 15;
+    let age = blast.age / BLAST_LIFE;
+    let left = (1.0 - age).max(0.0);
+    let grown = 1.0 - (1.0 - (blast.age / 0.09).min(1.0)).powi(3);
+    let (body, hot) = (blast.colors.body.pure(), blast.colors.body.mix(WHITE, 0.6));
+    painter.glow(blast.at, blast.size * 0.75, blast.colors.body.bright(1.5 * left * left));
+    const RAYS: u32 = 19;
     let turn = chance(blast.seed) * TAU;
-    // The outline goes from the tip of a point to the notch next to it and on.
-    let corner = |i: u32, seed: u32, deep: f32| {
-        let i = i % (POINTS * 2);
-        let wild = chance(blast.seed + seed + i * 7);
-        let angle = turn + (i as f32 + 0.5 * (wild - 0.5)) / (POINTS * 2) as f32 * TAU;
-        let far = if i.is_multiple_of(2) { 0.74 + 0.36 * wild } else { deep };
-        (towards(angle), far)
-    };
-    for (size, seed, deep, inner, rim) in [
-        (1.0, 0, 0.50, body.bright(0.85), body.bright(0.50)),
-        (0.72, 300, 0.52, hot.bright(2.6), body.bright(1.3)),
-    ] {
-        let power = 0.4 + 0.6 * left;
-        painter.band((0..=POINTS * 2).map(|i| {
-            let (spoke, far) = corner(i, seed, deep);
-            let far = far * outer * size;
-            let near = (outer * eaten * (0.55 + 0.55 * far / outer)).min(far);
-            [
-                (blast.at + spoke * near, inner.mix(rim, eaten).bright(power)),
-                (blast.at + spoke * far, rim.bright(power)),
-            ]
-        }));
+    for i in 0..RAYS {
+        let (a, b) = (chance(blast.seed + i * 7), chance(blast.seed + 500 + i * 7));
+        let along = towards(turn + (i as f32 + 0.8 * (a - 0.5)) / RAYS as f32 * TAU);
+        let far = blast.size * (0.28 + 0.72 * b * b) * (0.35 + 0.65 * grown);
+        let wide = Vec2::new(-along.y, along.x) * (0.05 + 0.13 * a) * left.powf(1.4);
+        let belly = blast.at + along * far * 0.30;
+        for (size, ink) in [(1.0, body.bright(1.2)), (0.5, hot.bright(3.0))] {
+            let ink = ink.light().faded(0.25 + 0.75 * left);
+            let (wide, tip) = (wide * size, blast.at + along * far * (0.55 + 0.45 * size));
+            painter.shape(&[blast.at, belly + wide, tip, belly - wide], ink);
+        }
     }
+    painter.glow(blast.at, 1.5 * left, hot.bright(3.0 * left));
 }
 
 fn paint_leg(painter: &mut Painter, leg: &Leg) {
@@ -669,7 +585,9 @@ mod tests {
         for _ in 0..60 * 30 {
             effects.update(&walls, &haze, room, 1.0 / 60.0);
         }
-        assert!(effects.sparks.is_empty() && effects.splats.is_empty() && effects.drops.is_empty());
+        assert!(
+            effects.sparks.count() == 0 && effects.splats.is_empty() && effects.drops.is_empty()
+        );
     }
 
     #[test]
@@ -692,6 +610,6 @@ mod tests {
             effects.set_off(&lens, 1.0 / 60.0);
             effects.update(&walls, &haze, room, 1.0 / 60.0);
         }
-        assert!(effects.rockets.is_empty() && effects.sparks.is_empty());
+        assert!(effects.rockets.is_empty() && effects.sparks.count() == 0);
     }
 }

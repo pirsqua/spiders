@@ -31,5 +31,15 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
     }
     let place = (at - shine.center) / shine.size;
     let falling = textureSampleLevel(light, light_sampler, vec2(place.x + 0.5, 0.5 - place.y), 0.0).rgb;
-    return vec4(in.color.rgb * mix(vec3(1.0), falling, in.lit.x), in.color.a);
+    // Strong light gets tamed here, and the strongest color wins, or a wall next to
+    // a blade would be white and not in the color of the blade.
+    let most = max(falling.r, max(falling.g, falling.b));
+    let tamed = falling / (1.0 + 0.7 * most);
+    let soft = tamed * (0.12 + 0.88 * falling / max(most, 0.0001));
+    // Paint covers what's behind it only as far as it's lit. So the edge of a wall
+    // keeps its own pale shine in the dark, and next to a lamp it has the color of
+    // the lamp and not a mix of both.
+    let seen = min(most * 1.6, 1.0);
+    let lit = in.lit.x;
+    return vec4(in.color.rgb * mix(vec3(1.0), soft, lit), in.color.a * mix(1.0, seen, lit));
 }

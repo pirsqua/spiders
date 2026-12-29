@@ -63,14 +63,19 @@ impl Blade {
     }
 
     /// The light around it and what a swing leaves behind. This lies below every
-    /// spider.
-    pub fn paint_glow(&self, painter: &mut Painter, blade: &BladeView, ink: Ink) {
-        let hot = 1.0 + 0.8 * blade.charge;
-        let from = blade.handle.lerp(blade.tip, 0.04);
-        for (wide, light) in [(2.6, 0.07), (0.92, 0.75)] {
-            let ink = ink.bright(light * hot);
-            painter.ribbon(&[(from, wide * 0.85, ink), (blade.tip, wide, ink)], true);
-        }
+    /// spider. `power` goes from 0 to 1 while it swings.
+    pub fn paint_glow(&self, painter: &mut Painter, blade: &BladeView, ink: Ink, power: f32) {
+        let hot = (1.0 + 0.8 * blade.charge) * (1.0 + 0.7 * power);
+        const POINTS: u32 = 7;
+        let line: Vec<_> = (0..POINTS)
+            .map(|i| {
+                let share = 0.04 + 0.96 * i as f32 / (POINTS - 1) as f32;
+                // It hums: brighter spots run towards the tip.
+                let hum = 1.0 + 0.22 * wander(share * 4.0 - self.time * 7.0, 5);
+                (blade.handle.lerp(blade.tip, share), hum)
+            })
+            .collect();
+        painter.halo(&line, 1.9 + 0.5 * power, ink.deep().even().bright(hot));
         self.paint_swing(painter, ink);
     }
 

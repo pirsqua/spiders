@@ -244,9 +244,21 @@ impl Haze {
         dots.clear();
         // The square root keeps the thin parts smooth. The shader undoes it.
         let pack = |value: f32| ((value.max(0.0) / 4.0).sqrt().min(1.0) * 255.0 + 0.5) as u8;
-        for row in self.smoke.chunks(self.wide.max(1)).rev() {
-            for Ink(red, green, blue, thick) in row {
-                dots.extend([pack(*red), pack(*green), pack(*blue), pack(*thick)]);
+        // The inside of a wall has the smoke of the open cell next to it. Nobody
+        // sees it there, but without it there'd be a dark seam along every wall,
+        // right where light should meet it.
+        let seen = |i: usize| match self.solid[i] {
+            true => {
+                let around = [i + 1, i.wrapping_sub(1), i + self.wide, i.wrapping_sub(self.wide)];
+                let open = around.into_iter().find(|i| self.solid.get(*i) == Some(&false));
+                open.map_or(Ink::default(), |i| self.smoke[i])
+            }
+            false => self.smoke[i],
+        };
+        for row in (0..self.high).rev() {
+            for i in row * self.wide..(row + 1) * self.wide {
+                let Ink(red, green, blue, thick) = seen(i);
+                dots.extend([pack(red), pack(green), pack(blue), pack(thick)]);
             }
         }
     }

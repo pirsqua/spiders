@@ -482,9 +482,16 @@ impl Body {
     }
 
     /// The light around it. All of this lies below every spider.
-    pub fn paint_glow(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
+    /// `power` is how fast the blade swings, from 0 to 1.
+    pub fn paint_glow(
+        &self,
+        painter: &mut Painter,
+        spider: &SpiderView,
+        colors: Colors,
+        power: f32,
+    ) {
         let Colors { body, blade } = colors;
-        self.blade.paint_glow(painter, &spider.blade, blade);
+        self.blade.paint_glow(painter, &spider.blade, blade, power);
         painter.glow(spider.at, spider.radius * 4.2, body.bright(0.09));
         for i in 0..LEGS.len() {
             let [_, _, ankle, foot] = self.leg(spider, i);

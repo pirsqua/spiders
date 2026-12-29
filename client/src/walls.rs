@@ -95,7 +95,8 @@ impl Walls {
             painter.neon();
             painter.band(stroke(glow.bright(0.62)));
             painter.needs_light(Some(edge.out));
-            painter.band(stroke(EDGE.bright(0.55).light()));
+            // This hides most of the line above where light falls on it.
+            painter.band(stroke(Ink(EDGE.0, EDGE.1, EDGE.2, 0.92).bright(1.5)));
         }
         painter.neon();
     }

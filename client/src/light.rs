@@ -30,6 +30,20 @@ impl Light {
         }
     }
 
+    /// The same for one point of a longer lamp, whose other points already make
+    /// the shadows soft.
+    pub fn paint_point(&self, painter: &mut Painter, walls: &Walls) {
+        let mut rays = Vec::new();
+        self.look_around(self.at, walls, &mut rays);
+        painter.lamp(self.at, self.reach, self.ink.light(), &rays);
+    }
+
+    /// What's left of it at a distance, as a share. `light.wgsl` does the same.
+    pub fn strength_at(&self, far: f32) -> f32 {
+        let far = (far / self.reach).powi(2).min(1.0);
+        (1.0 - far).powi(2) / (1.0 + 9.0 * far)
+    }
+
     /// Looks in every direction, and closely to both sides of each corner, so
     /// that the edges of a shadow are sharp and don't jump around.
     fn look_around(&self, at: Vec2, walls: &Walls, rays: &mut Vec<Vec2>) {

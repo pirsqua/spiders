@@ -41,6 +41,22 @@ impl Ink {
         Ink(self.0 + other.0, self.1 + other.1, self.2 + other.2, self.3)
     }
 
+    /// The eye sees far less in a blue or red light than in a yellow one of the
+    /// same strength. This makes up for half of that, so that every player's
+    /// blade lights the room about as well.
+    pub fn even(self) -> Self {
+        let seen = 0.21 * self.0 + 0.72 * self.1 + 0.07 * self.2;
+        self.bright((0.75 / seen.max(0.05)).sqrt())
+    }
+
+    /// The color that its light takes on in the air: deeper than the lamp itself.
+    /// The weaker parts fade first, so yellow gets warm and not greenish.
+    pub fn deep(self) -> Self {
+        let most = self.0.max(self.1).max(self.2).max(1.0e-3);
+        let part = |part: f32| part * (part.max(0.0) / most).sqrt();
+        Ink(part(self.0), part(self.1), part(self.2), self.3)
+    }
+
     /// The light that ends up as exactly this color on the screen. The curve that
     /// tames bright light on the way there turns strong colors pale, and this is
     /// the way back through it (the ACES curve that Bevy uses, solved for its
@@ -181,16 +197,85 @@ impl Painter {
         self.blend((0..sides).map(|i| (center + spoke(i, sides) * radius, ink)));
     }
 
-    /// Light that fades out towards the rim.
+    /// Light that fades out towards the rim. The steps are close enough that you
+    /// can't see where it ends.
     pub fn glow(&mut self, center: Vec2, radius: f32, ink: Ink) {
         let ink = ink.light();
         let sides = sides(radius);
-        for (near, far) in [(0.0, 0.4), (0.4, 1.0)] {
+        const STEPS: [f32; 5] = [0.0, 0.2, 0.42, 0.68, 1.0];
+        for step in STEPS.windows(2) {
             self.band((0..=sides).map(|i| {
                 let spoke = spoke(i, sides) * radius;
-                [near, far].map(|out: f32| (center + spoke * out, ink.faded((1.0 - out).powi(2))))
+                [step[0], step[1]]
+                    .map(|out: f32| (center + spoke * out, ink.faded((1.0 - out).powi(2))))
             }));
         }
+    }
+
+    /// The light around a glowing tube: strong right next to it, with a long soft
+    /// tail. `line` has places along the tube and how bright it is there.
+    pub fn halo(&mut self, line: &[(Vec2, f32)], reach: f32, ink: Ink) {
+        let [(from, start), .., (to, end)] = *line else { return };
+        let ink = ink.light();
+        let across = side(from, to);
+        let ahead = Vec2::new(across.y, -across.x);
+        const TURNS: u32 = 8;
+        // Once around: up one side, around the end, back, and around the start.
+        let mut rim: Vec<(Vec2, Vec2, f32)> = Vec::new();
+        let round = |i: u32| towards(std::f32::consts::PI * i as f32 / TURNS as f32);
+        rim.extend(line.iter().map(|(at, power)| (*at, across, *power)));
+        rim.extend((1..TURNS).map(|i| (to, across * round(i).x + ahead * round(i).y, end)));
+        rim.extend(line.iter().rev().map(|(at, power)| (*at, -across, *power)));
+        rim.extend((1..=TURNS).map(|i| (from, -across * round(i).x - ahead * round(i).y, start)));
+        // How far out, as a share of the reach, and how much light is left there.
+        // Close to what a real light does: twice as far is a quarter as bright.
+        const TAIL: [(f32, f32); 7] = [
+            (0.0, 1.0),
+            (0.055, 0.67),
+            (0.11, 0.33),
+            (0.19, 0.145),
+            (0.33, 0.053),
+            (0.58, 0.016),
+            (1.0, 0.0),
+        ];
+        for step in TAIL.windows(2) {
+            self.band(rim.iter().map(|(at, out, power)| {
+                [step[0], step[1]]
+                    .map(|(far, left)| (*at + *out * far * reach, ink.faded(left * power)))
+            }));
+        }
+    }
+
+    /// A short bright dash with a little light around it. `half` is half its
+    /// length and half its width.
+    pub fn dash(&mut self, middle: Vec2, along: Vec2, half: Vec2, ink: Ink, glow: Ink) {
+        const REACH: f32 = 0.26;
+        let across = Vec2::new(-along.y, along.x);
+        let spot = |x: f32, y: f32| middle + along * x + across * y;
+        let glow = glow.light();
+        // Two rings around it, so that the light has no edge. There can be hundreds
+        // of these, so neighbors share their corners.
+        let first = self.corners.len() as u32;
+        self.corner(middle, glow.faded(0.50));
+        for (far, left) in [(REACH * 0.30, 0.07), (REACH, 0.0)] {
+            let (slant, wide) = (half.x + far * 0.5, (half.y + far) * 0.85);
+            for turn in [1.0, -1.0f32] {
+                for (x, y) in [(half.x + far, 0.0), (slant, wide), (-slant, wide)] {
+                    self.corner(spot(x * turn, y * turn), glow.faded(left));
+                }
+            }
+        }
+        for i in 0..6 {
+            let [near, next] = [i, (i + 1) % 6].map(|i| first + 1 + i);
+            self.triangles.extend([first, near, next]);
+            self.triangles.extend([near, near + 6, next + 6, near, next + 6, next]);
+        }
+        let blunt = (half.x - half.y * 0.8).max(0.0);
+        let corners = [(half.x, 0.0), (blunt, 1.0), (-blunt, 1.0)];
+        self.shape(
+            &[1.0, -1.0].map(|s: f32| corners.map(|(x, y)| spot(x * s, y * s * half.y))).concat(),
+            ink,
+        );
     }
 
     /// The opposite of `glow`: darkness that's strongest in the middle and has a
@@ -235,18 +320,6 @@ impl Painter {
             &[from + side * start, from - side * start, to - side * end, to + side * end],
             ink,
         );
-    }
-
-    /// Part of a leg: thick at one end, thin at the other, and it can change
-    /// its color on the way.
-    pub fn limb(&mut self, from: Vec2, to: Vec2, sizes: [f32; 2], inks: [Ink; 2]) {
-        let side = side(from, to) / 2.0;
-        self.blend([
-            (from + side * sizes[0], inks[0]),
-            (from - side * sizes[0], inks[0]),
-            (to - side * sizes[1], inks[1]),
-            (to + side * sizes[1], inks[1]),
-        ]);
     }
 
     /// Light along a bent line without gaps: a place, a width and a color for

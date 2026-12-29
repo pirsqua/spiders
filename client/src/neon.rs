@@ -180,8 +180,6 @@ fn blend_with(descriptor: &mut RenderPipelineDescriptor, blend: BlendState) {
 #[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default)]
 #[extract_app(RenderApp)]
 pub struct Finish {
-    pub shocks: [Vec4; 4],
-    pub aspect: f32,
     pub split: f32,
     pub corners: f32,
     pub time: f32,
@@ -216,10 +214,9 @@ pub fn eye() -> impl Bundle {
         Eye,
         Camera2d,
         Bloom { intensity: 0.13, low_frequency_boost: 0.45, ..Bloom::NATURAL },
-        // `finish.wgsl` does this itself.
+        // `finish.wgsl` does both of these itself.
         Tonemapping::None,
-        // Soft light on black shows stripes without this.
-        DebandDither::Enabled,
+        DebandDither::Disabled,
         Finish::default(),
     )
 }

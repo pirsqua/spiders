@@ -9,8 +9,8 @@ use sim::Vec2;
 const BLUE: Ink = Ink::hex(0x3a56ff);
 const VIOLET: Ink = Ink::hex(0xa03cff);
 /// How far a cone gets, in meters, and how wide it opens to each side.
-const REACH: f32 = 8.5;
-const OPEN: f32 = 0.46;
+const REACH: f32 = 9.5;
+const OPEN: f32 = 0.66;
 /// Only platforms with this much room below them get one, in meters of length.
 const LONG: f32 = 5.0;
 
@@ -52,18 +52,18 @@ impl Lamp {
 
     /// The cone, stopped by whatever stands in it, and the lamp itself.
     pub fn paint_cone(&self, painter: &mut Painter, walls: &Walls) {
-        const RAYS: i32 = 48;
+        const RAYS: i32 = 56;
         const RINGS: i32 = 10;
         let start = self.at + towards(self.angle) * 0.05;
         let ray = |i: i32| {
             let share = i as f32 / RAYS as f32 * 2.0 - 1.0;
             let way = towards(self.angle + share * OPEN);
-            (way, walls.distance(start, way, REACH), (1.0 - share * share).powf(1.4))
+            (way, walls.distance(start, way, REACH), (1.0 - share * share).powf(2.6))
         };
         let spot = |(way, far, strong): (Vec2, f32, f32), ring: i32| {
             let out = far * (ring as f32 / RINGS as f32).powf(1.5);
             let left = 1.0 - out / REACH;
-            (start + way * out, self.ink.light().faded(0.34 * strong * left * left))
+            (start + way * out, self.ink.light().faded(0.32 * strong * left * left))
         };
         for i in 0..RAYS {
             let (one, other) = (ray(i), ray(i + 1));

@@ -1,8 +1,8 @@
-//! Big words, and the score. The words look like the sign of an old arcade: heavy
-//! leaning capitals with light that sets behind blinds, a neon rim and some depth.
-//! And a blade goes through every one of them.
+//! Big words, and the score. The words are wide capitals like the ones on an old
+//! screen. They come and go in a short storm of static, and stand still in
+//! between, so that anyone can read them.
 
-use crate::paint::{Ink, Painter};
+use crate::paint::{Ink, Painter, chance};
 use crate::spider::Colors;
 use sim::Vec2;
 
@@ -12,7 +12,7 @@ const BLACK: Ink = Ink::hex(0x030208);
 /// Height of a letter on its grid.
 const HIGH: f32 = 20.0;
 /// How far the letters lean over, for each step up.
-const LEAN: f32 = 0.20;
+const LEAN: f32 = 0.12;
 /// The way a line runs: slightly up.
 const TILT: Vec2 = Vec2::new(0.9986, 0.0523);
 /// White space between two letters, on average.
@@ -20,23 +20,16 @@ const SPACING: f32 = 2.4;
 /// Width of a space.
 const SPACE: f32 = 8.0;
 
-/// Seconds until the word lands, and until the blade has gone through it.
-const LANDS: f32 = 0.07;
-const CUT: f32 = 0.13;
+/// Seconds of static when a word comes, and how much later a second line does.
+const COMES: f32 = 0.26;
+const SECOND: f32 = 0.12;
 /// Seconds until it's gone, once its time is over.
 const LEAVES: f32 = 0.20;
-
-/// How far out the rim around the letters goes.
-const RIM: f32 = 1.75;
-/// The dark stripes across the lower half, from where to where. They get wider
-/// further down, like a sun that sets behind blinds.
-const BLINDS: [[f32; 2]; 5] = [[0.5, 1.75], [3.0, 4.05], [5.4, 6.25], [7.7, 8.35], [9.9, 10.35]];
 
 /// The outlines of a letter, as points on a grid that's 20 high. A point is two
 /// characters, across and up, which count from 0 to 9 and go on with a, b, c.
 /// Outlines go around counterclockwise, and holes clockwise. Round letters have
-/// their corners cut off at the top left and the bottom right, all by the same
-/// blade.
+/// their corners cut off at the top left and the bottom right.
 fn drawing(letter: char) -> &'static str {
     match letter.to_ascii_uppercase() {
         'A' => "00 60 65 95 90 f0 fk 5k 0f, 69 6f 9f 99",
@@ -82,6 +75,20 @@ fn drawing(letter: char) -> &'static str {
     }
 }
 
+/// Makes a heavy letter lighter and wider: strokes get thinner, and the room
+/// between them grows. That's what turns it from a poster into a machine.
+fn widen(at: Vec2, wide: f32) -> Vec2 {
+    let stretch = |x: f32, all: f32, stroke: f32, thin: f32, more: f32| {
+        if all < stroke * 2.0 {
+            return x * thin;
+        }
+        let inside = (x - stroke).clamp(0.0, all - stroke * 2.0);
+        let outside = x.min(stroke) + (x - (all - stroke)).max(0.0);
+        outside * thin + inside * (1.0 + more / (all - stroke * 2.0).max(1.0))
+    };
+    Vec2::new(stretch(at.x, wide, 6.0, 0.72, 5.5), stretch(at.y, HIGH, 5.0, 0.76, 2.4))
+}
+
 struct Glyph {
     outlines: Vec<Vec<Vec2>>,
     wide: f32,
@@ -94,11 +101,15 @@ impl Glyph {
             let mut both = pair.chars();
             Vec2::new(step(both.next()), step(both.next()))
         };
-        let outlines: Vec<Vec<Vec2>> = drawing(letter)
+        let mut outlines: Vec<Vec<Vec2>> = drawing(letter)
             .split(',')
             .map(|outline| outline.split_whitespace().map(point).collect())
             .collect();
-        let wide = outlines.iter().flatten().map(|at| at.x).fold(0.0, f32::max);
+        let widest =
+            |outlines: &[Vec<Vec2>]| outlines.iter().flatten().map(|at| at.x).fold(0.0, f32::max);
+        let wide = widest(&outlines);
+        outlines.iter_mut().flatten().for_each(|at| *at = widen(*at, wide));
+        let wide = widest(&outlines);
         Glyph { outlines, wide }
     }
 
@@ -106,6 +117,19 @@ impl Glyph {
     fn sides(&self, high: f32) -> Option<(f32, f32)> {
         let found = crossings(&self.outlines, high, high);
         Some((found.first()?.0, found.last()?.0))
+    }
+
+    /// How far a spot is from the letter's outline.
+    fn distance(&self, spot: Vec2) -> f32 {
+        let mut closest = f32::MAX;
+        for outline in &self.outlines {
+            for (i, a) in outline.iter().enumerate() {
+                let along = outline[(i + 1) % outline.len()] - *a;
+                let share = (spot - *a).dot(along) / along.length_squared();
+                closest = closest.min(spot.distance(*a + along * share.clamp(0.0, 1.0)));
+            }
+        }
+        closest
     }
 
     /// The letter as four-cornered pieces without dents, which is all that the
@@ -185,23 +209,7 @@ fn lay_out(line: &str) -> (Vec<(Glyph, f32)>, f32) {
     (letters, end)
 }
 
-/// The part of a shape on one side of a line. `out` points to the side to keep.
-fn keep(corners: &[Vec2], line: Vec2, out: Vec2) -> Vec<Vec2> {
-    let mut kept = Vec::with_capacity(corners.len() + 1);
-    for (i, a) in corners.iter().enumerate() {
-        let b = corners[(i + 1) % corners.len()];
-        let (above, next) = ((*a - line).dot(out), (b - line).dot(out));
-        if above >= 0.0 {
-            kept.push(*a);
-        }
-        if (above >= 0.0) != (next >= 0.0) {
-            kept.push(a.lerp(b, above / (above - next)));
-        }
-    }
-    kept
-}
-
-/// Words that slam in, get cut in two, and fall apart along the cut.
+/// Words that come out of static, stand there, and break up again.
 #[derive(Default)]
 pub struct Sign {
     words: String,
@@ -234,109 +242,97 @@ impl Sign {
         let (letters, long) = lay_out(first);
         let at = top - Vec2::Y * size.y * 0.165;
         let unit = (size.y * 0.115 / HIGH).min(size.x * 0.80 / long);
-        self.paint_line(painter, &Line { letters, long, at, unit, wait: 0.0, cut: true });
-        // A second line stands under the end of the first one. It's so small that
-        // you couldn't read it well with a cut through it.
+        self.paint_line(painter, &Line { letters, long, at, unit, wait: 0.0 });
+        // A second line stands under the end of the first one.
         if let Some(second) = lines.next() {
             let (letters, short) = lay_out(second);
             let small = unit * 0.42;
             let right = (long * unit - short * small) / 2.0 - 2.0 * unit;
-            let at = at + TILT.rotate(Vec2::new(right, -HIGH * 0.92 * unit));
-            let line = Line { letters, long: short, at, unit: small, wait: CUT, cut: false };
-            self.paint_line(painter, &line);
+            let at = at + TILT.rotate(Vec2::new(right, -HIGH * 0.98 * unit));
+            self.paint_line(painter, &Line { letters, long: short, at, unit: small, wait: SECOND });
         }
     }
 
     fn paint_line(&self, painter: &mut Painter, line: &Line) {
-        if self.age < line.wait {
-            return;
-        }
-        for side in [-1.0, 1.0] {
-            self.paint_half(painter, line, side);
-        }
-        if !line.cut {
-            return;
-        }
-        // The blade that does it, and now and then a glint along the cut.
-        let blade = (self.age - LANDS) / (CUT - LANDS + 0.05);
-        if (0.0..1.0).contains(&blade) {
-            painter.shape(&line.blade(blade, 0.8), WHITE.bright(2.5));
-        }
-        let glint = (self.age - CUT - 0.55).rem_euclid(1.3) / 0.22;
-        if self.age > CUT + 0.5 && glint < 1.0 && self.off == 0.0 {
-            painter.shape(&line.blade(glint, 0.32), WHITE.bright(1.6));
-        }
-    }
-
-    /// What's above the cut, for a `side` of 1, or below it, for -1.
-    fn paint_half(&self, painter: &mut Painter, line: &Line, side: f32) {
-        let ahead = line.ahead();
-        let up = Vec2::new(-ahead.y, ahead.x);
-        let since = if line.cut { self.age - CUT } else { -CUT };
-        // The halves snap apart, a bit too far at first, and then creep on.
-        let snap =
-            if since > 0.0 { 1.0 - (-since * 32.0).exp() * (since * 30.0).cos() } else { 0.0 };
-        let leaving = self.off / LEAVES;
-        let slid = 1.7 * snap + 0.30 * since.clamp(0.0, 2.0) + 26.0 * leaving * leaving;
-        let apart = 0.30 * snap + 0.6 * leaving;
-        let moved = (ahead * slid + up * apart) * side * line.unit;
-        // While it leaves, the cut eats its way through both halves.
-        let edge = line.at + up * side * leaving * HIGH * 0.8 * line.unit;
-
-        // It comes at you from the front.
-        let coming = 1.0 - ((self.age - line.wait) / LANDS).min(1.0);
-        let closer = 1.0 + 0.8 * coming * coming;
-        let half = |corners: [Vec2; 4], start: f32| {
-            let corners = corners.map(|corner| line.place(corner + Vec2::X * start, closer));
-            let mut half = keep(&corners, edge, up * side);
-            half.iter_mut().for_each(|corner| *corner += moved);
-            half
-        };
+        let age = self.age - line.wait;
         let Some(colors) = self.colors else { return };
-        // Cut off from the rest, the lower half loses some of its light.
-        let power = if side > 0.0 { 1.0 } else { 1.0 - 0.45 * snap.min(1.0) };
+        if age < 0.0 {
+            return;
+        }
         let (body, other) = (vivid(colors.body), vivid(colors.blade));
-        // How high a place is in its letter, from 0 to 1.
-        let high = |at: Vec2| {
-            let apart = (at - moved - line.at) / (line.unit * closer);
-            apart.dot(TILT.perp()) / HIGH + 0.5
+        // It breaks when it comes and when it goes. In between there's only a
+        // twitch now and then, too small to get in the way of reading.
+        let coming = 1.0 - (age / COMES).min(1.0);
+        let leaving = (self.off / LEAVES).min(1.0);
+        let twitch = if (age - 0.9).rem_euclid(2.1) < 0.10 && age > 0.9 { 0.9 } else { 0.0 };
+        let broken = (9.0 * coming * coming).max(16.0 * leaving).max(twitch);
+        let there = (age / 0.05).min(1.0) * (1.0 - leaving);
+        let beat = (self.age * 24.0) as u32;
+        let shift = |high: f32| {
+            let band = BANDS.iter().filter(|edge| **edge <= high).count() as u32;
+            (chance(beat * 7 + band * 3) * 2.0 - 1.0) * broken
         };
-        let mut fill = |start: f32, shapes: Vec<[Vec2; 4]>, ink: &dyn Fn(f32) -> Ink| {
-            for shape in shapes {
-                painter.blend(half(shape, start).into_iter().map(|at| (at, ink(high(at)))));
+        let whole = |glyph: &Glyph, by: f32| {
+            let mut shapes = glyph.pieces(&BANDS);
+            for shape in &mut shapes {
+                let x = by + shift((shape[0].y + shape[2].y) / 2.0);
+                shape.iter_mut().for_each(|at| at.x += x);
             }
+            shapes
         };
-        // First the rims of all letters, then the black of all of them, and then
-        // the light. So where two letters are close, one rim goes around both.
-        let rim = other.bright(1.5 * power);
-        for (glyph, start) in &line.letters {
-            let mut shapes = ring(glyph, 1.0, RIM);
-            shapes.extend(depth(glyph, RIM));
-            fill(*start, shapes, &|_| rim);
-        }
-        for (glyph, start) in &line.letters {
-            let mut shapes = glyph.pieces(&[]);
-            shapes.extend(ring(glyph, 0.0, 1.15));
-            fill(*start, shapes, &|_| BLACK);
-        }
-        // Pale at the top, and at the bottom the color of the blade, like an
-        // evening sky.
-        let ink = |high: f32| {
-            let above = (high * 2.0 - 1.0).clamp(0.0, 1.0);
-            let below = (1.0 - high * 2.0).clamp(0.0, 1.0);
-            let ink = body.mix(WHITE, 0.75 * above.powf(1.4)).mix(other, 0.92 * below.powf(0.8));
-            ink.bright(1.6 * power)
-        };
-        let edges: Vec<f32> = BLINDS.iter().flatten().copied().collect();
-        for (glyph, start) in &line.letters {
-            let mut shapes = glyph.pieces(&edges);
-            shapes.retain(|piece| {
-                let middle = (piece[0].y + piece[2].y) / 2.0;
-                !BLINDS.iter().any(|[low, high]| (*low..*high).contains(&middle))
-            });
-            fill(*start, shapes, &ink);
+        let ghost = 0.95 + 0.25 * broken;
+
+        paint_halo(painter, line, body, there);
+        line.fill(painter, |glyph| fat(glyph, 1.5), |_| BLACK.faded(0.8 * there));
+        line.fill(painter, |glyph| whole(glyph, -ghost), |_| other.bright(1.4).faded(there));
+        line.fill(painter, |glyph| whole(glyph, ghost), |_| body.bright(0.8).faded(there));
+        line.fill(
+            painter,
+            |glyph| whole(glyph, 0.0),
+            |high| body.mix(WHITE, 0.25 + 0.60 * high).bright(1.7).faded(there),
+        );
+    }
+}
+
+/// Where the static tears a letter apart.
+const BANDS: [f32; 5] = [3.1, 5.3, 11.4, 13.2, 17.0];
+
+/// A soft light around the whole line. It gets weaker with the distance to the
+/// closest letter, so that it's even where two of them stand side by side.
+fn paint_halo(painter: &mut Painter, line: &Line, ink: Ink, power: f32) {
+    const STEP: f32 = 1.25;
+    const FAR: f32 = 7.0;
+    let across = ((line.long + FAR * 2.0) / STEP) as usize + 2;
+    let up = ((HIGH + FAR * 2.0) / STEP) as usize + 2;
+    let spot = |x: usize, y: usize| Vec2::new(x as f32, y as f32) * STEP - Vec2::splat(FAR);
+    let mut away = vec![FAR; across * up];
+    for (glyph, start) in &line.letters {
+        let first = (start / STEP) as usize;
+        let last = (((start + glyph.wide + FAR * 2.0) / STEP) as usize + 2).min(across);
+        for x in first..last {
+            for y in 0..up {
+                let far = glyph.distance(spot(x, y) - Vec2::X * *start);
+                let away = &mut away[x * up + y];
+                *away = away.min(far);
+            }
         }
     }
+    let light = |x: usize, y: usize| {
+        let near = 1.0 - away[x * up + y] / FAR;
+        (line.place(spot(x, y)), ink.bright(1.25).faded(0.55 * near * near * power))
+    };
+    for x in 1..across {
+        for y in 1..up {
+            painter.blend([light(x - 1, y - 1), light(x, y - 1), light(x, y), light(x - 1, y)]);
+        }
+    }
+}
+
+/// A letter that got bigger by so much on all sides.
+fn fat(glyph: &Glyph, by: f32) -> Vec<[Vec2; 4]> {
+    let mut shapes = glyph.pieces(&[]);
+    shapes.extend(ring(glyph, 0.0, by));
+    shapes
 }
 
 /// A band along the outlines of a letter, from so far outside to so far.
@@ -348,21 +344,6 @@ fn ring(glyph: &Glyph, from: f32, to: f32) -> Vec<[Vec2; 4]> {
         for i in 0..outline.len() {
             let j = (i + 1) % outline.len();
             shapes.push([near[i], near[j], far[j], far[i]]);
-        }
-    }
-    shapes
-}
-
-/// The thickness of a letter that begins so far outside of it. It goes down and
-/// to the left.
-fn depth(glyph: &Glyph, out: f32) -> Vec<[Vec2; 4]> {
-    let thick = Vec2::new(-1.3, -1.9);
-    let mut shapes = Vec::new();
-    for outline in &glyph.outlines {
-        let edge = moved_out(outline, out);
-        for i in 0..edge.len() {
-            let j = (i + 1) % edge.len();
-            shapes.push([edge[i], edge[j], edge[j] + thick, edge[i] + thick]);
         }
     }
     shapes
@@ -387,33 +368,30 @@ struct Line {
     unit: f32,
     /// How much later it comes than the first line.
     wait: f32,
-    /// Whether the blade goes through it.
-    cut: bool,
 }
 
 impl Line {
     /// From the grid to the screen.
-    fn place(&self, corner: Vec2, closer: f32) -> Vec2 {
+    fn place(&self, corner: Vec2) -> Vec2 {
         let apart = corner - Vec2::new(self.long, HIGH) / 2.0;
         let leaning = Vec2::new(apart.x + apart.y * LEAN, apart.y);
-        self.at + TILT.rotate(leaning) * self.unit * closer
+        self.at + TILT.rotate(leaning) * self.unit
     }
 
-    /// The way the cut goes: up through the whole line, so that it meets the
-    /// first letter as well as the last one.
-    fn ahead(&self) -> Vec2 {
-        TILT.rotate(Vec2::new(self.long, HIGH * 0.5).normalize())
-    }
-
-    /// A long thin flash on its way along the cut, from 0 to 1. Halfway there it
-    /// reaches from one end to the other.
-    fn blade(&self, share: f32, thick: f32) -> [Vec2; 4] {
-        let ahead = self.ahead();
-        let reach = ahead * self.long * self.unit * 0.72;
-        let along = |share: f32| self.at + reach * (share * 2.0 - 1.0).clamp(-1.0, 1.0);
-        let (tail, tip) = (along(share * 2.2 - 1.2), along(share * 2.2));
-        let (belly, wide) = (tail.lerp(tip, 0.7), ahead.perp() * thick * self.unit);
-        [tail, belly - wide, tip, belly + wide]
+    /// Paints the same thing for every letter. The ink depends on the height,
+    /// from 0 to 1.
+    fn fill(
+        &self,
+        painter: &mut Painter,
+        shapes: impl Fn(&Glyph) -> Vec<[Vec2; 4]>,
+        ink: impl Fn(f32) -> Ink,
+    ) {
+        for (glyph, start) in &self.letters {
+            for shape in shapes(glyph) {
+                painter
+                    .blend(shape.map(|at| (self.place(at + Vec2::X * *start), ink(at.y / HIGH))));
+            }
+        }
     }
 }
 

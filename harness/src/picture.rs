@@ -253,7 +253,7 @@ mod tests {
             assert_eq!(at(spider.at), color);
             // Beside the bright line in the middle of the blade.
             let blade = spider.blade.tip - spider.blade.handle;
-            let side = blade.normalize().perp() * 0.06;
+            let side = blade.normalize().perp() * spider.blade.width * 0.35;
             assert_eq!(at(spider.blade.handle + blade * 0.7 + side), color);
         }
         for solid in sim.solids().iter().skip(4) {

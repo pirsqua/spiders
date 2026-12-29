@@ -133,12 +133,15 @@ impl Watching {
     /// Runs ahead until there's one, if that hasn't happened yet.
     fn next_knockout(&mut self) -> Option<u32> {
         let frame = self.playback.frame();
+        let mut at_the_end = false;
         loop {
             let places = self.playback.knockouts().iter().map(place_to_watch);
             let next = places.filter(|place| *place > frame).min();
-            if next.is_some() || self.playback.look_ahead(sim::FRAMES_PER_SECOND) {
+            if next.is_some() || at_the_end {
                 return next;
             }
+            // The last look can still find one, so it doesn't stop here.
+            at_the_end = self.playback.look_ahead(sim::FRAMES_PER_SECOND);
         }
     }
 

@@ -18,10 +18,14 @@ const RIM: f32 = 0.050;
 const TOOTH: f32 = 0.095;
 const FLICKER: f32 = 24.0;
 /// The grip, in meters. It sticks out of both sides of the hand.
-const GRIP: [f32; 2] = [-0.40, 0.09];
-/// A fast swing leaves this many streaks, for this many seconds.
-const STREAKS: u32 = 11;
-const TRAIL: f32 = 0.075;
+const GRIP: [f32; 2] = [-0.56, 0.09];
+/// A fast swing leaves a fan of light that's made of this many streaks, for this
+/// many seconds.
+const STREAKS: u32 = 15;
+const TRAIL: f32 = 0.052;
+/// How fast it has to turn before the fan shows up, and before it's all there,
+/// in radians per second.
+const SWING: [f32; 2] = [5.0, 9.0];
 
 /// Where the blade was a moment ago.
 struct Past {
@@ -61,25 +65,27 @@ impl Blade {
     /// The light around it and what a swing leaves behind. This lies below every
     /// spider.
     pub fn paint_glow(&self, painter: &mut Painter, blade: &BladeView, ink: Ink) {
-        self.paint_swing(painter, ink);
         let hot = 1.0 + 0.8 * blade.charge;
         let from = blade.handle.lerp(blade.tip, 0.04);
-        for (wide, light) in [(3.2, 0.07), (1.25, 0.60)] {
+        for (wide, light) in [(2.6, 0.07), (0.92, 0.75)] {
             let ink = ink.bright(light * hot);
             painter.ribbon(&[(from, wide * 0.85, ink), (blade.tip, wide, ink)], true);
         }
+        self.paint_swing(painter, ink);
     }
 
-    /// Separate streaks along the way it came, like the teeth of a comb.
+    /// One solid fan of light where a fast swing just was: white at the blade,
+    /// then its color, and at its old end it breaks up into streaks.
     fn paint_swing(&self, painter: &mut Painter, ink: Ink) {
         // Between two pictures the blade can turn a lot, so follow the curve.
         let mut poses = Vec::new();
         for (now, before) in self.past.iter().zip(self.past.iter().skip(1)) {
             let (from, to) = (now.tip - now.handle, before.tip - before.handle);
             let turn = from.perp_dot(to).atan2(from.dot(to));
-            let speed = now.tip.distance(before.tip) / (before.age - now.age).max(1.0e-3);
-            let fast = ((speed - 19.0) / 16.0).clamp(0.0, 1.0);
-            let steps = (turn.abs() / 0.10).ceil().max(1.0);
+            // Only turning counts. A spider that flies fast isn't swinging.
+            let speed = turn.abs() / (before.age - now.age).max(1.0e-3);
+            let fast = ((speed - SWING[0]) / (SWING[1] - SWING[0])).clamp(0.0, 1.0);
+            let steps = (turn.abs() / 0.07).ceil().max(1.0);
             for step in 0..steps as u32 {
                 let part = step as f32 / steps;
                 let age = now.age + (before.age - now.age) * part;
@@ -87,29 +93,24 @@ impl Blade {
                 poses.push((age / TRAIL, handle, towards(turn * part).rotate(from), fast));
             }
         }
-        let Some(long) = poses.first().map(|(_, _, along, _)| along.length()) else { return };
         let pure = ink.pure();
         for streak in 0..STREAKS {
-            let place = (streak as f32 + 0.9) / (STREAKS as f32 + 0.2);
-            // Some are short, and the outer ones are longer.
-            let lasts = (0.35 + 0.45 * chance(streak * 7 + 3) + 0.30 * place).min(1.0);
-            let thick = long / STREAKS as f32 * (0.40 + 0.45 * chance(streak + 40));
-            let points: Vec<_> = poses
-                .iter()
-                .take_while(|(age, ..)| *age < lasts)
-                .map(|(age, handle, along, fast)| {
-                    let left = 1.0 - age / lasts;
-                    let light = pure.mix(WHITE.bright(3.0), left * left * fast).bright(left * fast);
-                    (
-                        *handle + *along * place,
-                        thick * (0.25 + 0.75 * left),
-                        Ink(light.0, light.1, light.2, 0.4 * left * fast),
-                    )
-                })
-                .collect();
-            if points.len() > 1 {
-                painter.ribbon(&points, false);
-            }
+            let [inner, outer] = [0.0, 1.0].map(|side| (streak as f32 + side) / STREAKS as f32);
+            let middle = (inner + outer) / 2.0;
+            // Every streak ends somewhere else.
+            let lasts = 0.62 + 0.38 * chance(streak * 7 + 3);
+            let grain = 0.80 + 0.35 * chance(streak * 5 + 11);
+            let shown = poses.iter().take_while(|(age, ..)| *age < lasts);
+            painter.band(shown.map(|(age, handle, along, fast)| {
+                let left = 1.0 - age / lasts;
+                // At first they touch each other, and then each gets thinner.
+                let wide = (left / 0.35).min(1.0);
+                let hot = left * left;
+                let light = pure.mix(WHITE, 0.10 + 0.85 * hot).bright(grain * (0.70 + 1.6 * hot));
+                let light = light.faded(fast * (left / 0.50).min(1.0) * 0.88);
+                [inner, outer]
+                    .map(|edge| (*handle + *along * (middle + (edge - middle) * wide), light))
+            }));
         }
     }
 
@@ -151,12 +152,12 @@ impl Blade {
 pub fn paint_grip(painter: &mut Painter, blade: &BladeView, ink: Ink, power: f32) {
     let along = (blade.tip - blade.handle).normalize_or_zero();
     let across = Vec2::new(-along.y, along.x);
-    let half = blade.width * 0.56;
+    let half = blade.width * 0.72;
     let spot = |x: f32, y: f32| blade.handle + along * x + across * y * half;
     let metal = Ink(0.30, 0.27, 0.36, 1.0).mix(ink, 0.35).bright(power);
     let [from, to] = GRIP;
     painter.shape(&[spot(from, -0.85), spot(to, -1.0), spot(to, 1.0), spot(from, 0.85)], metal);
-    for x in [-0.27, -0.13, 0.01] {
+    for x in [-0.38, -0.27, -0.03] {
         painter.shape(
             &[spot(x, -1.02), spot(x + 0.055, -1.02), spot(x + 0.085, 1.02), spot(x + 0.03, 1.02)],
             DARK,

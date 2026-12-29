@@ -58,13 +58,13 @@ least      = 0.25     # seconds a web lasts after a short tap, unless the next o
 wait       = 0.15     # seconds from one web to the next, always the same
 
 [blade]
-length     = 3.0
-width      = 0.16
-hold       = 0.8      # gap between the middle of the body and the handle
-weight     = 0.05     # heavier pulls the spider around more when it swings
-turn_speed = 16.0     # fastest turn, in radians per second (6.28 is a full circle)
+length     = 3.9
+width      = 0.13
+hold       = 1.3      # gap between the middle of the body and the handle
+weight     = 0.035    # heavier pulls the spider around more when it swings
+turn_speed = 14.0     # fastest turn, in radians per second (6.28 is a full circle)
 turn_snap  = 24.0     # how eagerly it follows the stick
-strength   = 60.0     # how fast it gets going, and how hard it pushes other blades
+strength   = 80.0     # how fast it gets going, and how hard it pushes other blades
 bounce     = 0.35     # how much it bounces off walls and other blades
 hits_walls = false    # true makes the map solid for blades. They always lean away
                       # from walls, but when true they can also get stuck

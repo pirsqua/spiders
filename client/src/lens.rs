@@ -6,7 +6,7 @@ use crate::paint::wander;
 use sim::Vec2;
 
 /// The camera never shows less than this, in meters from left to right.
-const CLOSEST: f32 = 21.0;
+const CLOSEST: f32 = 18.5;
 /// Room to leave around everyone.
 const MARGIN: Vec2 = Vec2::new(6.0, 4.4);
 /// What everyone has to have around them right away, whatever the camera was

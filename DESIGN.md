@@ -237,7 +237,9 @@ On 28 December 2026 I measured SpiderHeck's movement in public clips, frame by f
 | Top speed on a web | 50 to 55 bw/s | 55 |
 | Steering in the air | 15 to 23 bw/s² | 18 |
 | Longest web | at least 53 bw | 53 |
-| Length of the blade | 8 bw | 5, because our room is smaller |
+| Length of the blade | 8 bw | 6.5, because our room is smaller |
+
+**The blade** is 3.9 m long and starts 1.3 m from the middle of the body, so it reaches 5.2 m. On the screen that's 1.6 times as long as a spider is wide with its legs, about the same as in pictures of SpiderHeck. What follows from it: whoever gets closer than about 0.9 m is too close for the blade to hit, near a wall or a platform the blade leans away from further out, and no two places to start may be closer than 7 m (`sim/tests/start.rs`). It weighs less and gets a stronger push than the shorter one had, so a quarter turn still takes 0.2 s, and matches between bots take as long as before.
 
 The clips don't show everything. The charged leap comes from a player's guide that gives the rule but no number, so **its numbers are guesses**: how long a full charge takes and how fast it throws the spider. That a web lasts at least a quarter of a second is from the same guide. The guide also says that the wait between webs grows in the air there. Ours doesn't, on purpose.
 
@@ -519,7 +521,9 @@ Dark, sharp and neon. One rule stands above all others: **you can always see who
 - **Fighters lie on top.** Everything that's only for show is painted behind them: sparks, blasts, smoke, paint, flying legs, even the big words. A soft shade behind each spider and blade keeps them easy to see in front of an explosion.
 - **The background stays back.** A few huge flat shapes, darker than anything that fights, and no small detail where spiders are. The sky goes from deep blue over violet and magenta down to embers, and everything that stands in front of it is cool and dark. A black background would be harder on the eyes, because every flash would jump from nothing to full brightness.
 - **Black belongs to the ground.** Platforms are solid black with a thin, rough, pale edge that takes on the color of the light near it, so you see at a glance where you can stand. The edge is drawn exactly where the platform ends in the sim.
-- **Spiders are flat light.** One strong color without outlines or shading: a small sharp body with the eyes cut out as black holes, and long thin legs with clear joints. The legs carry the pose, and one of the eight is the arm that holds the weapon.
+- **Spiders are flat light.** One strong color without outlines or shading: a small round skull, just as big as the circle that can be hit, with two big dark eyes cut out of it. It should look dangerous and a bit eerie, never cute.
+- **The legs carry the pose.** Every piece of a leg is thick where it starts and gets thin, the knee is a small sharp corner, and the last piece is a needle in the color of the blade. No two legs have the same lengths, one is folded under the body, and every player's spider stands a little differently. One of the eight is the arm: long, with a high elbow, and it holds the weapon away from the body.
+- **The blade is the biggest thing on a spider**: long, thin and white-hot. Only a fast swing leaves a trail, one solid fan of light behind all spiders that's gone in a twentieth of a second.
 - **White is rare.** Only the core of a blade and the middle of a blast are white.
 - **Each player has two colors that are far apart**: one for the body, and one for the blade, its swing and the needles at the ends of the legs. Orange fights with blue, cyan with yellow, pink with mint and lime with red. No two of these blades look alike, and none looks like somebody else's body. So there are two signs for who is who.
 - **What you need to know is where you look anyway** (`ready.rs`), not in a corner of the screen. A thin line shows where the next web goes, with a ring where it would stick. While a leap charges, the blade gets shorter, fatter and hotter, and arrowheads show up where it was: they point where the leap goes, and flash once when it's full. Everybody sees them, so you also know when somebody else is about to leap.
@@ -554,12 +558,12 @@ How a picture comes together, all in `client/src`:
 The other files:
 
 - `paint.rs` turns circles, lines and bands into lists of colored triangles. There are no picture files at all.
-- `spider.rs` has the body, the legs that step, brace and trail behind in the air, and the arm. The shape of the body and its eyes are two short lists of points at its top, so a new kind of spider only needs new points.
-- `blade.rs` has the blade: a white-hot bar with an edge that's torn anew 24 times a second, its glow, its grip, and the streaks behind a fast swing, like the teeth of a comb.
+- `spider.rs` has the head, the legs that step, brace and trail behind in the air, and the arm. The shape of the head and its eyes are two short lists of corners at its top, which get rounded, so a new head only needs new corners. Below them are the lengths of the legs, where they stand and how thick they are.
+- `blade.rs` has the blade: a white-hot bar with an edge that's torn anew 24 times a second, its glow, its grip, and the fan behind a fast swing. The fan starts to show at 5 radians per second and breaks up into streaks at its old end.
 - `effects.rs` has sparks, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
 - `walls.rs`, `lamps.rs` and `valley.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
 - `lens.rs` is the camera. It moves in when the spiders are close together, never loses one that stands, not even when a round starts, and shakes.
-- `sign.rs` is the lettering, like the sign of an old arcade, with every letter drawn as a shape in code, and the marks that count wins. The words have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one.
+- `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The words are wide capitals like on an old screen, a bit out of register, with a soft light around them. They come and go in a quarter of a second of static and stand still in between, because they have to be easy to read. They have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one.
 
 Painting one picture took 1.4 ms on average and 4 ms at most, with four spiders fighting on a small test machine that was busy with other things. Handing it to Bevy adds 0.3 ms. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.
 

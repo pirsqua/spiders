@@ -1,10 +1,10 @@
-//! How a spider looks: Shrike. A sharp mask with two angry slits.
-//! All of it is flat light in one color, on legs like needles that are far too
-//! long for it, and the ends of the legs have the color of the blade. It's only
-//! for show: the sim knows a circle and a blade, and nothing else.
+//! How a spider looks: a small round skull with two dark eyes, on thin legs
+//! that are all a little different. All of it is flat light in one color, and
+//! the ends of the legs have the color of the blade. It's only for show: the
+//! sim knows a circle and a blade, and nothing else.
 
 use crate::blade::{Blade, paint_grip};
-use crate::paint::{Ink, Painter};
+use crate::paint::{Ink, Painter, chance, side};
 use crate::walls::Walls;
 use sim::{SpiderView, Vec2};
 use std::f32::consts::PI;
@@ -12,54 +12,93 @@ use std::f32::consts::PI;
 /// The eyes are holes in the light.
 const HOLE: Ink = Ink(0.004, 0.003, 0.010, 1.0);
 
-// ---- What makes this one different from the others ----
+// ---- What makes this kind of spider different from others ----
 
-/// The body, as shapes without dents. x goes the way it looks and y goes to its
-/// back, and 1 is the radius of the part that can be hit.
+/// The head, as shapes without dents: a wide skull with a small chin. x goes the
+/// way it looks and y goes to its back, and 1 is the radius of the part that can
+/// be hit. All corners get rounded.
 const SHELL: &[&[Vec2]] = &[&[
-    Vec2::new(0.04, 1.20),
-    Vec2::new(1.26, 0.58),
-    Vec2::new(0.80, -0.52),
-    Vec2::new(0.20, -1.42),
-    Vec2::new(-0.62, -0.46),
-    Vec2::new(-1.18, 0.58),
+    Vec2::new(-0.55, 1.28),
+    Vec2::new(0.60, 1.28),
+    Vec2::new(1.32, 0.88),
+    Vec2::new(1.34, 0.06),
+    Vec2::new(0.74, -0.96),
+    Vec2::new(0.32, -1.20),
+    Vec2::new(-0.26, -1.20),
+    Vec2::new(-0.68, -0.96),
+    Vec2::new(-1.28, 0.06),
+    Vec2::new(-1.26, 0.88),
 ]];
-/// Two slits that slant down to the middle.
+/// Two big almonds that slant down to the middle.
 const EYES: &[&[Vec2]] = &[
-    &[Vec2::new(0.30, -0.30), Vec2::new(0.36, 0.04), Vec2::new(1.04, 0.56), Vec2::new(0.86, -0.02)],
     &[
-        Vec2::new(0.08, -0.30),
-        Vec2::new(0.02, 0.04),
-        Vec2::new(-0.70, 0.56),
-        Vec2::new(-0.50, -0.02),
+        Vec2::new(0.12, -0.42),
+        Vec2::new(0.20, 0.12),
+        Vec2::new(0.66, 0.62),
+        Vec2::new(1.24, 0.66),
+        Vec2::new(1.10, -0.02),
+        Vec2::new(0.54, -0.46),
+    ],
+    &[
+        Vec2::new(-0.02, -0.42),
+        Vec2::new(-0.10, 0.12),
+        Vec2::new(-0.56, 0.62),
+        Vec2::new(-1.14, 0.66),
+        Vec2::new(-1.00, -0.02),
+        Vec2::new(-0.44, -0.46),
     ],
 ];
-/// Where the legs and the arm start.
-const HIPS: Vec2 = Vec2::new(0.06, 0.0);
-const SHOULDER: Vec2 = Vec2::new(0.30, 0.45);
-/// How much it turns its nose into its flight. A mask only leans.
+
+// ---- What they all have in common ----
+
+/// Where each pair of legs starts, and the arm. x goes ahead for the legs in
+/// front and back for the ones behind. 1 is the radius of the body.
+const HIPS: [Vec2; 4] =
+    [Vec2::new(0.52, 0.14), Vec2::new(0.46, 0.26), Vec2::new(0.32, -0.20), Vec2::new(0.24, -0.04)];
+const SHOULDER: Vec2 = Vec2::new(0.16, 0.44);
+/// How big the head is drawn: just as big as the part that can be hit, and the
+/// legs only look long next to a small one.
+const SMALL: f32 = 0.78;
+/// How much it turns its nose into its flight. A face only leans.
 const NOSE_FIRST: f32 = 0.30;
 
-// ---- What they have in common ----
-
-/// From the outside in. The last one only exists on the side away from the
-/// weapon, because in front the arm takes its place: eight legs in all.
-const LEGS: [Pair; 4] = [
-    Pair { ahead: 1.92, behind: 1.84, upper: 1.12, lower: 1.62, trail: [0.80, -0.46] },
-    Pair { ahead: 1.30, behind: 1.12, upper: 0.98, lower: 1.30, trail: [0.52, -0.20] },
-    Pair { ahead: 0.76, behind: 0.88, upper: 0.70, lower: 1.04, trail: [0.26, 0.06] },
-    Pair { ahead: 0.50, behind: 0.50, upper: 0.64, lower: 0.92, trail: [0.30, 0.30] },
+/// Where the feet of each pair stand, in front of the body and behind it, in
+/// meters for a spider of normal size. The third one in front is folded under
+/// the body. There's no fourth one in front, because the arm takes its place:
+/// eight legs in all.
+const STAND: [[f32; 2]; 4] = [[1.20, 1.26], [0.76, 0.96], [-0.06, 0.62], [0.36, 0.36]];
+const FOLDED: usize = 2;
+/// The three straight pieces of each leg, in meters: thigh, shin and needle. No
+/// two are the same.
+const LEGS: [[f32; 3]; 7] = [
+    [0.60, 0.68, 0.62],
+    [0.68, 0.60, 0.58],
+    [0.50, 0.50, 0.58],
+    [0.58, 0.48, 0.50],
+    [0.46, 0.40, 0.46],
+    [0.42, 0.46, 0.46],
+    [0.34, 0.32, 0.32],
 ];
-const FEET: usize = 7;
-/// The three straight pieces of a leg, thick where they start and thin where
-/// they end, in meters. The last one is a needle.
-const THIGH: [f32; 2] = [0.120, 0.074];
-const SHIN: [f32; 2] = [0.080, 0.052];
-const NEEDLE: f32 = 0.088;
-/// The knobs at the knee and above the needle.
-const KNOBS: [f32; 2] = [0.066, 0.052];
-/// The arm: its two long pieces, in meters.
-const ARM: [f32; 2] = [0.86, 0.74];
+/// How far each one hangs down in the air, as a share of its length.
+const HANG: [f32; 7] = [0.70, 0.64, 0.62, 0.74, 0.92, 0.80, 0.66];
+/// Where the feet are in fast flight: the angle away from the way back, for the
+/// leg in front and the one behind.
+const TRAIL: [[f32; 2]; 4] = [[0.95, -0.62], [0.56, -0.28], [0.26, 0.02], [0.36, 0.36]];
+/// The arm: longer than the legs, so that its elbow stands high up.
+const ARM: [f32; 3] = [0.86, 0.74, 0.46];
+/// How much the spiders differ from each other, as a share.
+const OWN: f32 = 0.16;
+
+/// The outline of each piece: how wide it is, in meters, at which share of its
+/// length. A thigh is thick where it leaves the body, gets thin, and swells
+/// again to a small sharp knee. A needle ends in a point.
+const THIGH: [(f32, f32); 4] = [(0.0, 0.150), (0.35, 0.088), (0.82, 0.050), (1.0, 0.082)];
+const SHIN: [(f32, f32); 3] = [(0.0, 0.082), (0.80, 0.042), (1.0, 0.050)];
+const NEEDLE: [(f32, f32); 4] = [(-0.05, 0.042), (0.03, 0.078), (0.14, 0.072), (1.0, 0.0)];
+/// How far the knee sticks out, compared with its width.
+const KNEE: f32 = 0.95;
+/// The arm is a bit stronger than the legs.
+const STRONG: f32 = 1.18;
 
 /// The colors of one player: the body, and the blade with the ends of the legs.
 /// The two are far apart, so that color says who it is even from afar.
@@ -78,19 +117,6 @@ const BRACE: f32 = 0.13;
 /// than this, and nobody can tell what it is.
 const THINNEST: f32 = 0.70;
 
-/// A pair of legs, in meters for a spider of normal size.
-struct Pair {
-    /// Where the feet stand, before and behind the body.
-    ahead: f32,
-    behind: f32,
-    /// The two halves of the leg.
-    upper: f32,
-    lower: f32,
-    /// Where the feet are in the air: the angle away from the flight, for the
-    /// leg in front and the one in the back.
-    trail: [f32; 2],
-}
-
 #[derive(Copy, Clone)]
 struct Foot {
     at: Vec2,
@@ -104,6 +130,8 @@ struct Foot {
 
 /// What the drawing remembers about one spider.
 pub struct Body {
+    /// Makes this one's legs a little different from everyone else's.
+    seed: u32,
     /// Legs to walk on. The arm needs no memory but the side of its elbow.
     feet: Vec<Foot>,
     elbow: f32,
@@ -132,7 +160,8 @@ impl Body {
         let foot = Foot { at: spider.at, from: spider.at, to: spider.at, step: 1.0, knee: 1.0 };
         let facing = if spider.aim.x < 0.0 { -1.0 } else { 1.0 };
         Body {
-            feet: vec![foot; FEET],
+            seed,
+            feet: vec![foot; LEGS.len()],
             elbow: facing,
             up: Vec2::Y,
             facing,
@@ -288,14 +317,12 @@ impl Body {
             feet.iter().enumerate().any(|(i, foot)| foot.step < 1.0 && group_of(i) == group)
         };
         for i in 0..self.feet.len() {
-            let (pair, way) = (&LEGS[i / 2], self.way(i));
-            let in_front = way == self.facing;
-            let apart = if in_front { pair.ahead } else { pair.behind };
+            let (way, apart) = (self.way(i), self.apart(i));
             let wanted = spider.grip.and_then(|(_, out)| {
                 // Reach ahead of where the body is going.
                 let lead = (spider.velocity * 0.055).clamp_length_max(0.42 * size);
                 let below = spider.at + (right * way * apart - out * 0.47) * size + lead;
-                let most = (pair.upper + pair.lower) * 0.98 * size;
+                let most = self.pieces(i).iter().sum::<f32>() * 0.98 * size;
                 let at = walls.nearest(below)?;
                 // Past the end of a platform, the feet line up along its edge
                 // instead of all standing on the same corner.
@@ -312,9 +339,10 @@ impl Body {
                 (foot.to, foot.step) = (foot.at, 1.0);
                 continue;
             };
-            // Three legs step while the other three stand, unless one is left
-            // far behind.
-            let late = self.feet[i].to.distance(wanted) / (0.40 * size);
+            // Some legs step while the others stand, unless one is left far
+            // behind. Once it stands still, every foot finds its own place.
+            let stride = 0.10 + 0.26 * (spider.velocity.length() / 3.0).min(1.0);
+            let late = self.feet[i].to.distance(wanted) / (stride * size);
             let free = !stepping(&self.feet, 1 - group_of(i));
             let foot = &mut self.feet[i];
             if foot.step >= 1.0 && (late > 1.0 && free || late > 2.0) {
@@ -330,12 +358,14 @@ impl Body {
         for i in 0..self.feet.len() {
             let hip = self.hip(spider, i);
             let line = self.feet[i].at - hip;
-            let (high, wide) = (self.up, right * self.way(i) * 0.35);
+            // A folded leg goes out to the side, and the others go up.
+            let wide = right * self.way(i);
+            let standing = if self.is_folded(i) { wide } else { self.up + wide * 0.35 };
             // In the air the knees point out and forward.
             let above = if self.trail_angle(i) < 0.0 { 1.0 } else { -1.0 };
-            let flying = self.front * 0.4 + self.back * above;
-            let share = self.aloft * (1.0 - self.brace);
-            let outward = (high + wide).lerp(flying, share);
+            let flying =
+                (self.up + wide * 0.35).lerp(self.front * 0.4 + self.back * above, self.rush);
+            let outward = standing.lerp(flying, self.loose());
             let side = Vec2::new(-line.y, line.x).dot(outward);
             let foot = &mut self.feet[i];
             foot.knee += (side.signum() - foot.knee) * (1.0 - (-26.0 * seconds).exp());
@@ -346,16 +376,52 @@ impl Body {
     /// on the side away from the weapon.
     fn way(&self, i: usize) -> f32 {
         match i {
-            _ if i == FEET - 1 => -self.facing,
+            _ if i == LEGS.len() - 1 => -self.facing,
             _ if i.is_multiple_of(2) => -1.0,
             _ => 1.0,
         }
     }
 
+    /// 0 for a leg on the side of the weapon, 1 for one on the other side.
+    fn behind(&self, i: usize) -> usize {
+        usize::from(self.way(i) != self.facing)
+    }
+
+    fn is_folded(&self, i: usize) -> bool {
+        i / 2 == FOLDED && self.behind(i) == 0
+    }
+
+    /// From -1 to 1, always the same for the same leg of the same spider.
+    fn own(&self, i: usize) -> f32 {
+        chance(self.seed * 97 + i as u32 * 13 + 5) * 2.0 - 1.0
+    }
+
+    /// How far from the middle of the body its foot stands.
+    fn apart(&self, i: usize) -> f32 {
+        let pair = match i / 2 {
+            // Behind some spiders the two in the middle cross.
+            pair @ (1 | 2) if self.behind(i) == 1 && self.own(0) > 0.0 => 3 - pair,
+            pair => pair,
+        };
+        STAND[pair][self.behind(i)] * (1.0 + 0.5 * OWN * self.own(i + 7))
+    }
+
+    /// Thigh, shin and needle of a leg.
+    fn pieces(&self, i: usize) -> [f32; 3] {
+        let own = 0.5 * OWN * self.own(i);
+        let [thigh, shin, needle] = LEGS[i];
+        [thigh * (1.0 + own), shin * (1.0 - own), needle * (1.0 + own)]
+    }
+
+    /// From 0 on the ground to 1 in the air, with nothing to land on.
+    fn loose(&self) -> f32 {
+        self.aloft * (1.0 - self.brace)
+    }
+
     /// The angle between a leg and the way back along the flight. Positive is
     /// on the side of the belly.
     fn trail_angle(&self, i: usize) -> f32 {
-        LEGS[i / 2].trail[if self.way(i) == self.facing { 0 } else { 1 }]
+        TRAIL[i / 2][self.behind(i)]
     }
 
     /// Where a foot goes while there's nothing to stand on: pulled in when it's
@@ -368,12 +434,11 @@ impl Body {
         i: usize,
     ) -> Vec2 {
         let size = spider.radius / NORMAL;
-        let (pair, way) = (&LEGS[i / 2], self.way(i));
-        let in_front = way == self.facing;
+        let in_front = self.behind(i) == 0;
         let along = spider.web.map(|anchor| (anchor - spider.at).normalize_or(Vec2::Y));
         if let (Some(along), None, 1) = (along, landing, i / 2) {
             // These two hold the web.
-            return spider.at + along * (if in_front { 1.40 } else { 0.80 }) * size;
+            return spider.at + along * (if in_front { 1.30 } else { 0.78 }) * size;
         }
         let speed = spider.velocity.length();
         let fast = ((speed - 4.0) / 10.0).clamp(0.0, 1.0);
@@ -383,14 +448,13 @@ impl Body {
         if belly.dot(self.front * 0.5 - self.back) < 0.0 {
             belly = -belly;
         }
-        let tucked = if in_front { 0.95 } else { -0.95 } * (1.0 - 0.32 * (i / 2) as f32);
+        let tucked = if in_front { 1.25 } else { -1.25 } * (1.0 - 0.30 * (i / 2) as f32);
         let angle = tucked + (self.trail_angle(i) - tucked) * fast;
-        let whole = pair.upper + pair.lower;
-        let long = whole * (0.46 + (if in_front { 0.30 } else { 0.42 }) * fast);
+        let whole = self.pieces(i).iter().sum::<f32>();
+        let long = whole * (HANG[i] + ((if in_front { 0.74 } else { 0.86 }) - HANG[i]) * fast);
         let goal = spider.at + (tail * angle.cos() + belly * angle.sin()) * long * size;
         let Some((at, out, brace)) = landing else { return goal };
-        let apart = if in_front { pair.ahead } else { pair.behind };
-        let spread = at + Vec2::new(out.y, -out.x) * way * apart * size;
+        let spread = at + Vec2::new(out.y, -out.x) * self.way(i) * self.apart(i) * size;
         let spread = walls.nearest(spread).unwrap_or(spread);
         // Not further than it can reach.
         let spread = spider.at + (spread - spider.at).clamp_length_max(whole * 0.94 * size);
@@ -399,25 +463,38 @@ impl Body {
 
     fn hip(&self, spider: &SpiderView, i: usize) -> Vec2 {
         let ahead = self.way(i) * self.facing;
-        self.place(spider, HIPS.x + (0.34 - 0.10 * (i / 2) as f32) * ahead, HIPS.y)
+        self.place(spider, HIPS[i / 2].x * ahead, HIPS[i / 2].y)
     }
 
     /// The body: flat shapes in one color, with the eyes cut out.
     fn paint_shell(&self, painter: &mut Painter, spider: &SpiderView, ink: Ink) {
         let pieces = SHELL.iter().map(|piece| (piece, ink));
         for (piece, ink) in pieces.chain(EYES.iter().map(|eye| (eye, HOLE))) {
-            painter.blend(piece.iter().map(|spot| (self.place(spider, spot.x, spot.y), ink)));
+            let spots = rounded(&rounded(piece));
+            painter.blend(
+                spots.iter().map(|spot| (self.place(spider, spot.x * SMALL, spot.y * SMALL), ink)),
+            );
         }
     }
 
-    /// Hip, knee and foot of a leg.
-    fn leg(&self, spider: &SpiderView, i: usize) -> [Vec2; 3] {
+    /// Hip, knee, ankle and foot of a leg.
+    fn leg(&self, spider: &SpiderView, i: usize) -> [Vec2; 4] {
         let size = spider.radius / NORMAL;
-        let pair = &LEGS[i / 2];
-        let hip = self.hip(spider, i);
-        let (upper, lower) = (pair.upper * size, pair.lower * size);
-        let (knee, foot) = bend(hip, self.feet[i].at, upper, lower, self.feet[i].knee);
-        [hip, knee, foot]
+        let [thigh, shin, needle] = self.pieces(i).map(|long| long * size);
+        let (hip, foot) = (self.hip(spider, i), self.feet[i].at);
+        // On the ground the needle comes down steeply, and the folded one lies
+        // almost flat. In the air it goes on where the leg goes, a bit bent.
+        let wide = self.right() * self.way(i);
+        let standing = if self.is_folded(i) {
+            wide * 0.95 + self.up * 0.22
+        } else {
+            self.up * 0.90 - wide * 0.42
+        };
+        let back = (hip - foot).normalize_or(self.up);
+        let flying = back + Vec2::new(back.y, -back.x) * 0.55 * self.feet[i].knee;
+        let steep = standing.lerp(flying, self.loose()).normalize_or(back);
+        let (knee, ankle) = bend(hip, foot + steep * needle, thigh, shin, self.feet[i].knee);
+        [hip, knee, ankle, ankle + (foot - ankle).normalize_or(-steep) * needle]
     }
 
     /// Shoulder, elbow, wrist and hand of the arm that holds the blade.
@@ -427,13 +504,14 @@ impl Body {
         let along = (blade.tip - blade.handle).normalize_or_zero();
         let across = Vec2::new(-along.y, along.x);
         let shoulder = self.place(spider, SHOULDER.x, SHOULDER.y);
-        let hand = blade.handle - along * 0.20 * size;
-        // The wrist comes down on the grip from the side of the elbow.
-        let wrist = hand + (across * 0.25 * self.elbow + along * 0.06) * size;
-        let [upper, lower] = ARM.map(|long| long * size);
+        let [upper, fore, needle] = ARM.map(|long| long * size);
+        // The needle comes down on the grip from the side of the elbow.
+        let hand = blade.handle - along * 0.22 * size;
+        let down = (across * self.elbow - along * 0.50).normalize_or(-along);
         let out = across * self.elbow.signum() - along * 0.3;
+        let wrist = hand + down * needle;
         let side = (wrist - shoulder).perp_dot(out).signum() * self.elbow.abs();
-        let (elbow, wrist) = bend(shoulder, wrist, upper, lower, side);
+        let (elbow, wrist) = bend(shoulder, wrist, upper, fore, side);
         [shoulder, elbow, wrist, hand]
     }
 
@@ -442,20 +520,21 @@ impl Body {
         let Colors { body, blade } = colors;
         self.blade.paint_glow(painter, &spider.blade, blade);
         painter.glow(spider.at, spider.radius * 4.2, body.bright(0.09));
-        for i in 0..FEET {
-            let [_, _, ankle, foot] = joints(self.leg(spider, i), 1.0);
+        for i in 0..LEGS.len() {
+            let [_, _, ankle, foot] = self.leg(spider, i);
             let ink = blade.bright(0.26);
-            painter.ribbon(&[(ankle, 0.34, ink), (foot, 0.30, ink)], true);
+            painter.ribbon(&[(ankle, 0.32, ink), (foot, 0.22, ink)], true);
         }
     }
 
     pub fn paint(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
-        for i in (0..FEET).rev() {
-            paint_limb(painter, self.leg(spider, i), 1.0, colors, 1.0);
+        for i in (0..LEGS.len()).rev() {
+            // Thinner towards the middle, so that they don't grow together.
+            let thick = 1.0 - 0.07 * (i / 2) as f32;
+            paint_limb(painter, self.leg(spider, i), thick, colors, 1.0);
         }
         self.blade.paint(painter, &spider.blade, colors.blade);
-        let [shoulder, elbow, wrist, hand] = self.arm(spider);
-        paint_pieces(painter, [shoulder, elbow, wrist, hand], colors, 1.0);
+        paint_limb(painter, self.arm(spider), STRONG, colors, 1.0);
         self.paint_shell(painter, spider, colors.body.pure());
     }
 
@@ -471,10 +550,9 @@ impl Body {
     }
 
     /// Where the legs and the arm are, for when they fly off.
-    pub fn legs(&self, spider: &SpiderView) -> Vec<[Vec2; 3]> {
-        let [shoulder, elbow, _, hand] = self.arm(spider);
-        let legs = (0..FEET).map(|i| self.leg(spider, i));
-        legs.chain([[shoulder, elbow, hand]]).collect()
+    pub fn legs(&self, spider: &SpiderView) -> Vec<[Vec2; 4]> {
+        let legs = (0..LEGS.len()).map(|i| self.leg(spider, i));
+        legs.chain([self.arm(spider)]).collect()
     }
 }
 
@@ -497,37 +575,59 @@ fn group_of(i: usize) -> usize {
     (i / 2 + i) % 2
 }
 
-/// All joints of a leg: hip, knee, ankle and foot. The ankle sticks out by
-/// `bow`, so that the needle comes down steeply.
-fn joints([hip, knee, foot]: [Vec2; 3], bow: f32) -> [Vec2; 4] {
-    let shin = foot - knee;
-    let mut across = Vec2::new(-shin.y, shin.x);
-    if across.dot(knee - hip) < 0.0 {
-        across = -across;
-    }
-    // A stretched leg has no room for a bend.
-    let bent = 1.0 - (knee - hip).normalize_or_zero().dot(shin.normalize_or_zero());
-    let ankle = knee.lerp(foot, 0.52) + across * 0.17 * bow * bent.clamp(0.0, 1.0);
-    [hip, knee, ankle, foot]
+/// Cuts every corner off, so that a few points are enough for a round shape.
+fn rounded(corners: &[Vec2]) -> Vec<Vec2> {
+    let next = corners.iter().cycle().skip(1);
+    let cut = |(one, other): (&Vec2, &Vec2)| [one.lerp(*other, 0.25), one.lerp(*other, 0.75)];
+    corners.iter().zip(next).flat_map(cut).collect()
 }
 
-/// A leg: hip, knee and foot. `bow` is how much its ankle is bent, from 0 to 1,
-/// and `power` is how bright it is.
-pub fn paint_limb(painter: &mut Painter, leg: [Vec2; 3], bow: f32, colors: Colors, power: f32) {
-    paint_pieces(painter, joints(leg, bow), colors, power);
-}
-
-/// Three straight sticks with knobs between them, and the last one is a needle
-/// in the color of the blade.
-fn paint_pieces(painter: &mut Painter, joints: [Vec2; 4], colors: Colors, power: f32) {
+/// A leg: hip, knee, ankle and foot. `thick` is how wide it is compared with an
+/// ordinary one, and `power` is how bright.
+pub fn paint_limb(
+    painter: &mut Painter,
+    joints: [Vec2; 4],
+    thick: f32,
+    colors: Colors,
+    power: f32,
+) {
     let [hip, knee, ankle, foot] = joints;
     let body = colors.body.pure().bright(power);
     let tip = colors.blade.pure().bright(power);
-    painter.taper(hip, knee, THIGH[0], THIGH[1], body);
-    painter.taper(knee, ankle, SHIN[0], SHIN[1], body);
-    painter.circle(knee, KNOBS[0], body);
-    painter.circle(ankle, KNOBS[1], tip);
-    painter.taper(ankle, foot, NEEDLE, 0.0, tip);
+    paint_piece(painter, hip, knee, &THIGH, thick, body);
+    paint_piece(painter, knee, ankle, &SHIN, thick, body);
+    // The knee: a small sharp corner on the outside of the bend.
+    let (before, after) = ((knee - hip).normalize_or_zero(), (ankle - knee).normalize_or_zero());
+    let half = SHIN[0].1 * thick / 2.0;
+    let out = (before - after).clamp_length_max(1.0);
+    let edge = side(hip, knee) * side(hip, knee).dot(out).signum();
+    let other = side(knee, ankle) * side(knee, ankle).dot(out).signum();
+    painter.shape(
+        &[
+            knee,
+            knee - before * half * 2.4 + edge * half * 0.72,
+            knee + out * half * (1.0 + KNEE),
+            knee + after * half * 2.4 + other * half * 0.86,
+        ],
+        body,
+    );
+    paint_piece(painter, ankle, foot, &NEEDLE, thick, tip);
+}
+
+/// One straight piece of a leg, with its outline.
+fn paint_piece(
+    painter: &mut Painter,
+    from: Vec2,
+    to: Vec2,
+    outline: &[(f32, f32)],
+    thick: f32,
+    ink: Ink,
+) {
+    let across = side(from, to) * thick / 2.0;
+    painter.band(outline.iter().map(|(share, wide)| {
+        let at = from + (to - from) * *share;
+        [(at + across * *wide, ink), (at - across * *wide, ink)]
+    }));
 }
 
 #[cfg(test)]
@@ -566,13 +666,15 @@ mod tests {
             body.update(&spider, &walls, 1.0 / 60.0);
             let legs = body.legs(&spider);
             assert_eq!(legs.len(), 8);
-            for (i, [hip, knee, foot]) in legs.into_iter().take(6).enumerate() {
+            for (i, leg) in legs.into_iter().take(LEGS.len()).enumerate() {
                 // Shorter only while a knee changes sides, and never longer.
-                let pair = &LEGS[i / 2];
-                assert!(hip.distance(knee) < pair.upper + 0.01, "{frame}");
-                assert!(knee.distance(foot) < pair.lower + 0.01, "{frame}");
-                assert!(hip.distance(knee) + knee.distance(foot) > 0.4, "{frame}");
-                assert!(hip.is_finite() && foot.is_finite());
+                let long = [0, 1, 2].map(|piece: usize| leg[piece].distance(leg[piece + 1]));
+                for (long, most) in long.into_iter().zip(body.pieces(i)) {
+                    assert!(long < most + 0.01, "{frame}");
+                }
+                let whole = body.pieces(i).iter().sum::<f32>();
+                assert!(long.iter().sum::<f32>() > 0.35 * whole, "{frame}");
+                assert!(leg.iter().all(|joint| joint.is_finite()));
             }
             let feet_on_the_floor = body.feet.iter().filter(|foot| foot.at.y < 0.01).count();
             // At a run, three legs always stand.

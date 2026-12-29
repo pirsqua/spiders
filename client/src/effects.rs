@@ -123,8 +123,8 @@ struct Leg {
     /// Which way it's turned, and how fast it turns.
     angle: f32,
     spin: f32,
-    /// Hip and foot, seen from the knee, before it started to turn.
-    ends: [Vec2; 2],
+    /// Hip, ankle and foot, seen from the knee, before it started to turn.
+    ends: [Vec2; 3],
     colors: Colors,
     left: f32,
 }
@@ -265,13 +265,13 @@ impl Effects {
     }
 
     /// The big one, for a spider that goes down. `towards` is where the blade
-    /// was going, and `legs` are the hips, knees and feet it had.
+    /// was going, and `legs` are the hips, knees, ankles and feet it had.
     pub fn explosion(
         &mut self,
         at: Vec2,
         colors: Colors,
         way: Vec2,
-        legs: &[[Vec2; 3]],
+        legs: &[[Vec2; 4]],
         haze: &mut Haze,
         lens: &mut Lens,
     ) {
@@ -300,7 +300,7 @@ impl Effects {
             let ink = if i % 5 == 4 { colors.blade } else { colors.body };
             self.drops.push(Drop { at, velocity, size, ink: ink.bright(0.34), age: 0.0 });
         }
-        for [hip, knee, foot] in legs {
+        for [hip, knee, ankle, foot] in legs {
             let out = (*knee - at).normalize_or(Vec2::Y);
             let (a, b) = (self.next(), self.next());
             self.legs.push(Leg {
@@ -308,7 +308,7 @@ impl Effects {
                 velocity: (out + push) * (9.0 + 11.0 * a) + Vec2::Y * 3.0,
                 angle: 0.0,
                 spin: (b - 0.5) * 34.0,
-                ends: [*hip - *knee, *foot - *knee],
+                ends: [hip, ankle, foot].map(|end| *end - *knee),
                 colors,
                 left: LEG_LIFE * (0.7 + 0.3 * a),
             });
@@ -619,9 +619,9 @@ fn paint_leg(painter: &mut Painter, leg: &Leg) {
     let left = (leg.left / LEG_LIFE).clamp(0.0, 1.0);
     let flicker = if chance((leg.left * 22.0) as u32) > left * 2.0 { 0.35 } else { 1.0 };
     let gone = (left * 6.0).min(1.0);
-    let [hip, foot] = leg.ends.map(|end| leg.at + towards(leg.angle).rotate(end) * gone);
+    let [hip, ankle, foot] = leg.ends.map(|end| leg.at + towards(leg.angle).rotate(end) * gone);
     let power = 0.42 * (0.25 + 0.75 * left) * flicker;
-    paint_limb(painter, [hip, leg.at, foot], 1.0, leg.colors, power);
+    paint_limb(painter, [hip, leg.at, ankle, foot], 1.0, leg.colors, power);
 }
 
 fn paint_loose_web(painter: &mut Painter, web: &LooseWeb) {

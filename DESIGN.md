@@ -517,15 +517,17 @@ The left mouse button keeps the weapon on the mouse, so you can fight one way an
 Dark, sharp and neon. One rule stands above all others: **you can always see who you're fighting.** An effect that hides a living spider or its blade gets cut back, however good it looks. The other rules follow from it:
 
 - **Fighters lie on top.** Everything that's only for show is painted behind them: sparks, blasts, smoke, paint, flying legs, even the big words. A soft shade behind each spider and blade keeps them easy to see in front of an explosion.
-- **The air has a color, and black belongs to the ground.** The room is dark violet, a color no player has. Platforms are solid black with a pale edge, so you see at a glance where you can stand. A black room would be harder on the eyes, because every flash would jump from nothing to full brightness.
+- **The background stays back.** A few huge flat shapes, darker than anything that fights, and no small detail where spiders are. The sky goes from deep blue over violet and magenta down to embers, and everything that stands in front of it is cool and dark. A black background would be harder on the eyes, because every flash would jump from nothing to full brightness.
+- **Black belongs to the ground.** Platforms are solid black with a thin, rough, pale edge that takes on the color of the light near it, so you see at a glance where you can stand. The edge is drawn exactly where the platform ends in the sim.
+- **Spiders are flat light.** One strong color without outlines or shading: a small sharp body with the eyes cut out as black holes, and long thin legs with clear joints. The legs carry the pose, and one of the eight is the arm that holds the weapon.
 - **White is rare.** Only the core of a blade and the middle of a blast are white.
-- **Each player has one neon color**, used for the body, the blade, its swing and the explosion when that spider goes down. Its glow stays close and doesn't flood the room.
-- **What you need to know is where you look anyway** (`ready.rs`), not in a corner of the screen. While the next web isn't ready, the mark on the spider's back is dark, the thread to its target only reaches part of the way, and the target is an open circle. While a leap charges, the blade gets shorter and hotter, and arrowheads show up where it was: they point where the leap goes, and flash once when it's full. Everybody sees the mark and the arrowheads, so you also know when somebody else has to wait, or is about to leap.
+- **Each player has two colors that are far apart**: one for the body, and one for the blade, its swing and the needles at the ends of the legs. Orange fights with blue, cyan with yellow, pink with mint and lime with red. No two of these blades look alike, and none looks like somebody else's body. So there are two signs for who is who.
+- **What you need to know is where you look anyway** (`ready.rs`), not in a corner of the screen. A thin line shows where the next web goes, with a ring where it would stick. While a leap charges, the blade gets shorter, fatter and hotter, and arrowheads show up where it was: they point where the leap goes, and flash once when it's full. Everybody sees them, so you also know when somebody else is about to leap.
 - **Short and thin beats big and long.** Two blades that meet give a sharp flash and a few thin sparks that are gone in a quarter of a second. A knockout is the one loud moment, and it clears in about as long. What stays behind, like paint, is dimmer than anything that can hurt you.
 - **It's only for show.** Effects read the view and the events, and never flow back into the sim. Nobody's game may depend on what a spark does.
 - **The drawing is ours.** The style is the one we like in SpiderHeck, but no shape, map or effect is copied from it.
 
-What to aim for, in brightness from 0 to 255: air 14 to 40, platforms under 8, their edges 130 to 200, bodies far above the air, and less than half a percent of the picture pure white in a quiet moment.
+What to aim for, in brightness from 0 to 255: half of the picture under 60, platforms under 8, their edges 130 to 200, bodies far above the air, and less than half a percent of the picture pure white in a quiet moment.
 
 **Checking it.** `clarity.rs` measures the first rule. Film the same fight twice, once without the spiders, and compare the two:
 
@@ -538,25 +540,26 @@ cargo run -p client --release -- --judge with without
 
 Where both films look the same, something covers a spider or it has the color of what's behind it. The answer lists every picture where that happens to more than half of a body or blade. A new effect shouldn't make that list longer.
 
-The fight takes place in an old attic at night, cut out like dark paper. The further away something is, the more it takes on the color of the air.
+The fight takes place in a valley full of dead machines at dusk: a giant radio dish that still leans over to listen, a mast that has snapped, smaller dishes on the hills, and one that lies half buried in the ground.
 
 How a picture comes together, all in `client/src`:
 
 1. `draw.rs` holds everything that's only there to look at, and decides what each event sets off. `screen.rs` hands the result to Bevy.
-2. **Light.** Every blade, body, web, explosion, the moon and the lantern paint the area they can see into a small picture of their own (`light.rs`, `shaders/light.wgsl`). Walls stop light, so they throw real shadows, and large lights have soft ones.
-3. **Things that need light.** Walls and the attic look up in that picture how bright it is in front of them, and which way they face (`shaders/neon.wgsl`). So a green spider puts a green edge on the shelf behind it, without anyone telling the shelf.
+2. **Light.** Every blade, body, web, explosion and the small lamps under the platforms paint the area they can see into a small picture of their own (`light.rs`, `shaders/light.wgsl`). Walls stop light, so they throw real shadows, and large lights have soft ones.
+3. **Things that need light.** The edges of the walls look up in that picture how bright it is in front of them, and which way they face (`shaders/neon.wgsl`). So a green spider puts a green edge on the shelf behind it, without anyone telling the shelf.
 4. **Things that shine** are painted in colors brighter than white. Bevy's bloom turns the extra brightness into glow.
 5. **Air.** `haze.rs` is a small simulation of smoke. Blades and bodies drag it along, explosions push it away, and it glows in the light that falls on it.
-6. **The whole picture** gets shockwaves that bend it, colors that split for a moment on a hard hit, and darker corners (`shaders/finish.wgsl`).
+6. **The whole picture** gets shockwaves that bend it, colors that split for a moment on a hard hit, and darker corners (`shaders/finish.wgsl`). The same pass also tames bright light so that it fits on a screen. That turns strong colors pale, so `Ink::pure` in `paint.rs` gives the light that ends up as exactly the color you ask for. Use it for anything that has to look like neon.
 
 The other files:
 
 - `paint.rs` turns circles, lines and bands into lists of colored triangles. There are no picture files at all.
-- `spider.rs` has the body, the legs that step, brace and trail behind in the air, the blade and the slim arc of light behind a fast swing.
+- `spider.rs` has the body, the legs that step, brace and trail behind in the air, and the arm. The shape of the body and its eyes are two short lists of points at its top, so a new kind of spider only needs new points.
+- `blade.rs` has the blade: a white-hot bar with an edge that's torn anew 24 times a second, its glow, its grip, and the streaks behind a fast swing, like the teeth of a comb.
 - `effects.rs` has sparks, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
-- `walls.rs`, `attic.rs` and `lantern.rs` are the map and what's behind it. The map is painted once, not for every picture.
+- `walls.rs`, `lamps.rs` and `valley.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
 - `lens.rs` is the camera. It moves in when the spiders are close together, never loses one that stands, not even when a round starts, and shakes.
-- `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The big words stand behind the spiders, so they never hide one.
+- `sign.rs` is the lettering, like the sign of an old arcade, with every letter drawn as a shape in code, and the marks that count wins. The words have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one.
 
 Painting one picture took 1.4 ms on average and 4 ms at most, with four spiders fighting on a small test machine that was busy with other things. Handing it to Bevy adds 0.3 ms. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.
 

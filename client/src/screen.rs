@@ -1,11 +1,12 @@
 //! Puts what `draw` paints onto the screen: meshes, cameras and pictures that
 //! are filled again and again.
 
-use crate::attic::DEPTH;
 use crate::controls::Seats;
 use crate::draw::Scene;
 use crate::neon::{self, Air, Eye, Finish, LIGHT_LAYER, Lamp, LightEye, Neon, Shine, Smoke};
 use crate::paint::{Ink, Painter};
+use crate::spider::Colors;
+use crate::valley::DEPTH;
 use crate::{Clock, Options, Session, message};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::ScalingMode;
@@ -17,7 +18,7 @@ use bevy::prelude::*;
 /// light at the edges when the camera shakes.
 const EXTRA_LIGHT: f32 = 1.12;
 /// Calm words on the screen.
-const SIGN: Ink = Ink(0.62, 0.55, 1.0, 1.0);
+const SIGN: Colors = Colors { body: Ink(0.62, 0.55, 1.0, 1.0), blade: Ink::hex(0xff4326) };
 
 /// Everything that `show` fills again.
 #[derive(Resource)]
@@ -28,13 +29,13 @@ pub struct Screen {
     scene: Handle<Mesh>,
     lamps: Handle<Mesh>,
     map: Handle<Mesh>,
-    attic: [Handle<Mesh>; 3],
+    valley: [Handle<Mesh>; 3],
     air: Handle<Mesh>,
     map_version: u32,
     dots: Vec<u8>,
 }
 
-/// A layer of the attic, from far to near.
+/// A layer of the valley, from far to near.
 #[derive(Component)]
 pub struct Backdrop(usize);
 
@@ -58,7 +59,7 @@ pub fn set_up(
         scene: mesh(),
         lamps: mesh(),
         map: mesh(),
-        attic: [mesh(), mesh(), mesh()],
+        valley: [mesh(), mesh(), mesh()],
         air: mesh(),
         map_version: 0,
         dots: Vec::new(),
@@ -67,7 +68,7 @@ pub fn set_up(
     commands.spawn(neon::eye());
     commands.spawn(neon::light_eye(light));
     let at = |depth: f32| Transform::from_xyz(0.0, 0.0, depth);
-    for (i, layer) in screen.attic.iter().enumerate() {
+    for (i, layer) in screen.valley.iter().enumerate() {
         commands.spawn((
             Backdrop(i),
             Mesh2d(layer.clone()),
@@ -128,14 +129,13 @@ pub fn show(
     let here = session.inputs.iter().take(here).map(|input| Some(input.web_direction()));
     let next_webs: Vec<_> = elsewhere.chain(here).collect();
     let (words, whose) = message(session);
-    let ink = whose.map_or(SIGN, |player| crate::draw::colors(player).body);
     let needed = shown.sim().wins_needed();
     session.stage.paint(&Scene {
         view: &view,
         solids: &solids,
         room,
         next_webs: &next_webs,
-        words: (&words, ink),
+        words: (&words, sign_colors(whose)),
         needed,
         aspect: window.width() / window.height().max(1.0),
         seconds,
@@ -183,7 +183,7 @@ pub fn show(
             size: shine.size,
             room: stage.haze.covers(),
             time: (clock.pictures % 216_000) as f32 / 60.0,
-            strength: 0.045,
+            strength: 0.032,
         };
     }
     stage.haze.picture(&mut screen.dots);
@@ -204,7 +204,7 @@ pub fn show(
     if screen.map_version != stage.map_version {
         screen.map_version = stage.map_version;
         fill(&screen.map, &stage.map);
-        for (mesh, painter) in screen.attic.iter().zip(&stage.attic.layers) {
+        for (mesh, painter) in screen.valley.iter().zip(&stage.valley.layers) {
             fill(mesh, painter);
         }
         let mut air = Painter::default();
@@ -219,4 +219,9 @@ fn empty_mesh() -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3])
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32; 2]; 3])
         .with_inserted_indices(Indices::U32(vec![0, 1, 2]))
+}
+
+/// The colors of the big words: those of whoever they're about, or calm ones.
+pub fn sign_colors(whose: Option<usize>) -> Colors {
+    whose.map_or(SIGN, crate::draw::colors)
 }

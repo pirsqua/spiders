@@ -19,6 +19,7 @@ use crate::draw::Scene;
 use crate::game::{FRAME, Game};
 use crate::menu::Screen;
 use crate::pretend::{Driver, PretendPads};
+use crate::screen::sign_colors;
 use crate::watch::Watching;
 use crate::{Clock, Session, message};
 use bevy::platform::cell::SyncCell;
@@ -215,13 +216,13 @@ impl OnScreen<'_> {
         let shown = session.shown();
         let (view, solids, room) = (shown.view(), shown.sim().solids(), shown.sim().room());
         let needed = shown.sim().wins_needed();
-        let (words, _) = message(session);
+        let (words, whose) = message(session);
         session.stage.paint(&Scene {
             view: &view,
             solids: &solids,
             room,
             next_webs: &[],
-            words: (&words, default()),
+            words: (&words, sign_colors(whose)),
             needed,
             aspect: self.aspect,
             seconds,

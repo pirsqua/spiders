@@ -4,7 +4,7 @@
 //! in the `sim` crate.
 
 mod address;
-mod attic;
+mod blade;
 mod clarity;
 mod controls;
 mod couch;
@@ -16,7 +16,7 @@ mod game;
 mod hands;
 mod haze;
 mod hints;
-mod lantern;
+mod lamps;
 mod lens;
 mod light;
 mod look;
@@ -38,6 +38,7 @@ mod sign;
 mod spider;
 mod strip;
 mod tags;
+mod valley;
 mod walls;
 mod watch;
 mod watch_screen;

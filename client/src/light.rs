@@ -51,54 +51,6 @@ impl Light {
     }
 }
 
-/// Moonlight through a window: a wide beam in one direction, stopped by walls.
-pub struct Moonbeam {
-    pub from: Vec2,
-    pub towards: Vec2,
-    pub half_width: f32,
-    pub ink: Ink,
-}
-
-impl Moonbeam {
-    pub fn paint(&self, painter: &mut Painter, walls: &Walls, length: f32) {
-        const STRIPS: u32 = 36;
-        // Slightly different directions make the edges of shadows softer the
-        // further they are from what throws them.
-        for lean in [-0.022, 0.0, 0.022f32] {
-            let along =
-                (self.towards + Vec2::new(-self.towards.y, self.towards.x) * lean).normalize();
-            let across = Vec2::new(-along.y, along.x) * self.half_width;
-            let ray = |i: u32| {
-                let share = i as f32 / STRIPS as f32 * 2.0 - 1.0;
-                let start = self.from + across * share;
-                let far = if walls.surface_around(start).is_some() {
-                    0.0
-                } else {
-                    walls.distance(start, along, length)
-                };
-                (start, far, share)
-            };
-            for i in 0..STRIPS {
-                let ((a, far_a, share), (b, far_b, _)) = (ray(i), ray(i + 1));
-                // The window has a cross in it.
-                if share.abs() < 0.04 || (0.93..).contains(&share.abs()) {
-                    continue;
-                }
-                let fade = |far: f32| 0.30 + 0.55 * (far / length).min(1.0);
-                painter.sunbeam(
-                    [
-                        (a, fade(0.0)),
-                        (b, fade(0.0)),
-                        (b + along * far_b, fade(far_b)),
-                        (a + along * far_a, fade(far_a)),
-                    ],
-                    self.ink.light().faded(1.0 / 3.0),
-                );
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -216,7 +216,8 @@ pub fn eye() -> impl Bundle {
         Eye,
         Camera2d,
         Bloom { intensity: 0.13, low_frequency_boost: 0.45, ..Bloom::NATURAL },
-        Tonemapping::AcesFitted,
+        // `finish.wgsl` does this itself.
+        Tonemapping::None,
         // Soft light on black shows stripes without this.
         DebandDither::Enabled,
         Finish::default(),

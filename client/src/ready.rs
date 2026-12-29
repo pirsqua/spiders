@@ -1,6 +1,7 @@
-//! What a player wants to know in the middle of a fight: when the next web can
-//! go, and how far the leap is charged. Both are small, right where you look
-//! anyway, and mostly behind the spiders.
+//! What a player wants to know in the middle of a fight: where the next web
+//! would stick, and how far the leap is charged. Both are small, right where you
+//! look anyway, and behind the spiders. The blade itself shows the charge too:
+//! `blade.rs` makes it fatter and hotter while the sim makes it shorter.
 
 use crate::paint::{Ink, Painter};
 use sim::{SpiderView, Vec2};
@@ -65,60 +66,18 @@ impl Charge {
             }
         }
     }
-
-    /// The shorter the blade gets, the thicker and hotter it is.
-    pub fn paint_heat(&self, painter: &mut Painter, spider: &SpiderView, ink: Ink) {
-        let blade = &spider.blade;
-        let charge = blade.charge;
-        if charge <= 0.0 {
-            return;
-        }
-        let from = blade.handle.lerp(blade.tip, 0.18);
-        let middle = from.lerp(blade.tip, 0.7);
-        let glow = ink.bright(1.1 * charge);
-        painter.tube(from, blade.tip, blade.width * 3.4, glow, glow);
-        for (wide, ink) in [(1.7, ink.bright(2.6)), (1.1, WHITE.bright(5.0))] {
-            let wide = blade.width * wide * charge;
-            painter.taper(from, middle, wide * 0.7, wide, ink);
-            painter.taper(middle, blade.tip, wide, 0.0, ink);
-        }
-    }
 }
 
 /// The thread to where the next web would stick, and a target there if it's
-/// close enough. As long as the web isn't ready, the thread only gets part of
-/// the way, and the target is an open circle. Both close when it can go.
+/// close enough.
 pub fn paint_next_web(painter: &mut Painter, spider: &SpiderView, end: Vec2, hits: bool, ink: Ink) {
     let along = end - spider.at;
     let start = spider.at + along.clamp_length_max(spider.radius * 1.8);
-    if spider.web_wait <= 0.0 {
-        if hits {
-            painter.ring(end, 0.3, 0.14, ink.mix(WHITE, 0.4).bright(1.4));
-            painter.circle(end, 0.05, ink.mix(WHITE, 0.6).bright(1.6));
-        }
-        painter.beam(start, end, 0.05, ink.bright(0.5), ink.bright(0.12));
-        return;
-    }
-    let done = 1.0 - spider.web_wait;
-    let so_far = start.lerp(end, done);
-    painter.beam(start, so_far, 0.05, ink.bright(0.4), ink.bright(0.4));
-    painter.circle(so_far, 0.08, ink.mix(WHITE, 0.4).bright(1.6));
     if hits {
-        painter.ring(end, 0.3, 0.10, ink.bright(0.30));
-        paint_arc(painter, end, 0.28, done, ink.mix(WHITE, 0.2).bright(0.9));
+        painter.ring(end, 0.3, 0.14, ink.mix(WHITE, 0.4).bright(1.4));
+        painter.circle(end, 0.05, ink.mix(WHITE, 0.6).bright(1.6));
     }
-}
-
-/// The first part of a circle, from the top and clockwise.
-fn paint_arc(painter: &mut Painter, middle: Vec2, radius: f32, share: f32, ink: Ink) {
-    const STEPS: u32 = 24;
-    let points: Vec<_> = (0..=STEPS)
-        .map(|i| {
-            let turn = std::f32::consts::TAU * share * i as f32 / STEPS as f32;
-            (middle + Vec2::new(turn.sin(), turn.cos()) * radius, 0.06, ink.light())
-        })
-        .collect();
-    painter.ribbon(&points, false);
+    painter.beam(start, end, 0.05, ink.bright(0.5), ink.bright(0.12));
 }
 
 #[cfg(test)]

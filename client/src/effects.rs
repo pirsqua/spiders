@@ -225,9 +225,9 @@ impl Effects {
         for Rocket { share, colors, .. } in now {
             let at = lens.center + lens.size() * share;
             let (one, other) = if self.next() > 0.5 {
-                (colors.body, colors.tips)
+                (colors.body, colors.blade)
             } else {
-                (colors.tips, colors.body)
+                (colors.blade, colors.body)
             };
             self.flash(at, one.bright(5.0), 13.0, 0.7);
             self.star(at, WHITE.bright(4.0), 3.0);
@@ -288,7 +288,7 @@ impl Effects {
         for (ink, count, speed, width, life) in [
             (hot.bright(4.0), 14, 46.0, 0.055, 0.34),
             (colors.body.bright(2.6), 22, 34.0, 0.06, 0.55),
-            (colors.tips.bright(2.6), 12, 26.0, 0.05, 0.60),
+            (colors.blade.bright(2.6), 12, 26.0, 0.05, 0.60),
         ] {
             self.burst(Burst { at, ink, count, speed, towards: push, width, life });
         }
@@ -297,7 +297,7 @@ impl Effects {
             let (a, b) = (self.next(), self.next());
             let velocity = (towards(i as f32 * 2.399_963) + push * 1.3) * (6.0 + 19.0 * a);
             let size = 0.06 + 0.13 * b * b;
-            let ink = if i % 5 == 4 { colors.tips } else { colors.body };
+            let ink = if i % 5 == 4 { colors.blade } else { colors.body };
             self.drops.push(Drop { at, velocity, size, ink: ink.bright(0.34), age: 0.0 });
         }
         for [hip, knee, foot] in legs {
@@ -486,10 +486,10 @@ impl Effects {
         for mote in &self.motes {
             let twinkle = 0.55 + 0.45 * (self.time * 1.7 + mote.seed as f32 * 2.1).sin();
             if mote.size > 0.1 {
-                let ink = WHITE.faded(0.10 * twinkle);
+                let ink = WHITE.faded(0.05 * twinkle);
                 painter.orb(mote.at, Vec2::splat(mote.size), Vec2::X, ink.light(), Ink::default());
             } else {
-                let ink = WHITE.bright(1.5 * twinkle).light();
+                let ink = WHITE.bright(0.55 * twinkle).light();
                 painter.block(mote.at, Vec2::splat(mote.size), towards(mote.seed as f32), ink);
             }
         }
@@ -658,7 +658,7 @@ mod tests {
         let mut haze = Haze::new(room, &walls);
         let (mut effects, mut lens) = (Effects::default(), Lens::default());
         let ink = Ink(1.0, 0.2, 0.0, 1.0);
-        let colors = Colors { body: ink, tips: ink, marks: 0 };
+        let colors = Colors { body: ink, blade: ink };
         effects.explosion(Vec2::new(0.0, -4.0), colors, Vec2::X, &[], &mut haze, &mut lens);
         assert!(lens.trouble() > 0.5);
         for _ in 0..90 {
@@ -679,7 +679,7 @@ mod tests {
         haze.update(0.1);
         let mut effects = Effects::default();
         let ink = Ink(1.0, 0.2, 0.0, 1.0);
-        effects.fireworks(Colors { body: ink, tips: ink, marks: 0 });
+        effects.fireworks(Colors { body: ink, blade: ink });
         assert!(effects.flashes.is_empty());
         let mut lens = Lens::default();
         lens.update(&[], room, 1.6, 0.1);

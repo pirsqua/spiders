@@ -6,11 +6,13 @@ use sim::{SolidView, Vec2};
 use crate::paint::{Ink, Painter, chance, wander};
 
 /// The inside of a wall.
-const WALL: Ink = Ink::hex(0x030208);
-/// Its hand-cut edge, as wood that waits for light, and the little it shines
-/// by itself so that you always see where you can stand.
+const WALL: Ink = Ink::hex(0x020104);
+/// Its edge: pale stone that takes on the color of the light near it.
 const EDGE: Ink = Ink::hex(0xf4ecff);
-const EDGE_GLOW: Ink = Ink::hex(0xb3a8f0);
+/// The little it shines by itself, so that you always see where you can stand:
+/// what faces the sky is cool, and what faces the embers below is warm.
+const SKY_SIDE: Ink = Ink::hex(0xb9b4ff);
+const EMBER_SIDE: Ink = Ink::hex(0xd987b8);
 
 /// One side of a wall, as far as it's in the open.
 pub struct Edge {
@@ -65,22 +67,35 @@ impl Walls {
         for solid in &self.solids {
             painter.block(solid.at, solid.half_size, solid.right, WALL);
         }
-        // The edge itself: a stroke of uneven width with a nick here and there,
-        // like paper cut by hand.
-        for (n, edge) in self.edges.iter().enumerate() {
+        // The edge itself: a thin stroke, rough on its inner side and with a chip
+        // missing here and there. Its outer side is where the wall really ends.
+        const STEP: f32 = 0.125;
+        for edge in &self.edges {
             let [from, to] = edge.ends;
             let along = (to - from).normalize_or_zero();
-            let cut = |at: Vec2, end: u32| {
+            let steps = (from.distance(to) / STEP).round().max(1.0);
+            let cut = |at: Vec2| {
                 let place = at.dot(along) + 40.0 * edge.out.x + 90.0 * edge.out.y;
-                let thick = 0.135 + 0.050 * wander(place * 0.9, 1) + 0.035 * wander(place * 2.3, 2);
-                let nick = if chance(n as u32 * 2 + end) > 0.75 { 0.03 } else { 0.0 };
-                thick + nick
+                let tooth = chance((place / STEP).round() as i32 as u32);
+                let thick = 0.066 + 0.030 * wander(place * 0.8, 1) + 0.040 * (tooth - 0.5);
+                let chip = if tooth > 0.90 { 0.045 } else { 0.0 };
+                (thick + chip).max(0.030)
             };
-            let strokes = [from, to, to - edge.out * cut(to, 0), from - edge.out * cut(from, 1)];
+            let glow = EMBER_SIDE.mix(SKY_SIDE, 0.5 + 0.5 * edge.out.y);
+            let stroke = |ink: Ink| {
+                let point = move |i: u32| from.lerp(to, i as f32 / steps);
+                (0..=steps as u32).map(move |i| {
+                    let at = point(i);
+                    // A little rough on the outside too, but never by more than
+                    // a hair, because that's where the feet stand.
+                    let rough = 0.022 * wander(at.dot(along) * 7.0, 3).max(0.0);
+                    [(at - edge.out * rough, ink), (at - edge.out * (cut(at) + rough), ink)]
+                })
+            };
             painter.neon();
-            painter.shape(&strokes, EDGE_GLOW.bright(0.62));
+            painter.band(stroke(glow.bright(0.62)));
             painter.needs_light(Some(edge.out));
-            painter.shape(&strokes, EDGE.bright(0.45).light());
+            painter.band(stroke(EDGE.bright(0.55).light()));
         }
         painter.neon();
     }

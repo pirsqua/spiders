@@ -1,7 +1,9 @@
-//! Big words, and the score. The words are heavy leaning capitals, and a blade
-//! goes through every one of them.
+//! Big words, and the score. The words look like the sign of an old arcade: heavy
+//! leaning capitals with light that sets behind blinds, a neon rim and some depth.
+//! And a blade goes through every one of them.
 
 use crate::paint::{Ink, Painter};
+use crate::spider::Colors;
 use sim::Vec2;
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
@@ -23,6 +25,12 @@ const LANDS: f32 = 0.07;
 const CUT: f32 = 0.13;
 /// Seconds until it's gone, once its time is over.
 const LEAVES: f32 = 0.20;
+
+/// How far out the rim around the letters goes.
+const RIM: f32 = 1.75;
+/// The dark stripes across the lower half, from where to where. They get wider
+/// further down, like a sun that sets behind blinds.
+const BLINDS: [[f32; 2]; 5] = [[0.5, 1.75], [3.0, 4.05], [5.4, 6.25], [7.7, 8.35], [9.9, 10.35]];
 
 /// The outlines of a letter, as points on a grid that's 20 high. A point is two
 /// characters, across and up, which count from 0 to 9 and go on with a, b, c.
@@ -101,9 +109,11 @@ impl Glyph {
     }
 
     /// The letter as four-cornered pieces without dents, which is all that the
-    /// painter can fill. It's cut into slices at the height of every corner.
-    fn pieces(&self) -> Vec<[Vec2; 4]> {
+    /// painter can fill. It's cut into slices at the height of every corner, and
+    /// at a few `more` heights.
+    fn pieces(&self, more: &[f32]) -> Vec<[Vec2; 4]> {
         let mut heights: Vec<f32> = self.outlines.iter().flatten().map(|at| at.y).collect();
+        heights.extend(more);
         heights.sort_by(f32::total_cmp);
         heights.dedup();
         let mut pieces = Vec::new();
@@ -195,7 +205,7 @@ fn keep(corners: &[Vec2], line: Vec2, out: Vec2) -> Vec<Vec2> {
 #[derive(Default)]
 pub struct Sign {
     words: String,
-    ink: Ink,
+    colors: Option<Colors>,
     /// Seconds since the words came. Below 0 they're still on their way.
     age: f32,
     /// How long ago its time was over.
@@ -204,12 +214,12 @@ pub struct Sign {
 
 impl Sign {
     /// New words wait for so many seconds before they come.
-    pub fn update(&mut self, words: &str, ink: Ink, wait: f32, seconds: f32) {
+    pub fn update(&mut self, words: &str, colors: Colors, wait: f32, seconds: f32) {
         self.age += seconds;
         if words.is_empty() {
             self.off += seconds;
         } else if self.words != words || self.off > 0.0 {
-            *self = Sign { words: words.into(), ink, age: -wait, off: 0.0 };
+            *self = Sign { words: words.into(), colors: Some(colors), age: -wait, off: 0.0 };
         }
     }
 
@@ -282,26 +292,89 @@ impl Sign {
             half.iter_mut().for_each(|corner| *corner += moved);
             half
         };
-        for (glyph, start) in &line.letters {
-            for shape in shadow(glyph) {
-                painter.shape(&half(shape, *start), BLACK);
+        let Some(colors) = self.colors else { return };
+        // Cut off from the rest, the lower half loses some of its light.
+        let power = if side > 0.0 { 1.0 } else { 1.0 - 0.45 * snap.min(1.0) };
+        let (body, other) = (vivid(colors.body), vivid(colors.blade));
+        // How high a place is in its letter, from 0 to 1.
+        let high = |at: Vec2| {
+            let apart = (at - moved - line.at) / (line.unit * closer);
+            apart.dot(TILT.perp()) / HIGH + 0.5
+        };
+        let mut fill = |start: f32, shapes: Vec<[Vec2; 4]>, ink: &dyn Fn(f32) -> Ink| {
+            for shape in shapes {
+                painter.blend(half(shape, start).into_iter().map(|at| (at, ink(high(at)))));
             }
+        };
+        // First the rims of all letters, then the black of all of them, and then
+        // the light. So where two letters are close, one rim goes around both.
+        let rim = other.bright(1.5 * power);
+        for (glyph, start) in &line.letters {
+            let mut shapes = ring(glyph, 1.0, RIM);
+            shapes.extend(depth(glyph, RIM));
+            fill(*start, shapes, &|_| rim);
         }
-        // Cut off from the rest, the lower half loses its light.
-        let whole = vivid(self.ink).bright(1.6);
-        let ink = if side > 0.0 { whole } else { whole.mix(deep(self.ink), snap.min(1.0)) };
         for (glyph, start) in &line.letters {
-            for piece in glyph.pieces() {
-                let piece = half(piece, *start);
-                painter.shape(&piece, ink);
-                // Fresh metal where the blade went through.
-                if side > 0.0 && since > 0.0 {
-                    let fresh = keep(&piece, edge + moved + up * 0.6 * line.unit, -up);
-                    painter.shape(&fresh, self.ink.mix(WHITE, 0.7).bright(1.5));
-                }
-            }
+            let mut shapes = glyph.pieces(&[]);
+            shapes.extend(ring(glyph, 0.0, 1.15));
+            fill(*start, shapes, &|_| BLACK);
+        }
+        // Pale at the top, and at the bottom the color of the blade, like an
+        // evening sky.
+        let ink = |high: f32| {
+            let above = (high * 2.0 - 1.0).clamp(0.0, 1.0);
+            let below = (1.0 - high * 2.0).clamp(0.0, 1.0);
+            let ink = body.mix(WHITE, 0.75 * above.powf(1.4)).mix(other, 0.92 * below.powf(0.8));
+            ink.bright(1.6 * power)
+        };
+        let edges: Vec<f32> = BLINDS.iter().flatten().copied().collect();
+        for (glyph, start) in &line.letters {
+            let mut shapes = glyph.pieces(&edges);
+            shapes.retain(|piece| {
+                let middle = (piece[0].y + piece[2].y) / 2.0;
+                !BLINDS.iter().any(|[low, high]| (*low..*high).contains(&middle))
+            });
+            fill(*start, shapes, &ink);
         }
     }
+}
+
+/// A band along the outlines of a letter, from so far outside to so far.
+/// Numbers below 0 are inside.
+fn ring(glyph: &Glyph, from: f32, to: f32) -> Vec<[Vec2; 4]> {
+    let mut shapes = Vec::new();
+    for outline in &glyph.outlines {
+        let (near, far) = (moved_out(outline, from), moved_out(outline, to));
+        for i in 0..outline.len() {
+            let j = (i + 1) % outline.len();
+            shapes.push([near[i], near[j], far[j], far[i]]);
+        }
+    }
+    shapes
+}
+
+/// The thickness of a letter that begins so far outside of it. It goes down and
+/// to the left.
+fn depth(glyph: &Glyph, out: f32) -> Vec<[Vec2; 4]> {
+    let thick = Vec2::new(-1.3, -1.9);
+    let mut shapes = Vec::new();
+    for outline in &glyph.outlines {
+        let edge = moved_out(outline, out);
+        for i in 0..edge.len() {
+            let j = (i + 1) % edge.len();
+            shapes.push([edge[i], edge[j], edge[j] + thick, edge[i] + thick]);
+        }
+    }
+    shapes
+}
+
+fn moved_out(outline: &[Vec2], by: f32) -> Vec<Vec2> {
+    let count = outline.len();
+    let corner = |i: usize| {
+        let (before, after) = (outline[(i + count - 1) % count], outline[(i + 1) % count]);
+        outline[i] + miter(before, outline[i], after) * by
+    };
+    (0..count).map(corner).collect()
 }
 
 /// A line of letters and its place on the screen.
@@ -348,36 +421,6 @@ impl Line {
 fn vivid(ink: Ink) -> Ink {
     let pure = |light: f32| light.powf(1.2);
     Ink(pure(ink.0), pure(ink.1), pure(ink.2), 1.0)
-}
-
-/// A deeper shade of the same color.
-fn deep(ink: Ink) -> Ink {
-    let dark = |light: f32| light.powf(1.35) * 0.85;
-    Ink(dark(ink.0), dark(ink.1), dark(ink.2), 1.0)
-}
-
-/// The black behind a letter: a margin all around it, and its thickness, which
-/// goes down and to the left.
-fn shadow(glyph: &Glyph) -> Vec<[Vec2; 4]> {
-    const MARGIN: f32 = 1.1;
-    let thick = Vec2::new(-1.6, -2.4);
-    let mut shapes = glyph.pieces();
-    for outline in &glyph.outlines {
-        let count = outline.len();
-        let wider: Vec<Vec2> = (0..count)
-            .map(|i| {
-                let (before, at, after) =
-                    (outline[(i + count - 1) % count], outline[i], outline[(i + 1) % count]);
-                at + miter(before, at, after) * MARGIN
-            })
-            .collect();
-        for i in 0..count {
-            let j = (i + 1) % count;
-            shapes.push([outline[i], outline[j], wider[j], wider[i]]);
-            shapes.push([wider[i], wider[j], wider[j] + thick, wider[i] + thick]);
-        }
-    }
-    shapes
 }
 
 /// How a corner moves when both of its sides move out by 1.
@@ -443,7 +486,7 @@ mod tests {
 
     #[test]
     fn a_sign_comes_and_goes() {
-        let ink = Ink(1.0, 0.5, 0.0, 1.0);
+        let ink = Colors { body: Ink(1.0, 0.5, 0.0, 1.0), blade: Ink(0.0, 0.2, 1.0, 1.0) };
         let mut sign = Sign::default();
         let shows = |sign: &Sign| {
             let mut painter = Painter::default();

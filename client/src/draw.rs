@@ -1,17 +1,17 @@
-//! Paints the match: neon in a dark attic. Everything that moves is a light,
+//! Paints the match: neon in a valley at dusk. Everything that moves is a light,
 //! and the rest shows up in the color of whatever is near it.
 
-use crate::attic::Attic;
 use crate::clarity::Mark;
 use crate::effects::{Burst, Effects};
 use crate::haze::Haze;
-use crate::lantern::Lantern;
+use crate::lamps::Lamp;
 use crate::lens::Lens;
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
 use crate::sign::{Score, Sign, paint_score};
 use crate::spider::{Body, Colors};
+use crate::valley::Valley;
 use crate::walls::Walls;
 use sim::{Event, EventKind, Phase, SolidView, SpiderView, Vec2, View};
 
@@ -29,22 +29,23 @@ pub const PLAYERS: [(&str, Ink); 8] = [
     ("Gold", Ink::hex(0xffd84d)),
 ];
 
-/// The hot ends of their legs: a neighbor of their own color, so that you still
-/// recognize them at once.
-const TIPS: [Ink; 8] = [
-    Ink::hex(0xffe640),
-    Ink::hex(0x8a6bff),
-    Ink::hex(0xb95cff),
-    Ink::hex(0x2effb4),
-    Ink::hex(0x40d0ff),
-    Ink::hex(0xff9a3d),
-    Ink::hex(0xff6ad5),
-    Ink::hex(0xfff6c0),
+/// The color of their blades and of the ends of their legs. It's far from the
+/// color of the body, no two of the first four look alike, and none of those
+/// four looks like somebody else's body.
+const BLADES: [Ink; 8] = [
+    Ink::hex(0x2f62ff),
+    Ink::hex(0xffdf20),
+    Ink::hex(0x12ffa0),
+    Ink::hex(0xff2430),
+    Ink::hex(0xffa31a),
+    Ink::hex(0x7fe9ff),
+    Ink::hex(0xc8ff30),
+    Ink::hex(0xff40d0),
 ];
 
 pub fn colors(player: usize) -> Colors {
     let i = player % PLAYERS.len();
-    Colors { body: PLAYERS[i].1, tips: TIPS[i], marks: i as u32 }
+    Colors { body: PLAYERS[i].1, blade: BLADES[i] }
 }
 
 /// How long a fresh web trembles, in seconds.
@@ -69,7 +70,7 @@ pub struct Scene<'a> {
     /// Where the players on this screen would shoot a web right now.
     pub next_webs: &'a [Option<Vec2>],
     /// Big words on the screen, and their color.
-    pub words: (&'a str, Ink),
+    pub words: (&'a str, Colors),
     /// Rounds that win the match.
     pub needed: u32,
     /// Width of the window divided by its height.
@@ -91,12 +92,13 @@ pub struct Stage {
     pub lamps: Painter,
     /// The map, painted once.
     pub map: Painter,
-    pub attic: Attic,
-    /// Goes up when `map` and `attic` are new.
+    pub valley: Valley,
+    /// Goes up when `map` and `valley` are new.
     pub map_version: u32,
     pub haze: Haze,
     pub lens: Lens,
-    lantern: Lantern,
+    /// Under the platforms. They never move.
+    lamps_on_map: Vec<Lamp>,
     walls: Walls,
     memories: Vec<Memory>,
     effects: Effects,
@@ -162,14 +164,14 @@ impl Stage {
                 // It pushes the air away behind it. In front of it nothing
                 // happens, because that's where you look.
                 if let Some(spider) = view.spiders.get(i) {
-                    let Colors { body, tips, .. } = colors_of(i);
+                    let Colors { body, blade } = colors_of(i);
                     let way = (spider.blade.tip - spider.blade.handle).normalize_or_zero();
                     let at = spider.at - way * 0.6;
                     let (ink, count) =
                         (body.mix(WHITE, 0.3).bright(2.6), (2.0 + 8.0 * power) as u32);
                     let (speed, width, life) = (10.0 + 16.0 * power, 0.04, 0.24);
                     effects.burst(Burst { at, ink, count, speed, towards: -way, width, life });
-                    effects.ring(at, body.mix(tips, 0.4).bright(1.1), 0.5 + 0.7 * power, 0.20);
+                    effects.ring(at, blade.bright(1.1), 0.5 + 0.7 * power, 0.20);
                     self.haze.drag(at, 2.0, -way * 20.0 * power, 0.9);
                 }
             }
@@ -189,19 +191,19 @@ impl Stage {
                 }
             }
             EventKind::WebStuck { spider, at } => {
-                let Colors { body, tips, .. } = colors_of(spider);
+                let Colors { body, blade } = colors_of(spider);
                 let (towards, width, life) = (Vec2::ZERO, 0.035, 0.25);
                 let ink = body.mix(WHITE, 0.4).bright(2.2);
                 effects.burst(Burst { at, ink, count: 5, speed: 8.0, towards, width, life });
-                effects.flash(at, body.bright(1.0), 4.0, 0.2);
-                effects.ring(at, tips.bright(2.4), 0.9, 0.28);
+                effects.flash(at, body.bright(0.8), 3.0, 0.15);
+                effects.ring(at, blade.bright(1.4), 0.55, 0.2);
                 self.haze.blast(at, 1.3, 5.0, body.bright(0.05));
             }
             EventKind::Clash { at, speed, spiders: [a, b] } => {
                 // A sharp flash and a few thin sparks. The fighters stay in view.
                 let hot = Ink::hex(0xfff0c0);
                 let fast = 22.0 + speed * 0.6;
-                for (ink, count) in [(hot, 5), (colors_of(a).body, 4), (colors_of(b).body, 4)] {
+                for (ink, count) in [(hot, 5), (colors_of(a).blade, 4), (colors_of(b).blade, 4)] {
                     let (towards, width, life) = (Vec2::ZERO, 0.04, 0.24);
                     let ink = ink.bright(3.6);
                     effects.burst(Burst { at, ink, count, speed: fast, towards, width, life });
@@ -240,7 +242,7 @@ impl Stage {
                 let spider = view.players.get(player).and_then(|player| player.spider);
                 if let Some(spider) = spider.and_then(|i| view.spiders.get(i)) {
                     let colors = colors(player);
-                    effects.ring(spider.at, colors.tips.bright(2.6), 4.0, 0.9);
+                    effects.ring(spider.at, colors.blade.bright(2.6), 4.0, 0.9);
                     effects.embers(spider.at, colors.body.bright(2.0), 24);
                     effects.flash(spider.at, colors.body.bright(1.6), 10.0, 1.2);
                 }
@@ -257,7 +259,6 @@ impl Stage {
         self.remember(view, seconds);
         self.stir(view, seconds);
         self.haze.update(seconds);
-        self.lantern.update(self.haze.wind(self.lantern.at()), seconds);
         self.effects.set_off(&self.lens, seconds);
         self.effects.update(&self.walls, &self.haze, room, seconds);
         let standing = view.spiders.iter().filter(|spider| !spider.limp);
@@ -278,7 +279,6 @@ impl Stage {
         // From back to front. Nothing that's only for show may cover a spider
         // that's still fighting, so all of it comes first. That goes for the big
         // words as well: whoever just won stands in front of them.
-        self.lantern.paint(&mut painter);
         self.effects.paint_behind(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories[i].broken {
@@ -323,19 +323,18 @@ impl Stage {
             all.filter(|(_, (_, memory))| !memory.broken)
                 .map(|(i, (spider, memory))| (owner(view, i), spider, memory))
         };
+        for (_, spider, _) in fighters() {
+            paint_shade(painter, spider);
+        }
         // Everything soft first, so that nobody's glow lies on somebody else.
         for (player, spider, memory) in fighters() {
             let colors = colors(player);
             memory.body.paint_glow(painter, spider, colors);
             self.paint_web(painter, spider, memory, colors);
-            memory.charge.paint_arrows(painter, spider, colors.body);
-        }
-        for (_, spider, _) in fighters() {
-            paint_shade(painter, spider);
+            memory.charge.paint_arrows(painter, spider, colors.blade);
         }
         for (player, spider, memory) in fighters() {
             memory.body.paint(painter, spider, colors(player));
-            memory.charge.paint_heat(painter, spider, colors(player).body);
         }
         for (player, spider, _) in fighters().filter(|(_, spider, _)| !spider.limp) {
             let Some(direction) = scene.next_webs.get(player).copied().flatten() else { continue };
@@ -357,9 +356,12 @@ impl Stage {
     fn new_map(&mut self, solids: &[SolidView], room: Vec2) {
         self.walls = Walls::new(solids, room);
         self.haze = Haze::new(room, &self.walls);
-        self.attic = Attic::new(room);
-        self.lantern = Lantern::new(room);
+        self.valley = Valley::new(room);
+        self.lamps_on_map = Lamp::under_platforms(&self.walls, room);
         self.map.clear();
+        for lamp in &self.lamps_on_map {
+            lamp.paint_cone(&mut self.map, &self.walls);
+        }
         self.walls.paint(&mut self.map);
         self.map_version += 1;
     }
@@ -406,15 +408,15 @@ impl Stage {
 
     /// Everything that shines right now.
     fn shine(&self, painter: &mut Painter, view: &View) {
-        if let Some(moonbeam) = &self.attic.moonbeam {
-            moonbeam.paint(painter, &self.walls, 24.0);
+        for lamp in &self.lamps_on_map {
+            lamp.light().paint(painter, &self.walls, 0.25);
         }
-        self.lantern.light().paint(painter, &self.walls, 0.25);
         for light in self.effects.lights() {
             light.paint(painter, &self.walls, 0.35);
         }
         for (i, spider) in view.spiders.iter().enumerate() {
-            let Colors { body, tips, .. } = colors(owner(view, i));
+            let colors = colors(owner(view, i));
+            let body = colors.body;
             if spider.limp {
                 Light { at: spider.at, ink: body.bright(0.10), reach: 2.5 }.paint(
                     painter,
@@ -423,7 +425,7 @@ impl Stage {
                 );
                 continue;
             }
-            Light { at: spider.at, ink: body.mix(tips, 0.25).bright(0.75), reach: 6.0 }.paint(
+            Light { at: spider.at, ink: body.bright(0.75), reach: 6.0 }.paint(
                 painter,
                 &self.walls,
                 0.22,
@@ -433,7 +435,7 @@ impl Stage {
             for share in [0.35, 0.95] {
                 let wanted = blade.handle.lerp(blade.tip, share);
                 let at = self.walls.until_wall(spider.at, wanted);
-                let ink = body.mix(WHITE, 0.12).bright(0.7);
+                let ink = colors.blade.mix(WHITE, 0.10).bright(0.8);
                 Light { at, ink, reach: 5.5 }.paint(painter, &self.walls, 0.25);
             }
             if let (Some(anchor), Some(memory)) = (spider.web, self.memories.get(i)) {
@@ -466,7 +468,7 @@ impl Stage {
         let point = |i: u32, strand: f32| {
             let share = i as f32 / PIECES as f32;
             let loose = (share * std::f32::consts::PI).sin();
-            let wave = (share * 11.0 - age * 60.0).sin() * 0.34 * calm * loose;
+            let wave = (share * 11.0 - age * 60.0).sin() * 0.20 * calm * loose;
             // Two threads, twisted around each other.
             let twist =
                 (share * long * 5.5 + strand * std::f32::consts::PI + age * 2.0).sin() * 0.026;
@@ -479,7 +481,7 @@ impl Stage {
             let glint = ((share * long * 1.3 - age * 9.0).sin() - 0.86).max(0.0) * 9.0;
             1.25 + 4.0 * spot.max(0.0) + glint
         };
-        let glow = |i| (point(i, 0.0), 0.42, colors.body.bright(0.24 * light(i)));
+        let glow = |i| (point(i, 0.0), 0.28, colors.body.bright(0.24 * light(i)));
         painter.ribbon(&(0..=PIECES).map(glow).collect::<Vec<_>>(), true);
         for strand in [0.0, 1.0f32] {
             // Thicker towards the wall.

@@ -41,6 +41,39 @@ impl Ink {
         Ink(self.0 + other.0, self.1 + other.1, self.2 + other.2, self.3)
     }
 
+    /// The light that ends up as exactly this color on the screen. The curve that
+    /// tames bright light on the way there turns strong colors pale, and this is
+    /// the way back through it (the ACES curve that Bevy uses, solved for its
+    /// input). Pure greens and blues need a little less than no red, and that's
+    /// fine: the screen counts it as none.
+    pub fn pure(self) -> Self {
+        let Ink(red, green, blue, cover) = self;
+        let turn = |rows: [[f32; 3]; 3], [a, b, c]: [f32; 3]| {
+            rows.map(|row| row[0] * a + row[1] * b + row[2] * c)
+        };
+        const BACK_IN: [[f32; 3]; 3] = [
+            [0.643_04, 0.311_19, 0.045_78],
+            [0.059_27, 0.931_44, 0.009_29],
+            [0.005_96, 0.063_93, 0.930_12],
+        ];
+        const BACK_OUT: [[f32; 3]; 3] = [
+            [1.764_74, -0.675_78, -0.088_97],
+            [-0.147_03, 1.160_24, -0.013_22],
+            [-0.036_34, -0.162_44, 1.198_77],
+        ];
+        // It never gets quite as bright as 1, so stop a little below.
+        let share = [red, green, blue].map(|part| part.clamp(0.0, 1.0) * 0.93);
+        let [red, green, blue] = turn(
+            BACK_OUT,
+            turn(BACK_IN, share).map(|y| {
+                let (a, b) = (1.0 - 0.983_729 * y, 0.024_578_6 - 0.432_951 * y);
+                let c = -0.000_090_537 - 0.238_081 * y;
+                (-b + (b * b - 4.0 * a * c).max(0.0).sqrt()) / (2.0 * a)
+            }),
+        );
+        Ink(red, green, blue, cover)
+    }
+
     pub const fn mix(self, other: Ink, share: f32) -> Self {
         let cover = self.3 + (other.3 - self.3) * share;
         let mixed = self.faded(1.0 - share).plus(other.faded(share));
@@ -113,17 +146,6 @@ impl Painter {
         for i in 0..count {
             self.triangles.extend([first, first + 1 + i, first + 1 + (i + 1) % count]);
         }
-    }
-
-    /// A strip of light with the same strength everywhere, as a share of the
-    /// strongest from 0 to 1.
-    pub fn sunbeam(&mut self, corners: [(Vec2, f32); 4], ink: Ink) {
-        let first = self.corners.len() as u32;
-        for (at, weaker) in corners {
-            self.now_lit = [weaker, 0.0];
-            self.corner(at, ink);
-        }
-        self.triangles.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
     }
 
     /// A shape without dents, as a fan of triangles around its first corner.
@@ -291,17 +313,6 @@ impl Painter {
         }
     }
 
-    /// Like `beam`, with round ends.
-    pub fn tube(&mut self, from: Vec2, to: Vec2, thickness: f32, start: Ink, end: Ink) {
-        self.beam(from, to, thickness, start, end);
-        let side = side(from, to) * thickness / 2.0;
-        for (at, side, ink) in [(from, side, start), (to, -side, end)] {
-            // Half a circle around the end, away from the line.
-            let rim = (0..=8).map(|i| (at + spoke(i, 16).rotate(side), Ink::default()));
-            self.blend(std::iter::once((at, ink.light())).chain(rim));
-        }
-    }
-
     /// A box around a middle point. `right` says which way its right side points.
     pub fn block(&mut self, middle: Vec2, half: Vec2, right: Vec2, ink: Ink) {
         let across = right * half.x;
@@ -354,4 +365,40 @@ pub fn wander(at: f32, seed: u32) -> f32 {
 pub fn side(from: Vec2, to: Vec2) -> Vec2 {
     let along = (to - from).normalize_or_zero();
     Vec2::new(-along.y, along.x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `finish.wgsl` does to the light on its way to the screen.
+    fn tame(Ink(red, green, blue, _): Ink) -> [f32; 3] {
+        let dot = |[a, b, c]: [f32; 3], [x, y, z]: [f32; 3]| a * x + b * y + c * z;
+        let light = [red, green, blue];
+        let film = [
+            [0.597_19, 0.354_58, 0.048_23],
+            [0.076_00, 0.908_34, 0.015_66],
+            [0.028_40, 0.133_83, 0.837_77],
+        ]
+        .map(|row| {
+            let v = dot(row, light).max(0.0);
+            (v * (v + 0.024_578_6) - 0.000_090_537) / (v * (0.983_729 * v + 0.432_951) + 0.238_081)
+        });
+        [
+            [1.604_75, -0.531_08, -0.073_67],
+            [-0.102_08, 1.108_13, -0.006_05],
+            [-0.003_27, -0.072_76, 1.076_02],
+        ]
+        .map(|row| dot(row, film).clamp(0.0, 1.0))
+    }
+
+    #[test]
+    fn pure_colors_reach_the_screen_as_they_are() {
+        for ink in [0x14e0ff, 0x9dff2e, 0xff2430, 0x2f62ff, 0x0f182e].map(Ink::hex) {
+            let seen = tame(ink.pure());
+            for (seen, wanted) in seen.into_iter().zip([ink.0, ink.1, ink.2]) {
+                assert!((seen - wanted * 0.93).abs() < 0.004, "{seen} and {wanted}");
+            }
+        }
+    }
 }

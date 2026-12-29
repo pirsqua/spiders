@@ -18,7 +18,7 @@ use bevy::prelude::*;
 /// light at the edges when the camera shakes.
 const EXTRA_LIGHT: f32 = 1.12;
 /// Calm words on the screen.
-const SIGN: Colors = Colors { body: Ink(0.62, 0.55, 1.0, 1.0), blade: Ink::hex(0xff4326) };
+pub const SIGN: Colors = Colors { body: Ink(0.62, 0.55, 1.0, 1.0), blade: Ink::hex(0xff4326) };
 
 /// Everything that `show` fills again.
 #[derive(Resource)]
@@ -135,7 +135,9 @@ pub fn show(
         false => seats.heads(),
     };
     let (words, whose) = message(session);
-    let needed = shown.sim().wins_needed();
+    // Nobody counts the fight behind the menu.
+    let needed = if session.is_show() { 0 } else { shown.sim().wins_needed() };
+    let has_names = shown.has_names();
     session.stage.paint(&Scene {
         view: &view,
         solids: &solids,
@@ -144,6 +146,7 @@ pub fn show(
         heads: &heads,
         words: (&words, sign_colors(whose)),
         needed,
+        has_names,
         aspect: window.width() / window.height().max(1.0),
         camera: &session.game.data().camera,
         seconds,

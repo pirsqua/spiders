@@ -44,7 +44,7 @@ pub fn follow(
                 return None;
             }
             Knob::Jump if can_ask(seats, *device) => {
-                let hint = "Do you want to play too? Press Start on the gamepad, or Enter.";
+                let hint = "To play too, press Start or Enter";
                 session.hint = Some((hint.into(), HINT_SHOWN));
             }
             Knob::Jump | Knob::Back => {}
@@ -76,8 +76,7 @@ fn sits_down(session: &mut Session, seats: &mut Seats, device: Device, is_over: 
     let is_new = has_room && seats.take(device);
     if is_new {
         let (color, _) = name_and_color(seats.devices.len() - 1);
-        let when = if is_over { " in the next match" } else { "" };
-        let hint = format!("{}: you're {color}{when}.", seats.name(seats.devices.len() - 1));
+        let hint = format!("{} is {color}", seats.name(seats.devices.len() - 1));
         session.hint = Some((hint, HINT_SHOWN));
     }
     is_new

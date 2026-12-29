@@ -184,7 +184,7 @@ impl Seats {
             Some(Device::Gamepad(_)) => {
                 format!("Gamepad {}", self.devices[..=player].iter().filter(is_pad).count())
             }
-            Some(Device::KeyboardAndMouse) => "Keyboard and mouse".into(),
+            Some(Device::KeyboardAndMouse) => "Keyboard".into(),
             None => String::new(),
         }
     }
@@ -483,7 +483,7 @@ mod tests {
         assert!(!seats.take(Device::KeyboardAndMouse), "nobody sits on two chairs");
         seats.notice(&[]);
         seats.forget_lost();
-        assert_eq!(seats.name(0), "Keyboard and mouse");
+        assert_eq!(seats.name(0), "Keyboard");
         assert!(seats.leave(Device::KeyboardAndMouse) && !seats.leave(Device::KeyboardAndMouse));
         assert!(seats.devices.is_empty());
     }

@@ -19,6 +19,7 @@ mod heads;
 mod hints;
 mod lamps;
 mod lens;
+mod lettering;
 mod light;
 mod look;
 mod menu;
@@ -48,6 +49,7 @@ mod watch_screen;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::ui::UiSystems;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
 use controls::{MOST_PLAYERS, Seats};
 use draw::Stage;
@@ -55,6 +57,8 @@ use files::DataFolder;
 use game::Game;
 use harness::bots::Bot;
 use hints::Tool;
+use lettering::Album;
+use look::{READ, SMALL, plain, spawn_letters};
 use menu::{Goal, Menu, Screen};
 use neon::{Eye, NeonPlugin};
 use online::{Online, Plan};
@@ -216,9 +220,12 @@ struct Clock {
 #[derive(Component)]
 enum Label {
     Problem,
-    Hint,
     Details,
 }
+
+/// A short line under the score, in our own letters.
+#[derive(Component)]
+struct Hint;
 
 fn main() {
     if let Some([with, without]) = films_to_judge() {
@@ -262,19 +269,25 @@ fn main() {
             strip::set_up,
             score::set_up,
             menu_screen::set_up,
-            heads::set_up,
             watch_screen::set_up,
         ),
     )
     .add_systems(PreUpdate, fit_words_to_window)
     .add_systems(
         Update,
-        (screen::show, write_labels, take_pictures).chain().after(play).before(flow::use_menu),
+        (screen::show, write_labels, write_hint, take_pictures)
+            .chain()
+            .after(play)
+            .before(flow::use_menu),
     )
     .add_systems(Update, tags::show.after(screen::show))
     .add_systems(Update, strip::show.after(play).before(screen::show))
     .add_systems(Update, watch_screen::show.after(play))
     .add_systems(Update, (menu_screen::show, score::show).chain().after(flow::use_menu))
+    .init_resource::<Album>()
+    // After everything that could give a node other words, and before Bevy looks
+    // how much room they need.
+    .add_systems(PostUpdate, lettering::paint.before(UiSystems::Prepare))
     .add_systems(Last, flow::say_goodbye)
     .run();
 }
@@ -395,7 +408,7 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
 struct Top;
 
 /// They begin this far from the edge: under the score, and online also under the
-/// names and pings and what happened there.
+/// names and what happened there.
 const UNDER_SCORE: Val = Val::Px(34.0);
 const UNDER_NAMES: Val = Val::Px(124.0);
 
@@ -410,29 +423,28 @@ fn set_up(mut commands: Commands) {
         bottom,
         ..default()
     };
-    let label = |label: Label, size: f32, ink: Color| {
-        (
-            label,
-            Text::default(),
-            TextFont { font_size: FontSize::Px(size), ..default() },
-            TextColor(ink),
-            TextLayout::justify(Justify::Center),
-            Node { padding: UiRect::axes(px(12), px(3)), display: Display::None, ..default() },
-        )
+    let node = || Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(9),
+        padding: UiRect::axes(px(16), px(10)),
+        display: Display::None,
+        ..default()
     };
     // One under the other, so that they never cover each other. They're on top
     // of the menu too, because a mistake in a file matters there as well.
     commands.spawn((Top, across(UNDER_SCORE, auto()), GlobalZIndex(2))).with_children(|top| {
         let paper = BackgroundColor(Color::srgba(0.1, 0.0, 0.0, 0.85));
-        top.spawn((label(Label::Problem, 20.0, Color::srgb(1.0, 0.45, 0.4)), paper));
+        let words = plain("", 15.0, Color::srgb(1.0, 0.45, 0.4));
+        top.spawn((Label::Problem, words, node(), paper));
         let paper = BackgroundColor(Color::srgba(0.012, 0.014, 0.035, 0.9));
-        top.spawn((label(Label::Hint, 20.0, Color::WHITE), paper));
+        top.spawn((Hint, node(), paper));
     });
     let corner = Node { left: px(14), ..across(auto(), px(40)) };
     let corner = Node { align_items: AlignItems::FlexStart, ..corner };
     commands.spawn(corner).with_children(|corner| {
         let left = TextLayout::justify(Justify::Left);
-        corner.spawn(label(Label::Details, 15.0, Color::WHITE)).insert(left);
+        corner.spawn((Label::Details, plain("", SMALL, Color::WHITE), node())).insert(left);
     });
 }
 
@@ -712,23 +724,41 @@ fn wins(name: &str, what: &str) -> String {
     words.trim_end().into()
 }
 
-fn write_labels(
+fn write_hint(
+    mut commands: Commands,
     session: Res<Session>,
     seats: Res<Seats>,
+    mut place: Single<(Entity, &mut Node), With<Hint>>,
+    mut last: Local<String>,
+) {
+    let words = hint(&session, &seats);
+    if words == *last {
+        return;
+    }
+    let (place, node) = &mut *place;
+    node.display = if words.is_empty() { Display::None } else { Display::Flex };
+    commands.entity(*place).despawn_children().with_children(|place| {
+        for line in words.lines() {
+            spawn_letters(place, line, READ, Color::WHITE);
+        }
+    });
+    *last = words;
+}
+
+fn write_labels(
+    session: Res<Session>,
     time: Res<Time<Real>>,
     mut labels: Query<(&Label, &mut Text, &mut Node)>,
     mut top: Single<&mut Node, (With<Top>, Without<Label>)>,
 ) {
     let shown = session.shown();
-    let has_names = matches!(shown, Shown::Online(..));
-    let from_edge = if has_names { UNDER_NAMES } else { UNDER_SCORE };
+    let from_edge = if shown.has_names() { UNDER_NAMES } else { UNDER_SCORE };
     if top.top != from_edge {
         top.top = from_edge;
     }
     let view = shown.view();
     for (label, mut text, mut node) in &mut labels {
         let new = match label {
-            Label::Hint => hint(&session, &seats),
             Label::Problem => {
                 let news = session.news.as_ref().map(|(news, _)| news);
                 session.problem.as_ref().or(news).cloned().unwrap_or_default()
@@ -764,7 +794,12 @@ fn more_details(shown: Shown) -> String {
             let same = online.hash.map(|(at, hash)| format!("\nframe {at} had {hash:016x}"));
             let longest = session.longest_rollback();
             let same = same.unwrap_or_default();
-            format!("\nfinal until {}{same}\nlongest rollback {longest}", session.final_frame())
+            let ping = |it: net::Connection| {
+                format!("\n{} is {} ms away", it.name, it.ping.unwrap_or_default().as_millis())
+            };
+            let pings: String = session.connections().into_iter().map(ping).collect();
+            let last = session.final_frame();
+            format!("\nfinal until {last}{same}\nlongest rollback {longest}{pings}")
         }
     }
 }
@@ -782,10 +817,7 @@ fn hint(session: &Session, seats: &Seats) -> String {
     if let Some(player) = seats.lost().first().filter(|_| is_playing) {
         let first = session.shown().first_here();
         let color = shown::name_and_color(first + player).0;
-        return format!(
-            "The gamepad of {color} is gone, and the match goes on.\n\
-             Plug it in again, or press A on another one, or Space."
-        );
+        return format!("{color} lost a gamepad\nPlug it in, or press A on another");
     }
     session.hint.as_ref().map(|(hint, _)| hint.clone()).unwrap_or_default()
 }
@@ -835,3 +867,5 @@ fn take_pictures(
 // file up to the first line like the next one.
 #[cfg(test)]
 mod evening;
+#[cfg(test)]
+mod fits;

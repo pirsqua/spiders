@@ -123,7 +123,7 @@ pub enum Order {
 const NOWHERE: usize = usize::MAX;
 
 /// How many replays fit on the screen.
-pub const REPLAYS_PER_PAGE: usize = 7;
+pub const REPLAYS_PER_PAGE: usize = 6;
 
 /// The digits as on a phone, and what an address needs besides them.
 const KEYPAD: [Item; 15] = [
@@ -416,7 +416,7 @@ impl Menu {
         {
             return Some((Item::Address, problem));
         }
-        let no_name = "Type a name, so that the others know who you are.";
+        let no_name = "Type a name first, so that the others know who you are.";
         clean_name(&self.name).is_empty().then(|| (Item::Name, no_name.into()))
     }
 

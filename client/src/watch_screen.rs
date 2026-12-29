@@ -4,7 +4,8 @@
 
 use crate::Session;
 use crate::hints::Tool;
-use crate::look::{EDGE, LIT, QUIET, WORDS};
+use crate::lettering::Painted;
+use crate::look::{EDGE, LIT, QUIET, READ, SMALL, WORDS, plain, spawn_letters};
 use crate::menu::Press;
 use crate::replays::time;
 use crate::shown::name_and_color;
@@ -24,15 +25,15 @@ const SHOWN_WITH_NOTES: f32 = 10.0;
 /// Every button: what it does and says, and what does the same on the keyboard
 /// and on a gamepad. For the arrows, that's the left stick too.
 const BUTTONS: [(Wish, &str, &str, &str); 10] = [
-    (Wish::KnockoutBefore, "< Knockout", "B", "LB"),
-    (Wish::Seconds(-5), "- 5 s", "Left", "Left"),
-    (Wish::Frames(-1), "- 1", ",", "LT"),
+    (Wish::KnockoutBefore, "< KO", "B", "LB"),
+    (Wish::Seconds(-5), "-5 sec", "Left", "Left"),
+    (Wish::Frames(-1), "-1", ",", "LT"),
     (Wish::PlayOrPause, "", "Space", "A"),
-    (Wish::Frames(1), "+ 1", ".", "RT"),
-    (Wish::Seconds(5), "+ 5 s", "Right", "Right"),
-    (Wish::NextKnockout, "Knockout >", "N", "RB"),
-    (Wish::Slower, "Slower", "Down", "Down"),
-    (Wish::Faster, "Faster", "Up", "Up"),
+    (Wish::Frames(1), "+1", ".", "RT"),
+    (Wish::Seconds(5), "+5 sec", "Right", "Right"),
+    (Wish::NextKnockout, "KO >", "N", "RB"),
+    (Wish::Slower, "Slow", "Down", "Down"),
+    (Wish::Faster, "Fast", "Up", "Up"),
     (Wish::Leave, "Back", "Esc", "B"),
 ];
 
@@ -84,8 +85,13 @@ pub struct Bar;
 #[derive(Component)]
 pub struct Played;
 
+/// Minutes and seconds.
 #[derive(Component)]
 pub struct Clock;
+
+/// How fast it goes and which frame that is, for somebody who looks closely.
+#[derive(Component)]
+pub struct Details;
 
 /// Everything that rarely changes. The nodes are only made again when it does.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -96,7 +102,6 @@ pub struct Page {
     play: &'static str,
     /// Whose buttons the hints are about.
     tool: Tool,
-    people: Vec<(String, Color)>,
     /// Where on the bar someone went down, from 0 to 1, and in which color.
     marks: Vec<(f32, Color)>,
     notes: String,
@@ -192,7 +197,8 @@ pub fn show(
     session: Res<Session>,
     root: Single<Entity, With<Root>>,
     mut played: Query<&mut Node, With<Played>>,
-    mut clocks: Query<&mut Text, With<Clock>>,
+    mut clocks: Query<&mut Painted, With<Clock>>,
+    mut details: Query<&mut Text, With<Details>>,
     mut last: Local<Page>,
 ) {
     let describe = |watching| describe(watching, session.tool);
@@ -201,9 +207,11 @@ pub fn show(
         for mut node in &mut played {
             node.width = percent(100.0 * share(watching.frame(), watching));
         }
-        let now = clock(watching);
-        for mut text in clocks.iter_mut().filter(|text| text.0 != now) {
-            text.0.clone_from(&now);
+        for mut painted in &mut clocks {
+            painted.set_if_neq(Painted::words(&clock(watching), READ));
+        }
+        for mut text in &mut details {
+            text.set_if_neq(Text(more(watching)));
         }
     }
     if page != *last {
@@ -222,7 +230,6 @@ fn describe(watching: &Watching, tool: Tool) -> Page {
     let limit = if notes.is_empty() { SHOWN } else { SHOWN_WITH_NOTES };
     let stands_still = watching.is_paused() || watching.is_at_end();
     let color = |player| name_and_color(player).1;
-    let names = watching.names.iter().enumerate();
     let knockouts = watching.knockouts().iter();
     Page {
         is_open: true,
@@ -233,7 +240,6 @@ fn describe(watching: &Watching, tool: Tool) -> Page {
             _ => "Pause",
         },
         tool,
-        people: names.map(|(player, name)| (name.clone(), color(player))).collect(),
         marks: knockouts.map(|it| (share(it.frame, watching), color(it.player))).collect(),
         notes: notes.join("\n"),
     }
@@ -245,9 +251,11 @@ fn share(frame: u32, watching: &Watching) -> f32 {
 }
 
 fn clock(watching: &Watching) -> String {
-    let speed = watching.chosen_speed();
-    let (now, end) = (time(watching.frame()), time(watching.frames()));
-    format!("{now} / {end}   {speed} x\nframe {}", watching.frame())
+    format!("{} / {}", time(watching.frame()), time(watching.frames()))
+}
+
+fn more(watching: &Watching) -> String {
+    format!("{} x   frame {}", watching.chosen_speed(), watching.frame())
 }
 
 fn spawn(root: &mut ChildSpawnerCommands, page: &Page, watching: &Watching) {
@@ -261,9 +269,8 @@ fn spawn(root: &mut ChildSpawnerCommands, page: &Page, watching: &Watching) {
     root.spawn((panel, BackgroundColor(paper))).with_children(|panel| {
         if page.has_controls {
             if !page.notes.is_empty() {
-                let centered = TextLayout::justify(Justify::Center);
                 let node = Node { align_self: AlignSelf::Center, ..default() };
-                panel.spawn((text(&page.notes, 14.0, WARNING), centered, node));
+                panel.spawn((plain(&page.notes, SMALL, WARNING), node));
             }
             spawn_controls(panel, page, watching);
         }
@@ -271,42 +278,44 @@ fn spawn(root: &mut ChildSpawnerCommands, page: &Page, watching: &Watching) {
     });
 }
 
-/// Who plays on the left, the buttons in the middle, the time on the right.
+/// The buttons in a row, and the time at the end of it. Who plays stands under
+/// the score.
 fn spawn_controls(panel: &mut ChildSpawnerCommands, page: &Page, watching: &Watching) {
     let row = |justify_content, column_gap| Node {
         justify_content,
         align_items: AlignItems::Center,
-        flex_wrap: FlexWrap::Wrap,
         column_gap: px(column_gap),
         ..default()
     };
-    let side = |justify| Node { width: px(230), ..row(justify, 12) };
-    panel.spawn(row(JustifyContent::SpaceBetween, 6)).with_children(|line| {
-        line.spawn(side(JustifyContent::FlexStart)).with_children(|people| {
-            for (name, ink) in &page.people {
-                people.spawn(text(name, 15.0, *ink));
-            }
-        });
-        line.spawn(row(JustifyContent::Center, 5)).with_children(|middle| {
+    panel.spawn(row(JustifyContent::SpaceBetween, 16)).with_children(|line| {
+        line.spawn(row(JustifyContent::Center, 6)).with_children(|buttons| {
             for (wish, label, key, pad_button) in BUTTONS {
                 let label = if label.is_empty() { page.play } else { label };
                 let hint = if page.tool.is_gamepad() { page.tool.button(pad_button) } else { key };
-                spawn_button(middle, wish, label, hint);
+                spawn_button(buttons, wish, label, hint);
             }
         });
-        line.spawn(side(JustifyContent::FlexEnd)).with_children(|right| {
-            let to_the_right = TextLayout::justify(Justify::Right);
-            right.spawn((Clock, text(&clock(watching), 15.0, WORDS), to_the_right));
+        let right = Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
+            row_gap: px(6),
+            ..default()
+        };
+        line.spawn(right).with_children(|right| {
+            spawn_letters(right, &clock(watching), READ, Color::WHITE).insert(Clock);
+            let details = plain(&more(watching), SMALL, WORDS);
+            right.spawn((Details, details)).insert(TextLayout::no_wrap());
         });
     });
 }
 
 fn spawn_button(line: &mut ChildSpawnerCommands, wish: Wish, label: &str, hint: &str) {
     let node = Node {
-        min_width: px(54),
+        min_width: px(80),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
-        padding: UiRect::axes(px(7), px(3)),
+        row_gap: px(8),
+        padding: UiRect::axes(px(8), px(9)),
         border: px(1.5).all(),
         border_radius: BorderRadius::all(px(7)),
         ..default()
@@ -314,8 +323,8 @@ fn spawn_button(line: &mut ChildSpawnerCommands, wish: Wish, label: &str, hint: 
     let colors = (BackgroundColor(Color::srgba(0.03, 0.035, 0.08, 0.8)), BorderColor::all(EDGE));
     let button = (WishButton(wish), RelativeCursorPosition::default(), node, colors);
     line.spawn(button).with_children(|button| {
-        button.spawn(text(label, 15.0, Color::WHITE));
-        button.spawn(text(hint, 11.0, QUIET));
+        spawn_letters(button, label, SMALL, Color::WHITE);
+        spawn_letters(button, hint, SMALL, QUIET);
     });
 }
 
@@ -339,13 +348,10 @@ fn spawn_bar(panel: &mut ChildSpawnerCommands, page: &Page, watching: &Watching)
     });
 }
 
-fn text(words: &str, size: f32, ink: Color) -> impl Bundle + use<> {
-    (Text::new(words), TextFont { font_size: FontSize::Px(size), ..default() }, TextColor(ink))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fits;
     use crate::watch::tests::watching;
 
     /// Bevy only notices at run time when something on a screen doesn't fit
@@ -364,6 +370,26 @@ mod tests {
             let count = world.query::<&WishButton>().iter(&world).count();
             assert_eq!(count, buttons);
             world.clear_entities();
+        }
+    }
+
+    #[test]
+    fn the_controls_have_room_and_can_be_read() {
+        let mut watching = watching();
+        watching.warning = Some("Something is odd, and that takes a few more words.".into());
+        for size in fits::SIZES {
+            let mut app = fits::app(size);
+            app.add_systems(Startup, set_up);
+            app.update();
+            let root = fits::the_only::<Root>(&mut app);
+            for tool in [Tool::Keyboard, Tool::PlayStation] {
+                let page = describe(&watching, tool);
+                assert!(page.has_controls && !page.notes.is_empty());
+                let mut commands = app.world_mut().commands();
+                let mut place = commands.entity(root);
+                place.despawn_children().with_children(|root| spawn(root, &page, &watching));
+                fits::check(&mut app, root, "replay");
+            }
         }
     }
 

@@ -1,14 +1,17 @@
-//! What an online match has under the score: everyone's name, and how good the
-//! connection to them is. The score itself is painted by `sign.rs`.
+//! What an online match and a replay have under the score: everyone's name, and
+//! what's wrong with the connection to them, if something is. While people fight,
+//! only the second one shows, because a spider can hang right there. The score
+//! itself is painted by `sign.rs`.
 
 use crate::Session;
-use crate::shown::name_and_color;
+use crate::look::{QUIET, READ, SMALL, spawn_fitting, spawn_letters};
+use crate::shown::{Shown, name_and_color};
 use crate::sign::score_width;
 use bevy::prelude::*;
 use net::Connection;
+use sim::Phase;
 use std::time::Duration;
 
-const QUIET: Color = Color::srgb(0.55, 0.58, 0.75);
 const WARNING: Color = Color::srgb(1.0, 0.8, 0.25);
 const ALARM: Color = Color::srgb(1.0, 0.35, 0.3);
 
@@ -25,7 +28,7 @@ pub struct Root;
 pub struct Card {
     name: String,
     ink: Color,
-    /// Ping, or what's wrong. Empty for people at this computer.
+    /// What's wrong. Usually that's nothing.
     status: String,
     status_ink: Color,
     alarm: bool,
@@ -72,18 +75,53 @@ pub fn show(
         for card in &new.cards {
             let column =
                 Node { width: vh(new.width), justify_content: JustifyContent::Center, ..default() };
-            row.spawn(column).with_children(|column| spawn(column, card));
+            row.spawn(column).with_children(|column| {
+                if !card.name.is_empty() {
+                    spawn(column, card);
+                }
+            });
         }
         if !new.news.is_empty() {
             let place = Node { position_type: PositionType::Absolute, top: vh(8), ..default() };
-            row.spawn((words(&new.news, 2.6, Color::WHITE), place));
+            row.spawn(place).with_children(|row| {
+                spawn_letters(row, &new.news, READ, Color::WHITE);
+            });
         }
     });
     *last = new;
 }
 
 fn describe(session: &Session) -> Cards {
-    let width = score_width(session.game.wins_needed());
+    let mut cards = everyone(session);
+    let shown = session.shown();
+    let is_calm = match shown {
+        // Whoever looks closely at a replay wants to know who that is.
+        Shown::Replay(watching) => watching.is_paused() || watching.is_at_end(),
+        _ => session.menu.is_open(),
+    };
+    if shown.view().phase == Phase::Fight && !is_calm {
+        // The others keep their places.
+        for card in cards.cards.iter_mut().filter(|card| card.status.is_empty()) {
+            card.name.clear();
+        }
+    }
+    cards
+}
+
+fn everyone(session: &Session) -> Cards {
+    if let Shown::Replay(watching) = session.shown() {
+        let card = |(player, name): (usize, &String)| Card {
+            name: name.clone(),
+            ink: name_and_color(player).1,
+            status: String::new(),
+            status_ink: QUIET,
+            alarm: false,
+        };
+        let width = score_width(watching.sim().wins_needed(), true);
+        let cards = watching.names.iter().enumerate().map(card).collect();
+        return Cards { cards, news: String::new(), width };
+    }
+    let width = score_width(session.game.wins_needed(), true);
     let running = session.online.as_ref().and_then(|online| Some((online, online.session()?)));
     let Some((online, session)) = running else { return Default::default() };
     // After the end everyone is silent, and that's fine.
@@ -108,12 +146,12 @@ fn status(there: &Connection) -> (String, Color, bool) {
         return ("left".into(), QUIET, false);
     }
     if there.silent_for > SILENCE {
-        return (format!("no signal for {:.1} s", there.silent_for.as_secs_f32()), ALARM, true);
+        return (format!("silent {:.1} sec", there.silent_for.as_secs_f32()), ALARM, true);
     }
     match there.ping {
-        None => ("...".into(), QUIET, false),
-        Some(ping) if ping > SLOW => (format!("slow, {} ms", steady(ping)), WARNING, false),
-        Some(ping) => (format!("{} ms", steady(ping)), QUIET, false),
+        Some(ping) if ping > SLOW => (format!("slow {} ms", steady(ping)), WARNING, false),
+        // The number is in the details (F1), for whoever wants to know.
+        _ => (String::new(), QUIET, false),
     }
 }
 
@@ -126,7 +164,8 @@ fn spawn(row: &mut ChildSpawnerCommands, card: &Card) {
     let node = Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
-        padding: UiRect::axes(px(8), px(2)),
+        row_gap: px(6),
+        padding: UiRect::axes(px(8), px(5)),
         border: px(1.5).all(),
         border_radius: BorderRadius::all(px(8)),
         ..default()
@@ -137,20 +176,15 @@ fn spawn(row: &mut ChildSpawnerCommands, card: &Card) {
         false => (Color::NONE, Color::srgba(0.0, 0.0, 0.0, 0.45)),
     };
     row.spawn((node, BorderColor::all(edge), BackgroundColor(paper))).with_children(|node| {
-        node.spawn(words(&card.name, 2.1, card.ink));
-        node.spawn(words(&card.status, 1.7, card.status_ink));
+        spawn_fitting(node, &card.name, SMALL, NAME, card.ink);
+        if !card.status.is_empty() {
+            spawn_fitting(node, &card.status, SMALL, NAME, card.status_ink);
+        }
     });
 }
 
-/// The size is in percent of the window's height, like the score.
-fn words(words: &str, size: f32, ink: Color) -> impl Bundle + use<> {
-    (
-        Text::new(words),
-        TextFont { font_size: FontSize::Vh(size), ..default() },
-        TextColor(ink),
-        TextLayout::no_wrap(),
-    )
-}
+/// How wide a name can get, in a window of 1280 to 720.
+const NAME: f32 = 164.0;
 
 #[cfg(test)]
 mod tests {
@@ -169,10 +203,10 @@ mod tests {
 
     #[test]
     fn a_bad_connection_stands_out() {
-        assert_eq!(status(&there(33, 20, false)), ("35 ms".into(), QUIET, false));
+        assert_eq!(status(&there(33, 20, false)), (String::new(), QUIET, false));
         assert_eq!(status(&there(201, 20, false)).1, WARNING);
         let (text, ink, alarm) = status(&there(33, 900, false));
-        assert_eq!((text.as_str(), ink, alarm), ("no signal for 0.9 s", ALARM, true));
+        assert_eq!((text.as_str(), ink, alarm), ("silent 0.9 sec", ALARM, true));
         assert_eq!(status(&there(33, 5000, true)).0, "left");
     }
 }

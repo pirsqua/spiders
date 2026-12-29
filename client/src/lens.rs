@@ -91,7 +91,7 @@ fn sides(middle: Vec2, half_size: Vec2) -> [f32; 4] {
     [low.x, low.y, high.x, high.y]
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Lens {
     pub center: Vec2,
     /// Width of what it shows, in meters. 0 before the first picture.

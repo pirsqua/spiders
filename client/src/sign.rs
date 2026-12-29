@@ -1,7 +1,8 @@
-//! Big words, and the score. The words are wide capitals like the ones on an old
-//! screen. They come and go in a short storm of static, or slam in letter by
-//! letter when somebody wins. In between they stand still, so that anyone can
-//! read them.
+//! Our alphabet, the big words in a fight, and the score. The words are wide
+//! capitals like the ones on an old screen. They come and go in a short storm of
+//! static, or slam in letter by letter when somebody wins. In between they stand
+//! still, so that anyone can read them. The menus have the same letters, and
+//! `lettering.rs` paints those.
 
 use crate::paint::{Ink, Painter, chance};
 use crate::spider::Colors;
@@ -11,12 +12,12 @@ const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 const BLACK: Ink = Ink::hex(0x030208);
 
 /// Height of a letter on its grid.
-const HIGH: f32 = 20.0;
+pub const HIGH: f32 = 20.0;
 /// Upright strokes look thinner than flat ones of the same width, so everything
 /// is a bit wider than it's drawn.
 const WIDER: f32 = 1.07;
 /// How far the letters lean over, for each step up.
-const LEAN: f32 = 0.12;
+pub const LEAN: f32 = 0.12;
 /// White space between two letters, on average.
 const SPACING: f32 = 3.0;
 /// Width of a space.
@@ -34,6 +35,10 @@ const NEXT: f32 = 0.055;
 const ALL_DOWN: f32 = 0.50;
 /// After the last one, a gleam runs along the line for so many seconds.
 const GLEAM: f32 = 0.45;
+/// Nothing moves for so many seconds, while people read. After that, the words can
+/// glide to another place, and that takes this long.
+const READS: f32 = 2.0;
+const GLIDES: f32 = 0.8;
 /// Seconds until it's gone, once its time is over.
 const LEAVES: f32 = 0.20;
 
@@ -82,12 +87,26 @@ fn drawing(letter: char) -> &'static str {
         '!' => "17 37 4k 0k, 00 40 44 04",
         '.' => "00 40 44 04",
         '-' => "08 a8 ac 0c",
+        '?' => "57 97 98 c8 fb fk 0k 0g bg bc 5c, 50 90 94 54",
+        ':' => "03 43 47 07, 0c 4c 4g 0g",
+        ',' => "00 20 42 46 06",
+        '\'' => "0c 2c 4e 4k 0k",
+        '/' => "00 50 ck 7k",
+        '+' => "08 58 53 93 98 e8 ec 9c 9h 5h 5c 0c",
+        '<' => "0a 93 f3 6a fh 9h",
+        '>' => "03 63 fa 6h 0h 9a",
+        '_' => "00 c0 c4 04",
         _ => "",
     }
 }
 
-struct Glyph {
-    outlines: Vec<Vec<Vec2>>,
+/// Whether our alphabet has all of these signs.
+pub fn can_write(words: &str) -> bool {
+    words.chars().all(|letter| letter == ' ' || !drawing(letter).is_empty())
+}
+
+pub struct Glyph {
+    pub outlines: Vec<Vec<Vec2>>,
     wide: f32,
 }
 
@@ -113,7 +132,7 @@ impl Glyph {
     }
 
     /// How far a spot is from the letter's outline.
-    fn distance(&self, spot: Vec2) -> f32 {
+    pub fn distance(&self, spot: Vec2) -> f32 {
         let mut closest = f32::MAX;
         for outline in &self.outlines {
             for (i, a) in outline.iter().enumerate() {
@@ -181,7 +200,7 @@ fn spacing(left: &Glyph, right: &Glyph) -> f32 {
 }
 
 /// The letters of a line and where each one starts, and how long the line is.
-fn lay_out(line: &str) -> (Vec<(Glyph, f32)>, f32) {
+pub fn lay_out(line: &str) -> (Vec<(Glyph, f32)>, f32) {
     let mut letters: Vec<(Glyph, f32)> = Vec::new();
     let (mut end, mut space) = (0.0, false);
     for letter in line.chars() {
@@ -200,6 +219,43 @@ fn lay_out(line: &str) -> (Vec<(Glyph, f32)>, f32) {
         letters.push((glyph, start));
     }
     (letters, end)
+}
+
+/// How high the letters are, as a share of the screen's height, and how much of
+/// its width a line may have.
+const SHARE: f32 = 0.115;
+const WIDEST: f32 = 0.80;
+/// How big the second line is, compared to the first one.
+const SMALLER: f32 = 0.42;
+
+/// The room that words take, as one box for each line. Where they stand is
+/// measured from the middle of the upper edge of the screen.
+pub fn boxes(words: &str, size: Vec2, down: f32) -> Vec<[Vec2; 2]> {
+    let mut lines = words.lines().map(|line| lay_out(line).1);
+    let Some(long) = lines.next() else { return Vec::new() };
+    let unit = unit(size, long);
+    let around = |at: Vec2, long: f32, unit: f32| {
+        let half = Vec2::new(long + HIGH * LEAN, HIGH) * unit / 2.0;
+        [at - half, at + half]
+    };
+    let at = Vec2::NEG_Y * size.y * down;
+    let second = lines.next().map(|short| {
+        let (below, small) = second_line(unit, long, short);
+        around(at + below, short, small)
+    });
+    [around(at, long, unit)].into_iter().chain(second).collect()
+}
+
+/// How big one step of the letters' grid is.
+fn unit(size: Vec2, long: f32) -> f32 {
+    (size.y * SHARE / HIGH).min(size.x * WIDEST / long)
+}
+
+/// Where a second line stands, compared to the first one, and how big it is: under
+/// the end of it.
+fn second_line(unit: f32, long: f32, short: f32) -> (Vec2, f32) {
+    let small = unit * SMALLER;
+    (Vec2::new((long * unit - short * small) / 2.0 - 2.0 * unit, -HIGH * 0.98 * unit), small)
 }
 
 /// How words come, and where they stand.
@@ -223,31 +279,67 @@ pub struct Sign {
     /// How long ago its time was over.
     off: f32,
     entrance: Entrance,
+    /// Where it stood before it began to move, and how long ago that was.
+    moves: Option<(f32, f32)>,
 }
 
 impl Sign {
+    /// Whether these words aren't there yet, so somebody has to say where they go.
+    pub fn is_new(&self, words: &str) -> bool {
+        !words.is_empty() && (self.words != words || self.off > 0.0)
+    }
+
     pub fn update(&mut self, words: &str, colors: Colors, entrance: Entrance, seconds: f32) {
         self.age += seconds;
+        if let Some((_, since)) = &mut self.moves {
+            *since += seconds;
+        }
         if words.is_empty() {
             self.off += seconds;
-        } else if self.words != words || self.off > 0.0 {
+        } else if self.is_new(words) {
             let (words, colors) = (words.into(), Some(colors));
-            *self = Sign { words, colors, age: -entrance.wait, off: 0.0, entrance };
+            *self = Sign { words, colors, age: -entrance.wait, off: 0.0, entrance, moves: None };
+        }
+    }
+
+    /// How far down the words are, if there are any right now.
+    pub fn stands_at(&self) -> Option<f32> {
+        let down = match self.moves {
+            None => self.entrance.down,
+            Some((from, since)) => {
+                let way = (since / GLIDES).min(1.0);
+                from + (self.entrance.down - from) * way * way * (3.0 - 2.0 * way)
+            }
+        };
+        (self.age >= 0.0 && self.off <= LEAVES).then_some(down)
+    }
+
+    /// Before anybody has seen the words.
+    pub fn stand_at(&mut self, down: f32) {
+        self.entrance.down = down;
+    }
+
+    /// Goes softly to another place, once everybody has had the time to read.
+    pub fn glide_to(&mut self, down: f32) {
+        let rests = self.moves.is_none_or(|(_, since)| since > GLIDES + READS);
+        if let Some(now) = self.stands_at().filter(|_| rests && self.age > READS)
+            && self.entrance.down != down
+        {
+            self.moves = Some((now, 0.0));
+            self.entrance.down = down;
         }
     }
 
     /// `top` is the middle of the upper edge of the screen, and `size` how big
     /// the screen is.
     pub fn paint(&self, painter: &mut Painter, top: Vec2, size: Vec2) {
-        if self.age < 0.0 || self.off > LEAVES {
-            return;
-        }
+        let Some(down) = self.stands_at() else { return };
         let mut lines = self.words.lines();
         let Some(first) = lines.next() else { return };
         let (letters, long) = lay_out(first);
-        let Entrance { slams, down, .. } = self.entrance;
+        let slams = self.entrance.slams;
         let at = top - Vec2::Y * size.y * down;
-        let unit = (size.y * 0.115 / HIGH).min(size.x * 0.80 / long);
+        let unit = unit(size, long);
         let line = Line { letters, long, at, unit, wait: 0.0, slams };
         self.paint_line(painter, &line);
         // A second line stands under the end of the first one, and comes once
@@ -255,9 +347,8 @@ impl Sign {
         let wait = if slams { line.falls_at(line.letters.len()) } else { SECOND };
         if let Some(second) = lines.next() {
             let (letters, short) = lay_out(second);
-            let small = unit * 0.42;
-            let right = (long * unit - short * small) / 2.0 - 2.0 * unit;
-            let at = at + Vec2::new(right, -HIGH * 0.98 * unit);
+            let (below, small) = second_line(unit, long, short);
+            let at = at + below;
             let line = Line { letters, long: short, at, unit: small, wait, slams: false };
             self.paint_line(painter, &line);
         }
@@ -410,7 +501,7 @@ fn ring(glyph: &Glyph, from: f32, to: f32) -> Vec<[Vec2; 4]> {
     shapes
 }
 
-fn moved_out(outline: &[Vec2], by: f32) -> Vec<Vec2> {
+pub fn moved_out(outline: &[Vec2], by: f32) -> Vec<Vec2> {
     let count = outline.len();
     let corner = |i: usize| {
         let (before, after) = (outline[(i + count - 1) % count], outline[(i + 1) % count]);
@@ -491,7 +582,7 @@ impl Line {
 }
 
 /// The same color with less of a gray veil.
-fn vivid(ink: Ink) -> Ink {
+pub fn vivid(ink: Ink) -> Ink {
     let pure = |light: f32| light.powf(1.2);
     Ink(pure(ink.0), pure(ink.1), pure(ink.2), 1.0)
 }
@@ -514,20 +605,29 @@ pub struct Score {
 }
 
 /// How much room each player has in the score, in percent of the window's
-/// height. Online, their name stands below it.
-pub fn score_width(needed: u32) -> f32 {
-    (12.0 * needed as f32 + 52.0) / 7.2
+/// height. If their name stands below it, that needs more.
+pub fn score_width(needed: u32, has_names: bool) -> f32 {
+    let marks = 12.0 * needed as f32 + 52.0;
+    marks.max(if has_names { 180.0 } else { 0.0 }) / 7.2
 }
 
 /// For each player, one mark for every round it takes to win: a tall one for
 /// each win, and a low one for each that's still missing. The difference is in
 /// the shape too, so you can read it without looking for long. Someone who's
 /// down turns dark.
-pub fn paint_score(painter: &mut Painter, top: Vec2, size: Vec2, scores: &[Score], needed: u32) {
+pub fn paint_score(
+    painter: &mut Painter,
+    top: Vec2,
+    size: Vec2,
+    scores: &[Score],
+    needed: u32,
+    has_names: bool,
+) {
     let unit = size.y / 720.0;
     let (step, tall, low) = (12.0, 15.0, 4.0);
-    let wide = score_width(needed) * 7.2;
-    let left = -wide * scores.len() as f32 / 2.0 + 13.0;
+    let wide = score_width(needed, has_names) * 7.2;
+    // Everyone's marks are in the middle of their part.
+    let left = -wide * scores.len() as f32 / 2.0 + (wide - step * needed as f32) / 2.0;
     for (i, score) in scores.iter().enumerate() {
         let mut mark = |n: u32, high: f32, margin: f32, ink: Ink| {
             let foot = Vec2::new(left + wide * i as f32 + step * n as f32, -24.0);
@@ -555,7 +655,7 @@ pub fn paint_score(painter: &mut Painter, top: Vec2, size: Vec2, scores: &[Score
 mod tests {
     use super::*;
 
-    const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!.-";
+    const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!.-?:,'/+_<>";
 
     #[test]
     fn a_sign_comes_and_goes() {

@@ -225,6 +225,7 @@ impl OnScreen<'_> {
             heads: &[],
             words: (&words, sign_colors(whose)),
             needed,
+            has_names: false,
             aspect: self.aspect,
             camera: &session.game.data().camera,
             seconds,

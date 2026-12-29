@@ -3,14 +3,14 @@
 
 use crate::controls::Seats;
 use crate::hints::{self, Hint};
-use crate::look::{EDGE, spawn_hints};
+use crate::look::{EDGE, STRIP, spawn_hints};
 use crate::menu::Screen;
 use crate::{Options, Session};
 use bevy::prelude::*;
 use sim::Phase;
 
 /// How high one line of it is, in pixels of a window of 1280 to 720.
-const LINE: f32 = 46.0;
+const LINE: f32 = 48.0;
 
 #[derive(Component)]
 pub struct Root;
@@ -66,7 +66,10 @@ pub fn show(
     }
     // On its way out it still has its words.
     if hints != *last && !hints.is_empty() {
-        commands.entity(root).despawn_children().with_children(|root| spawn_hints(root, &hints));
+        commands
+            .entity(root)
+            .despawn_children()
+            .with_children(|root| spawn_hints(root, &hints, STRIP));
         *last = hints;
     }
 }
@@ -83,5 +86,39 @@ fn describe(session: &Session, seats: &Seats, tools: &[hints::Tool]) -> Vec<Hint
             hints::in_match(seats, tools, view.players.len(), view.round == 1)
         }
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::Device;
+    use crate::fits::{self, SIZES};
+    use crate::hints::Tool;
+
+    #[test]
+    fn it_has_room_for_everyone() {
+        let mut one = Seats::default();
+        one.take(Device::Gamepad(Entity::PLACEHOLDER));
+        let all = [Tool::Xbox, Tool::PlayStation, Tool::Nintendo, Tool::Keyboard];
+        for size in SIZES {
+            let mut app = fits::app(size);
+            app.add_systems(Startup, set_up);
+            app.update();
+            let root = fits::the_only::<Root>(&mut app);
+            for tools in [&all[..1], &all[1..2], &all[2..], &all[..]] {
+                // Only somebody who's alone sees that there's a free seat.
+                for players in if tools.len() == 1 { 1..3 } else { 1..2 } {
+                    let hints = hints::in_match(&one, tools, players, true);
+                    let mut commands = app.world_mut().commands();
+                    let mut strip = commands.entity(root);
+                    strip.despawn_children();
+                    strip.with_children(|strip| spawn_hints(strip, &hints, STRIP));
+                    let lines = if tools.len() > 2 { 2.0 } else { 1.0 };
+                    app.world_mut().get_mut::<Node>(root).unwrap().height = px(LINE * lines);
+                    fits::check(&mut app, root, "strip");
+                }
+            }
+        }
     }
 }

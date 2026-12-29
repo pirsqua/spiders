@@ -2,6 +2,7 @@
 //! for a moment. Under it, because there's the floor, and nothing to hide.
 
 use crate::controls::{MOST_PLAYERS, Seats};
+use crate::lettering::{Motif, Painted};
 use crate::menu::Screen;
 use crate::shown::{Shown, name_and_color};
 use crate::{Clock, Options, Session};
@@ -18,6 +19,9 @@ const FADE: f32 = 0.4;
 /// How far under the middle of a spider, in meters.
 const BELOW: f32 = 1.25;
 
+/// How high its letters are, in a window of 1280 to 720.
+const HIGH: f32 = 18.0;
+
 /// A player's name.
 #[derive(Component)]
 pub struct Tag(usize);
@@ -25,9 +29,8 @@ pub struct Tag(usize);
 /// Everything about it that changes.
 type TagParts = (
     &'static Tag,
-    &'static mut Text,
-    &'static mut TextColor,
-    &'static mut TextShadow,
+    &'static mut Painted,
+    &'static mut ImageNode,
     &'static mut Node,
     &'static mut Visibility,
 );
@@ -35,16 +38,11 @@ type TagParts = (
 pub fn set_up(mut commands: Commands) {
     for player in 0..MOST_PLAYERS {
         let node = Node { position_type: PositionType::Absolute, ..default() };
-        let look = (
-            Text::default(),
-            TextFont { font_size: FontSize::Px(19.0), ..default() },
-            TextLayout::justify(Justify::Center).with_linebreak(LineBreak::NoWrap),
-            // Readable on every wall.
-            TextShadow { offset: Vec2::splat(1.5), color: Color::BLACK },
-        );
         // The node begins in the middle of the text, whatever its width.
         let centered = UiTransform::from_translation(Val2::percent(-50.0, 0.0));
-        commands.spawn((Tag(player), node, centered, look, TextColor::WHITE, Visibility::Hidden));
+        // With a rim, so that it's readable on every wall.
+        let painted = Painted::new(Motif::Rimmed(String::new()), 0.0, HIGH);
+        commands.spawn((Tag(player), painted, node, centered, Visibility::Hidden));
     }
 }
 
@@ -72,16 +70,16 @@ pub fn show(
     };
     let shows = people_play && !options.demo && strength > 0.0;
     let lens = &session.stage.lens;
-    for (Tag(player), mut text, mut ink, mut shadow, mut node, mut visibility) in &mut tags {
+    for (Tag(player), mut painted, mut shown_as, mut node, mut visibility) in &mut tags {
         let spider = view.players.get(*player).and_then(|it| view.spiders.get(it.spider?));
         let Some(spider) = spider.filter(|spider| shows && !spider.limp) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
         visibility.set_if_neq(Visibility::Inherited);
-        text.set_if_neq(Text(name(shown, &seats, *player)));
-        ink.0 = name_and_color(*player).1.with_alpha(strength);
-        shadow.color = Color::BLACK.with_alpha(strength);
+        let words = name(shown, &seats, *player);
+        painted.set_if_neq(Painted::new(Motif::Rimmed(words), 0.0, HIGH));
+        shown_as.color = name_and_color(*player).1.with_alpha(strength);
         let at = Vec2::from(spider.at.to_array()) - Vec2::Y * BELOW;
         let place = (at - lens.center - lens.shaken().0) / lens.size() * 100.0;
         node.left = percent(place.x + 50.0);

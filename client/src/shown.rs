@@ -53,6 +53,11 @@ impl<'a> Shown<'a> {
         person.unwrap_or(name_and_color(player).0.into())
     }
 
+    /// Whether people have names here, and not only colors.
+    pub fn has_names(self) -> bool {
+        !matches!(self, Shown::Here(_))
+    }
+
     /// How fast time passes: 1 is normal, and 0 means it stands still.
     pub fn speed(self) -> f32 {
         match self {

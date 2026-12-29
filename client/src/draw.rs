@@ -10,7 +10,7 @@ use crate::lens::{Lens, Spot};
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
-use crate::sign::{Entrance, Score, Sign, paint_score};
+use crate::sign::{self, Entrance, Score, Sign, paint_score};
 use crate::sparks::{Burst, METAL};
 use crate::spider::{Body, Colors};
 use crate::valley::Valley;
@@ -63,6 +63,13 @@ const BREATH: f32 = 0.6;
 /// How many lights a blade is made of, on its way to the light picture.
 const BLADE_LAMPS: u32 = 5;
 
+/// Where the words after a win can stand, from 0 at the top to 1 at the bottom, the
+/// better place first. And how long they stay about, in pictures.
+const PLACES: [f32; 2] = [0.165, 0.79];
+const WORDS_STAY: u32 = 120;
+/// Somebody who falls has landed after so many pictures.
+const FALLEN: u32 = 30;
+
 /// What the drawing remembers about one spider.
 struct Memory {
     body: Body,
@@ -94,6 +101,8 @@ pub struct Scene<'a> {
     pub words: (&'a str, Colors),
     /// Rounds that win the match.
     pub needed: u32,
+    /// Names stand under the score.
+    pub has_names: bool,
     /// Width of the window divided by its height.
     pub aspect: f32,
     pub camera: &'a CameraFeel,
@@ -125,6 +134,8 @@ pub struct Stage {
     memories: Vec<Memory>,
     effects: Effects,
     sign: Sign,
+    /// For how many seconds somebody has been where the words are.
+    covered_for: f32,
 }
 
 impl Stage {
@@ -151,8 +162,8 @@ impl Stage {
         self.look(view, room, self.lens.aspect, 30.0, camera);
     }
 
-    /// Moves the camera on.
-    fn look(&mut self, view: &View, room: Vec2, aspect: f32, seconds: f32, camera: &CameraFeel) {
+    /// Everybody who has to be in the picture.
+    fn spots(&self, view: &View, camera: &CameraFeel) -> Vec<Spot> {
         let spot = |(spider, memory): (&SpiderView, &Memory)| {
             // Where it's going, but not through a wall.
             let way = spider.velocity.normalize_or_zero();
@@ -161,7 +172,12 @@ impl Stage {
             Spot { at: spider.at, soon, tip: spider.blade.tip, reach: memory.longest }
         };
         let all = view.spiders.iter().zip(&self.memories);
-        let spots: Vec<Spot> = all.filter(|(spider, _)| !spider.limp).map(spot).collect();
+        all.filter(|(spider, _)| !spider.limp).map(spot).collect()
+    }
+
+    /// Moves the camera on.
+    fn look(&mut self, view: &View, room: Vec2, aspect: f32, seconds: f32, camera: &CameraFeel) {
+        let spots = self.spots(view, camera);
         let is_fight = view.phase == Phase::Fight;
         self.lens.update(&spots, is_fight, room, aspect, seconds, camera);
     }
@@ -298,13 +314,7 @@ impl Stage {
         self.effects.set_off(&self.lens, seconds);
         self.effects.update(&self.walls, &self.haze, room, seconds);
         self.look(view, room, scene.aspect, seconds, scene.camera);
-        let entrance = match is_over(view) {
-            // First you see who got hit, and then you read who won.
-            true => Entrance { wait: 0.3, slams: true, down: 0.165 },
-            // Below the crossbeam, where no blade reaches from any place to start.
-            false => Entrance { wait: 0.0, slams: false, down: 0.61 },
-        };
-        self.sign.update(scene.words.0, scene.words.1, entrance, scene.real_seconds);
+        self.announce(scene);
 
         let mut lamps = std::mem::take(&mut self.lamps);
         lamps.clear();
@@ -323,13 +333,86 @@ impl Stage {
             }
         }
         self.effects.paint(&mut painter);
-        let (top, size) = self.top();
+        let (top, size) = top(&self.lens);
         self.sign.paint(&mut painter, top, size);
         if !scene.hide_fighters {
             self.paint_fighters(&mut painter, scene);
         }
         self.paint_score(&mut painter, scene);
         self.painter = painter;
+    }
+
+    /// Lets the big words come, stand and go.
+    fn announce(&mut self, scene: &Scene) {
+        let (words, colors) = scene.words;
+        let entrance = match is_over(scene.view) {
+            // First you see who got hit, and then you read who won.
+            true => Entrance { wait: 0.3, slams: true, down: PLACES[0] },
+            // Below the crossbeam, where no blade reaches from any place to start.
+            false => Entrance { wait: 0.0, slams: false, down: 0.61 },
+        };
+        let came_before = self.sign.stands_at().is_some();
+        self.sign.update(words, colors, entrance, scene.real_seconds);
+        let Some(down) = self.sign.stands_at().filter(|_| is_over(scene.view)) else { return };
+        if !came_before {
+            // Right before the first letter shows up.
+            self.sign.stand_at(self.free_place(scene));
+        } else if self.is_covered(scene, down) {
+            // Whoever wins a match can go on jumping around for a long time.
+            self.covered_for += scene.seconds;
+            if self.covered_for > 0.4 {
+                self.sign.glide_to(self.free_place(scene));
+            }
+        } else {
+            self.covered_for = 0.0;
+        }
+    }
+
+    /// Whether a spider that's still standing is where the words are.
+    fn is_covered(&self, scene: &Scene, down: f32) -> bool {
+        covers(scene.words.0, &self.lens, down, &scene.view.spiders)
+    }
+
+    /// Where the words after a win don't cover whoever won: usually near the top,
+    /// or further down if that's where the winner is. They come once and then stay,
+    /// so what counts is where the winner will be while people read. The camera is
+    /// about to move in, and that puts everything in another place.
+    fn free_place(&self, scene: &Scene) -> f32 {
+        let Scene { view, room, camera, .. } = *scene;
+        let mut later = view.clone();
+        let mut lens = self.lens.clone();
+        let mut covered = PLACES.map(|_| 0);
+        for picture in 0..WORDS_STAY {
+            if picture == FALLEN {
+                // Whoever isn't holding on to anything is on the ground by then.
+                for spider in later.spiders.iter_mut() {
+                    if spider.grip.is_none() && spider.web.is_none() {
+                        let far = self.walls.distance(spider.at, -Vec2::Y, room.y);
+                        let down = -Vec2::Y * (far - spider.radius).max(0.0);
+                        spider.at += down;
+                        spider.blade.handle += down;
+                        spider.blade.tip += down;
+                    }
+                }
+            }
+            let spots = self.spots(&later, camera);
+            lens.update(&spots, false, room, scene.aspect, 1.0 / 60.0, camera);
+            // Not every picture is worth a look.
+            if picture % 10 == 0 {
+                // Where the blade is now counts most. But it can swing a bit.
+                for (turn, weight) in [(0.0, 2), (0.5, 1), (-0.5, 1)] {
+                    let turned = later.spiders.iter().map(|spider| swung(spider, turn));
+                    let turned: Vec<SpiderView> = turned.collect();
+                    for (place, covered) in PLACES.iter().zip(&mut covered) {
+                        *covered += weight * covers(scene.words.0, &lens, *place, &turned) as u32;
+                    }
+                }
+            }
+        }
+        // The first one, unless another one is really better.
+        let least = covered.iter().min();
+        let best = covered.iter().position(|covered| Some(covered) == least);
+        PLACES[best.unwrap_or(0)]
     }
 
     /// Where every spider that's still fighting is on the screen right now.
@@ -573,13 +656,6 @@ impl Stage {
         painter.circle(anchor + back * 0.04, 0.075, WHITE.bright(2.4));
     }
 
-    /// The middle of the upper edge of the screen, and how big the screen is, in
-    /// meters. What's placed with this stays there while the camera moves.
-    fn top(&self) -> (Vec2, Vec2) {
-        let size = self.lens.size();
-        (self.lens.center + Vec2::Y * size.y / 2.0, size)
-    }
-
     fn paint_score(&self, painter: &mut Painter, scene: &Scene) {
         let scores: Vec<Score> = scene
             .view
@@ -592,8 +668,8 @@ impl Stage {
                 Score { ink: colors(i).body, wins: player.wins, standing }
             })
             .collect();
-        let (top, size) = self.top();
-        paint_score(painter, top, size, &scores, scene.needed);
+        let (top, size) = top(&self.lens);
+        paint_score(painter, top, size, &scores, scene.needed, scene.has_names);
     }
 }
 
@@ -615,6 +691,41 @@ fn paint_shade(painter: &mut Painter, spider: &SpiderView) {
 /// Which player a spider belongs to.
 fn owner(view: &View, spider: usize) -> usize {
     view.players.iter().position(|player| player.spider == Some(spider)).unwrap_or(spider)
+}
+
+/// The middle of the upper edge of the screen, and how big the screen is, in
+/// meters. What's placed with this stays there while the camera moves.
+fn top(lens: &Lens) -> (Vec2, Vec2) {
+    let size = lens.size();
+    (lens.center + Vec2::Y * size.y / 2.0, size)
+}
+
+/// A spider that holds its blade in another direction.
+fn swung(spider: &SpiderView, turn: f32) -> SpiderView {
+    let mut spider = spider.clone();
+    let at = spider.at;
+    for end in [&mut spider.blade.handle, &mut spider.blade.tip] {
+        *end = at + towards(turn).rotate(*end - at);
+    }
+    spider
+}
+
+/// Whether anybody who's still standing is where these words are.
+fn covers(words: &str, lens: &Lens, down: f32, spiders: &[SpiderView]) -> bool {
+    let (top, size) = top(lens);
+    let boxes = sign::boxes(words, size, down).into_iter();
+    let mut boxes = boxes.map(|corners| corners.map(|corner| corner + top));
+    boxes.any(|corners| spiders.iter().any(|spider| !spider.limp && is_behind(spider, corners)))
+}
+
+/// Whether a spider or its blade is where this box is. The box goes from its
+/// lower left corner to its upper right one.
+fn is_behind(spider: &SpiderView, [low, high]: [Vec2; 2]) -> bool {
+    let near = |at: Vec2, reach: f32| at.distance(at.clamp(low, high)) < reach;
+    let SpiderView { at, radius, blade, .. } = spider;
+    // A look at every tenth of a blade is enough next to letters of that size.
+    let on_blade = |i: i32| blade.handle.lerp(blade.tip, i as f32 / 10.0);
+    near(*at, *radius) || (0..=10).any(|i| near(on_blade(i), blade.width / 2.0))
 }
 
 /// Whether the round is decided.
@@ -729,5 +840,138 @@ mod tests {
         effects.flash(Vec2::new(-3.0, 0.0), HOT.bright(6.0), 12.0, 0.2);
         assert!(effects.falls_on(Vec2::new(-5.0, 0.0), &walls) > 0.5);
         assert_eq!(effects.falls_on(Vec2::new(3.0, 0.0), &walls), 0.0);
+    }
+
+    /// In how many pictures of a real match the words after a win cover the winner
+    /// or the winner's blade: all pictures with words, those where they would if
+    /// they always stood at the top, and those where they do. The last number is
+    /// how many wins that were. `restless` winners go on jumping and swinging.
+    fn covered(players: usize, seed: u64, aspect: f32, restless: bool, seconds: u32) -> [u32; 4] {
+        let data = DataFolder::find().unwrap().read().unwrap();
+        let mut sim = Sim::new(&versus(players, seed), &data).unwrap();
+        let (room, solids) = (sim.room(), sim.solids());
+        let mut bots: Vec<Bot> = (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
+        let mut stage = Stage { walls: Walls::new(&solids, room), ..Stage::default() };
+        let mut count = [0; 4];
+        for _ in 0..60 * seconds {
+            let view = sim.view();
+            let mut inputs: Vec<_> =
+                bots.iter_mut().enumerate().map(|(i, bot)| bot.next(&view, i)).collect();
+            if is_over(&view) && !restless {
+                inputs.iter_mut().for_each(|input| input.buttons = 0);
+            }
+            sim.step(&inputs);
+            let view = sim.view();
+            stage.react(sim.events(), &view);
+            stage.remember(&view, &[], 1.0 / 60.0);
+            stage.look(&view, room, aspect, 1.0 / 60.0, &data.camera);
+            let (words, winner) = match view.phase {
+                Phase::RoundOver { frames_left: 0..=crate::LEAVE_EARLY, .. } => ("", None),
+                Phase::RoundOver { winner: Some(winner), .. } => ("Orange wins", Some(winner)),
+                Phase::MatchOver { winner } => ("Orange wins\nthe match", Some(winner)),
+                _ => ("", None),
+            };
+            let was_new = stage.sign.is_new(words);
+            stage.announce(&scene(&view, &solids, room, words, aspect, &data));
+            count[3] += was_new as u32;
+            let spider = winner.and_then(|winner| view.players[winner].spider);
+            let Some(spider) = spider.map(|i| &view.spiders[i]) else { continue };
+            let Some(down) = stage.sign.stands_at() else { continue };
+            let covers =
+                |down| covers(words, &stage.lens, down, std::slice::from_ref(spider)) as u32;
+            count[0] += 1;
+            count[1] += covers(PLACES[0]);
+            count[2] += covers(down);
+        }
+        count
+    }
+
+    /// Over 120 matches of a minute each, it was 17% before and 3% now, and 15% and
+    /// 5% with restless winners. A few of them are enough to notice when it breaks.
+    #[test]
+    fn words_after_a_win_rarely_cover_the_winner() {
+        for restless in [false, true] {
+            let mut all = [0; 4];
+            for (players, seed, aspect) in
+                [(2, 1, 16.0 / 9.0), (3, 2, 1.6), (4, 3, 16.0 / 9.0), (2, 4, 21.0 / 9.0)]
+            {
+                let one = covered(players, seed, aspect, restless, 40);
+                all.iter_mut().zip(one).for_each(|(all, one)| *all += one);
+            }
+            let [pictures, before, now, wins] = all;
+            println!("{wins} wins, {pictures} pictures, covered in {before} before and {now} now");
+            assert!(wins > 8 && now * 10 < pictures && now * 2 < before, "{all:?}");
+        }
+    }
+
+    /// Every seat, one line and two, every shape of window: whoever wins under the
+    /// ceiling is never where the words are, whatever the camera does meanwhile.
+    /// Only a blade that hangs straight down leaves no free place at all.
+    #[test]
+    fn words_leave_the_ceiling_to_a_winner_who_hangs_there() {
+        let data = DataFolder::find().unwrap().read().unwrap();
+        let sim = Sim::new(&versus(4, 1), &data).unwrap();
+        let (room, solids) = (sim.room(), sim.solids());
+        let ceiling = room.y / 2.0 - 0.6;
+        for seat in 0..4 {
+            for (x, words) in [(-12.0, "Orange wins"), (5.0, "Orange wins\nthe match")] {
+                for (way, high, place) in
+                    [(Vec2::NEG_X, ceiling, PLACES[1]), (Vec2::X, -ceiling, PLACES[0])]
+                {
+                    for aspect in [16.0 / 9.0, 1.6, 21.0 / 9.0] {
+                        let mut view = sim.view();
+                        view.phase = Phase::RoundOver { winner: Some(seat), frames_left: 100 };
+                        let at = Vec2::new(x, high);
+                        for (i, spider) in view.spiders.iter_mut().enumerate() {
+                            spider.limp = view.players[seat].spider != Some(i);
+                            if !spider.limp {
+                                (spider.at, spider.velocity) = (at, Vec2::ZERO);
+                                spider.grip = Some((at + Vec2::Y * high.signum() * 0.5, -Vec2::Y));
+                                spider.blade.handle = at + way * 1.4;
+                                spider.blade.tip = at + way * 5.2;
+                            }
+                        }
+                        let walls = Walls::new(&solids, room);
+                        let mut stage = Stage { walls, ..Stage::default() };
+                        for picture in 0..150 {
+                            stage.remember(&view, &[], 1.0 / 60.0);
+                            stage.look(&view, room, aspect, 1.0 / 60.0, &data.camera);
+                            stage.announce(&scene(&view, &solids, room, words, aspect, &data));
+                            let Some(down) = stage.sign.stands_at() else { continue };
+                            assert_eq!(down, place, "seat {seat} at {at} in picture {picture}");
+                            assert!(
+                                !covers(words, &stage.lens, down, &view.spiders),
+                                "{seat} {at}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn scene<'a>(
+        view: &'a View,
+        solids: &'a [SolidView],
+        room: Vec2,
+        words: &'a str,
+        aspect: f32,
+        data: &'a sim::GameData,
+    ) -> Scene<'a> {
+        Scene {
+            view,
+            solids,
+            room,
+            next_webs: &[],
+            heads: &[],
+            words: (words, colors(0)),
+            needed: 5,
+            has_names: false,
+            aspect,
+            camera: &data.camera,
+            seconds: 1.0 / 60.0,
+            real_seconds: 1.0 / 60.0,
+            hide_fighters: false,
+        }
     }
 }

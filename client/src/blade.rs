@@ -1,4 +1,4 @@
-//! How a blade looks: a fat bar, white-hot, with a ragged edge that never holds
+//! How a blade looks: a fat bar, white-hot, with a torn edge that never holds
 //! still, on a short banded grip. The sim says where it begins and ends.
 
 use crate::paint::{Ink, Painter, chance, towards, wander};
@@ -8,15 +8,18 @@ use std::collections::VecDeque;
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 const DARK: Ink = Ink(0.010, 0.008, 0.020, 1.0);
 
-/// How wide the white bar is, compared to the blade that hits. The most ragged
-/// spots make it about a quarter wider.
-const CORE: f32 = 1.80;
-/// How far the color shows around the white, in meters.
-const RIM: f32 = 0.050;
-/// The edge gets a new height this often: along the blade in meters, and in time
-/// per second.
-const TOOTH: f32 = 0.095;
-const FLICKER: f32 = 24.0;
+/// How wide the white bar is, compared to the blade that hits. This is the middle
+/// between its thin and its fat spots.
+const CORE: f32 = 2.25;
+/// Its color shows right next to the white, and fades out over this many meters.
+const EDGE: f32 = 0.24;
+/// The edge gets a new corner this often, in meters.
+const STEP: f32 = 0.028;
+/// How fast the flakes that make up the edge stream towards the tip, in meters per
+/// second.
+const STREAM: f32 = 3.5;
+/// Not even the deepest notch gets thinner than this share of the blade.
+const THIN: f32 = 0.42;
 /// The grip, in meters. It sticks out of both sides of the hand.
 const GRIP: [f32; 2] = [-0.56, 0.09];
 /// A fast swing leaves a fan of light that's made of this many streaks, for this
@@ -121,11 +124,33 @@ impl Blade {
     }
 
     /// How far the edge sticks out at a place along the blade, around 1.
-    fn ragged(&self, x: f32, side: u32) -> f32 {
-        let tick = (self.time * FLICKER) as u32;
-        let tooth = chance((x / TOOTH) as u32 * 31 + side * 977 + tick * 7919);
-        // Slow waves run towards the tip, and teeth sit on them.
-        1.0 + 0.14 * wander(x * 4.0 - self.time * 24.0, side + 1) + 0.46 * (tooth - 0.5)
+    ///
+    /// It's the outline of a heap of flakes: each is steep at both ends, and where
+    /// two of them meet there's a sharp notch. Small teeth sit on top.
+    fn torn(&self, x: f32, side: u32) -> f32 {
+        let x = x - self.time * STREAM;
+        let big = self.flakes(x / 0.50, side + 10, 9.0, [0.72, 1.12], 0.22);
+        let small = self.flakes(x / 0.135, side + 20, 15.0, [0.0, 0.34], 0.60);
+        big.max(THIN) + small
+    }
+
+    /// The highest flake at a place. There's about one for each step of `x`, and
+    /// each is torn anew `pace` times a second, at a moment of its own. `steep` is
+    /// how much of it is slope.
+    fn flakes(&self, x: f32, seed: u32, pace: f32, [low, high]: [f32; 2], steep: f32) -> f32 {
+        let here = x.floor();
+        let flake = |step: f32| {
+            let number = ((here + step) as i32 as u32).wrapping_mul(31).wrapping_add(seed * 977);
+            let life = (self.time * pace + chance(number)) as u32;
+            let roll = |n: u32| chance(number.wrapping_add(life.wrapping_mul(7919) + n * 104_729));
+            let middle = here + step + 0.15 + 0.70 * roll(1);
+            // From -1 at one end to 1 at the other.
+            let far = (x - middle) / (0.42 + 0.38 * roll(2));
+            let slope = 1.0 + 0.24 * (roll(3) - 0.5) * far;
+            let end = ((1.0 - far.abs()) / steep).clamp(0.0, 1.0);
+            (low + (high - low) * roll(4)) * slope * end
+        };
+        [-1.0, 0.0, 1.0].map(flake).into_iter().fold(0.0, f32::max)
     }
 
     pub fn paint(&self, painter: &mut Painter, blade: &BladeView, ink: Ink) {
@@ -135,21 +160,26 @@ impl Blade {
         let spot = |x: f32, y: f32| blade.handle + along * x + across * y;
         // The shorter a charge makes it, the fatter it gets.
         let half = blade.width * (CORE + 0.45 * blade.charge) / 2.0;
-        let bar = |painter: &mut Painter, more: f32, end: f32, ink: Ink| {
-            let teeth = ((end / TOOTH).ceil() as u32).max(2);
-            // Two corners for each tooth, so that it's torn and not wavy.
-            painter.band((0..=teeth * 2).map(|i| {
-                let tooth = (i / 2) as f32 + if i % 2 == 0 { 0.0 } else { 0.72 };
-                let x = 0.05 + (end - 0.05) * (tooth / teeth as f32).min(1.0);
-                // Both ends are blunt, but not cut off.
-                let blunt = ((end - x) / 0.13).min((x + 0.12) / 0.16).clamp(0.0, 1.0);
-                let wide = |side| (half * self.ragged(x, side) + more) * (0.40 + 0.60 * blunt);
-                [(spot(x, wide(0)), ink), (spot(x, -wide(1)), ink)]
-            }));
-        };
         let ink = ink.pure();
-        bar(painter, RIM * (1.0 + blade.charge), long, ink.bright(1.25));
-        bar(painter, 0.0, long - 0.05, ink.mix(WHITE, 0.93).bright(5.0));
+        // Its color: strong at the white, and soft on the way out. It lies on top of
+        // other blades, so that two of them close together never become one.
+        let fade = EDGE * (1.0 + blade.charge);
+        let line = [0.04, 0.35, 0.65, 1.0].map(|share| (spot((long - half) * share, 0.0), 1.0));
+        painter.sheath(&line, half * 0.75, fade, ink.bright(1.25));
+        let steps = ((long / STEP).ceil() as u32).max(2);
+        // Every end is slanted in its own way, and never cut off straight.
+        let tick = (self.time * 9.0) as u32;
+        let slant = [0, 1].map(|side| 0.05 + 0.22 * chance(tick * 2 + side));
+        painter.band((0..=steps).map(|i| {
+            let x = 0.05 + (long - 0.05) * i as f32 / steps as f32;
+            let wide = |side: u32| {
+                let tip = (long - x) / slant[side as usize];
+                let end = tip.min((x + 0.10) / 0.16).clamp(0.0, 1.0);
+                half * self.torn(x, side) * (0.42 + 0.58 * end)
+            };
+            let white = ink.mix(WHITE, 0.95).bright(5.0);
+            [(spot(x, wide(0)), white), (spot(x, -wide(1)), white)]
+        }));
         paint_grip(painter, blade, ink, 0.8);
     }
 }
@@ -175,18 +205,47 @@ pub fn paint_grip(painter: &mut Painter, blade: &BladeView, ink: Ink, power: f32
 mod tests {
     use super::*;
 
+    /// The corners of the white part of a blade that lies on the x axis.
+    fn white(blade: &Blade, view: &BladeView) -> Vec<[f32; 2]> {
+        let mut painter = Painter::default();
+        blade.paint(&mut painter, view, Ink::hex(0x38ff7a));
+        let corners = painter.corners.iter().zip(&painter.colors);
+        let is_white = |ink: &[f32; 4]| ink[..3].iter().all(|part| *part > 4.0);
+        corners.filter(|(_, ink)| is_white(ink)).map(|(at, _)| [at[0], at[1]]).collect()
+    }
+
     #[test]
-    fn the_drawn_blade_ends_where_the_real_one_does() {
-        let view = BladeView { handle: Vec2::X, tip: Vec2::X * 4.0, width: 0.16, charge: 0.0 };
+    fn the_drawn_blade_ends_where_the_real_one_does_and_is_never_much_wider() {
+        let view = BladeView { handle: Vec2::X, tip: Vec2::X * 4.9, width: 0.13, charge: 0.0 };
         let mut blade = Blade::new(3);
-        for _ in 0..40 {
+        let (mut sum, mut count) = (0.0, 0.0);
+        for _ in 0..600 {
             blade.update(&view, 1.0 / 60.0);
-            let mut painter = Painter::default();
-            blade.paint(&mut painter, &view, WHITE);
-            let far = painter.corners.iter().map(|corner| corner[0]).fold(0.0, f32::max);
-            assert!((far - 4.0).abs() < 1.0e-3, "{far}");
-            let wide = painter.corners.iter().map(|corner| corner[1].abs()).fold(0.0, f32::max);
-            assert!((0.13..0.28).contains(&wide), "{wide}");
+            let white = white(&blade, &view);
+            let far = white.iter().map(|at| at[0]).fold(0.0, f32::max);
+            assert!((far - 4.9).abs() < 1.0e-3, "{far}");
+            let wide = white.iter().map(|at| at[1].abs()).fold(0.0, f32::max);
+            assert!((0.15..0.25).contains(&wide), "{wide}");
+            // Away from the ends, which are thinner on purpose.
+            for at in white.iter().filter(|at| (1.3..4.5).contains(&at[0])) {
+                assert!(at[1].abs() > 0.05, "a hole at {at:?}");
+                sum += at[1].abs();
+                count += 1.0;
+            }
         }
+        let share = sum / count / (view.width * CORE / 2.0);
+        assert!((0.95..1.05).contains(&share), "CORE is off by {share}");
+    }
+
+    #[test]
+    fn the_edge_is_torn_and_never_the_same_on_both_sides() {
+        let blade = Blade::new(5);
+        let edge = |side| (0..140).map(move |i| (i as f32 * STEP, side));
+        let [up, down] =
+            [0, 1].map(|side| edge(side).map(|(x, side)| blade.torn(x, side)).collect::<Vec<_>>());
+        let steep = up.windows(2).filter(|pair| (pair[1] - pair[0]).abs() > 0.08).count();
+        assert!((15..90).contains(&steep), "{steep} steep places: a wave has none, noise has all");
+        let apart = up.iter().zip(&down).filter(|(up, down)| (**up - **down).abs() > 0.05).count();
+        assert!(apart > 70, "{apart}");
     }
 }

@@ -215,18 +215,8 @@ impl Painter {
     /// The light around a glowing tube: strong right next to it, with a long soft
     /// tail. `line` has places along the tube and how bright it is there.
     pub fn halo(&mut self, line: &[(Vec2, f32)], reach: f32, ink: Ink) {
-        let [(from, start), .., (to, end)] = *line else { return };
         let ink = ink.light();
-        let across = side(from, to);
-        let ahead = Vec2::new(across.y, -across.x);
-        const TURNS: u32 = 8;
-        // Once around: up one side, around the end, back, and around the start.
-        let mut rim: Vec<(Vec2, Vec2, f32)> = Vec::new();
-        let round = |i: u32| towards(std::f32::consts::PI * i as f32 / TURNS as f32);
-        rim.extend(line.iter().map(|(at, power)| (*at, across, *power)));
-        rim.extend((1..TURNS).map(|i| (to, across * round(i).x + ahead * round(i).y, end)));
-        rim.extend(line.iter().rev().map(|(at, power)| (*at, -across, *power)));
-        rim.extend((1..=TURNS).map(|i| (from, -across * round(i).x - ahead * round(i).y, start)));
+        let rim = around(line);
         // How far out, as a share of the reach, and how much light is left there.
         // Close to what a real light does: twice as far is a quarter as bright.
         const TAIL: [(f32, f32); 7] = [
@@ -242,6 +232,23 @@ impl Painter {
             self.band(rim.iter().map(|(at, out, power)| {
                 [step[0], step[1]]
                     .map(|(far, left)| (*at + *out * far * reach, ink.faded(left * power)))
+            }));
+        }
+    }
+
+    /// A soft skin of color around a bar: all of it up to `solid` meters from the
+    /// line, and then less and less until it's gone after another `fade` meters.
+    pub fn sheath(&mut self, line: &[(Vec2, f32)], solid: f32, fade: f32, ink: Ink) {
+        const FADE: [(f32, f32); 5] =
+            [(0.0, 0.88), (0.13, 0.52), (0.30, 0.21), (0.58, 0.05), (1.0, 0.0)];
+        let rim = around(line);
+        self.band(rim.iter().map(|(at, out, power)| {
+            [0.0, solid].map(|far| (*at + *out * far, ink.faded(FADE[0].1 * power)))
+        }));
+        for step in FADE.windows(2) {
+            self.band(rim.iter().map(|(at, out, power)| {
+                [step[0], step[1]]
+                    .map(|(far, left)| (*at + *out * (solid + far * fade), ink.faded(left * power)))
             }));
         }
     }
@@ -407,6 +414,22 @@ fn sides(radius: f32) -> u32 {
 
 fn spoke(i: u32, sides: u32) -> Vec2 {
     towards(i as f32 / sides as f32 * std::f32::consts::TAU)
+}
+
+/// Once around a line: up one side, around the end, back, and around the start.
+/// Gives places on the line, which way is out there, and the number of that place.
+fn around(line: &[(Vec2, f32)]) -> Vec<(Vec2, Vec2, f32)> {
+    let [(from, start), .., (to, end)] = *line else { return Vec::new() };
+    let across = side(from, to);
+    let ahead = Vec2::new(across.y, -across.x);
+    const TURNS: u32 = 8;
+    let round = |i: u32| towards(std::f32::consts::PI * i as f32 / TURNS as f32);
+    let mut rim = Vec::new();
+    rim.extend(line.iter().map(|(at, power)| (*at, across, *power)));
+    rim.extend((1..TURNS).map(|i| (to, across * round(i).x + ahead * round(i).y, end)));
+    rim.extend(line.iter().rev().map(|(at, power)| (*at, -across, *power)));
+    rim.extend((1..=TURNS).map(|i| (from, -across * round(i).x - ahead * round(i).y, start)));
+    rim
 }
 
 /// Length 1 in the direction of an angle.

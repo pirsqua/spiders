@@ -365,6 +365,12 @@ fn the_feel_file_counts_at_once_and_a_typo_changes_nothing() {
     couch.wait(0.5);
     assert_eq!(couch.session().game.data().hash(), first);
     assert!(couch.session().problem.is_none());
+    // The camera moves differently at once, but it's still the same match.
+    let closest = couch.session().game.data().camera.closest;
+    couch.change_feel("closest    = ", "closest = 2");
+    couch.wait(0.5);
+    assert!(couch.session().game.data().camera.closest > closest);
+    assert_eq!(couch.session().game.data().hash(), first);
 }
 
 /// Pictures on both computers in turn, until something has happened.

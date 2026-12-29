@@ -145,6 +145,7 @@ pub fn show(
         words: (&words, sign_colors(whose)),
         needed,
         aspect: window.width() / window.height().max(1.0),
+        camera: &session.game.data().camera,
         seconds,
         real_seconds: clock.seconds.min(0.1),
         hide_fighters: options.hide_fighters,

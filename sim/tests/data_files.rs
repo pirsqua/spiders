@@ -106,6 +106,27 @@ fn different_data_has_a_different_hash() {
 }
 
 #[test]
+fn everyone_may_have_their_own_camera() {
+    let data = GameData::from_files(&real_files()).unwrap();
+    // It can't change a match, so an online match starts with any camera.
+    let other = with_change("feel.toml", "closest    = ", "closest = 2");
+    let other = other.unwrap();
+    assert_ne!(other.camera.closest, data.camera.closest);
+    assert_eq!(other.hash(), data.hash());
+
+    // Older replays hold a feel file without one.
+    let mut files = real_files();
+    let text = &mut files.iter_mut().find(|(name, _)| name == "feel.toml").unwrap().1;
+    text.truncate(text.find("[camera]").unwrap());
+    assert_eq!(GameData::from_files(&files).unwrap().hash(), data.hash());
+
+    // Mistakes are found like everywhere else.
+    let error = with_change("feel.toml", "closest ", "closets ").unwrap_err();
+    assert!(error.line.is_some() && error.message.contains("closets"), "{error}");
+    assert!(with_change("feel.toml", "closest    = ", "closest = -").is_err());
+}
+
+#[test]
 fn a_match_needs_a_map_spiders_and_room() {
     let data = data(MAP, "");
     let error = |config| Sim::new(&config, &data).err().expect("should be refused").0;

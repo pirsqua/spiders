@@ -600,7 +600,7 @@ mod tests {
         effects.fireworks(Colors { body: ink, blade: ink });
         assert!(effects.flashes.is_empty());
         let mut lens = Lens::default();
-        lens.update(&[], room, 1.6, 0.1);
+        lens.update(&[], true, room, 1.6, 0.1, &sim::CameraFeel::default());
         for _ in 0..50 {
             effects.set_off(&lens, 1.0 / 60.0);
             effects.update(&walls, &haze, room, 1.0 / 60.0);

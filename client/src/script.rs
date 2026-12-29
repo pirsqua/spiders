@@ -226,6 +226,7 @@ impl OnScreen<'_> {
             words: (&words, sign_colors(whose)),
             needed,
             aspect: self.aspect,
+            camera: &session.game.data().camera,
             seconds,
             real_seconds: seconds,
             hide_fighters: false,
@@ -239,7 +240,7 @@ impl OnScreen<'_> {
         let session = &mut *self.session;
         session.stage_is_new = false;
         let (view, room) = (session.shown().view(), session.shown().sim().room());
-        session.stage.settle(&view, room);
+        session.stage.settle(&view, room, &session.game.data().camera);
     }
 
     /// Another match comes onto the screen.

@@ -218,6 +218,7 @@ reach      = 0.85     # how far the legs can grab, from the middle of the body
 
 - **One feel file.** The blade's weight, length and strength live there too, under `[blade]`, so you never tune in two places.
 - **Hot reload.** Save the file and the running offline game picks it up on the next frame. A typo leaves the old values in place and shows the error.
+- **The camera is only for you.** Its numbers are under `[camera]` in the same file. The sim checks them for mistakes and then ignores them, and they don't count for the hash. So two friends with different cameras can play online, and old replays, whose feel file has no `[camera]`, still open. Whoever watches a replay sees it with their own camera.
 - **Reloads are recorded.** A replay stores the new values and the frame they arrived on, so a tuning session replays correctly.
 - **Everything has a hash.** The hash of the data travels with online matches and replays. Comments and spaces don't change it, only values do.
 - **Tests use their own frozen copy** of the feel file and the map, so tuning never breaks a test.
@@ -242,6 +243,21 @@ On 28 December 2026 I measured SpiderHeck's movement in public clips, frame by f
 **The blade** is 3.9 m long and starts 1.3 m from the middle of the body, so it reaches 5.2 m. On the screen that's 1.6 times as long as a spider is wide with its legs, about the same as in pictures of SpiderHeck. What follows from it: whoever gets closer than about 0.9 m is too close for the blade to hit, near a wall or a platform the blade leans away from further out, and no two places to start may be closer than 7 m (`sim/tests/start.rs`). It weighs less and gets a stronger push than the shorter one had, so a quarter turn still takes 0.2 s, and matches between bots take as long as before.
 
 The clips don't show everything. The charged leap comes from a player's guide that gives the rule but no number, so **its numbers are guesses**: how long a full charge takes and how fast it throws the spider. That a web lasts at least a quarter of a second is from the same guide. The guide also says that the wait between webs grows in the air there. Ours doesn't, on purpose.
+
+### Where the camera's numbers come from
+
+On 29 December 2026 I measured SpiderHeck's camera, too: 5.5 seconds of a duel, picture by picture, and a few moments of a match between four. Its picture is as high as the two fighters are apart, plus about 18 bw above and below, and it's never more than a tenth of a second behind that. That's why it seems to breathe with the fight.
+
+| | SpiderHeck | Ours |
+|---|---|---|
+| Width of the picture in a duel | 61 to 97 bw | 24 to 64 bw, because our room is smaller |
+| Widest compared with closest | 1.6 times | 2.7 times |
+| Fastest zoom in, in a normal fight | 94% per second | 93% |
+| Fastest zoom out, in a normal fight | 103% per second | 162% |
+| Changes of direction | 1 per second | 0.55 |
+| Somebody partly outside of the picture | seen once | never |
+
+Where ours is different, that's on purpose. Theirs let somebody hang half over the edge once, and ours never may. In our small room a long blade needs half of the height, so spiders cross the picture faster, and the camera has to be quicker on its way out. To make up for that it looks ahead, moves only the edge where something happens, and is calmer on its way in.
 
 ## 6. Extensions we design for now
 
@@ -568,7 +584,7 @@ The other files:
 - `sparks.rs` has the sparks: how they fly, bounce, cool down and shine. There are never more than 480 at once, and the oldest ones go first.
 - `effects.rs` has flashes, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
 - `walls.rs`, `lamps.rs` and `valley.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
-- `lens.rs` is the camera. It moves in when the spiders are close together, never loses one that stands, not even when a round starts, and shakes.
+- `lens.rs` is the camera. It breathes with the fight: about 15 meters wide when two spiders fight close together near a wall, and the whole room when they fly apart. **Everybody who stands is in the picture with their whole blade, always**, with 1 to 4 players and on any screen. Only the walls of the room may cut one off. Each edge of the picture follows the fight for itself, so when one spider flies off, the other sides stay calm. It looks half a second ahead of fast spiders, but not through walls, so that it opens before they get there. It keeps most of a blade's reach free on every side, because a picture that follows every swing would never rest. Every edge follows in two steps, so it starts and ends softly and never shoots past. After a knockout it stands still for half a second and then moves in on whoever is left. A round begins with a look at the whole room. Hard hits shake it, but never so far that a blade leaves the picture. All its numbers are under `[camera]` in the feel file.
 - `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The words are wide capitals like on an old screen, a bit out of register, with a soft light around them. Every upright stroke is 4 steps of the grid wide, every flat one 4 high, and slanted ones come as close to that as the grid allows. The letters lean, but the line is level like the platforms. The words come and go in a quarter of a second of static. When somebody wins, the letters slam in one after the other instead, give way a little, and a gleam runs along the line. The words before a round stand below the crossbeam, where no blade reaches from any place to start. All letters of a win are down two thirds of a second after the first one shows up, and then they stand still, because they have to be easy to read. They have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one.
 
 Painting one picture takes about 1 ms on average with four spiders fighting on a small test machine, and one in a hundred takes up to 3 ms. In the busiest moments, with hundreds of sparks, it's a list of about 17,000 corners. Handing it to Bevy adds 0.3 ms or a bit more. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.

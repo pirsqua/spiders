@@ -22,6 +22,11 @@ pub struct GameData {
     pub spiders: BTreeMap<String, SpiderType>,
     pub weapons: BTreeMap<String, WeaponType>,
     pub maps: BTreeMap<String, Map>,
+    /// How the camera moves, from `[camera]` in the feel file. The sim never uses
+    /// it, and it doesn't count for the hash, because a camera can't change a
+    /// match. So everyone may have their own.
+    #[serde(skip)]
+    pub camera: CameraFeel,
     /// The files that all of this comes from, for replays. They don't count for
     /// the hash, because comments and spaces don't change a match.
     #[serde(skip)]
@@ -139,6 +144,40 @@ pub struct RoundRules {
     pub end_delay: f32,
 }
 
+/// How the camera follows the fight. Only the client uses it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CameraFeel {
+    pub closest: f32,
+    pub air: f32,
+    pub swing: f32,
+    pub ahead: f32,
+    pub fast: f32,
+    pub wider: f32,
+    pub closer: f32,
+    pub wait: f32,
+    pub rest: f32,
+    pub calm: f32,
+}
+
+/// For a feel file without a `[camera]`, like the ones in older replays.
+impl Default for CameraFeel {
+    fn default() -> Self {
+        CameraFeel {
+            closest: 13.0,
+            air: 0.6,
+            swing: 0.85,
+            ahead: 0.5,
+            fast: 8.0,
+            wider: 0.2,
+            closer: 0.4,
+            rest: 0.1,
+            wait: 0.5,
+            calm: 1.2,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SpiderType {
     pub name: String,
@@ -223,13 +262,14 @@ impl GameData {
             .iter()
             .find(|(path, _)| path.as_ref() == "feel.toml")
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
-        let (feel, round) = read_feel_file(feel_file.1.as_ref())?;
+        let (feel, round, camera) = read_feel_file(feel_file.1.as_ref())?;
 
         let mut data = GameData {
             round,
             spiders: BTreeMap::new(),
             weapons: BTreeMap::new(),
             maps: BTreeMap::new(),
+            camera,
             files: alloc::vec![("feel.toml".into(), feel_file.1.as_ref().into())],
         };
         for (path, text) in files {
@@ -278,7 +318,7 @@ fn read<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, DataError> {
 }
 
 /// The feel file, still as a table so that spiders can put changes on top.
-fn read_feel_file(text: &str) -> Result<(Table, RoundRules), DataError> {
+fn read_feel_file(text: &str) -> Result<(Table, RoundRules, CameraFeel), DataError> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct FeelFile {
@@ -289,20 +329,25 @@ fn read_feel_file(text: &str) -> Result<(Table, RoundRules), DataError> {
         web: WebFeel,
         blade: BladeFeel,
         round: RoundRules,
+        #[serde(default)]
+        camera: CameraFeel,
     }
     const FILE: &str = "feel.toml";
     // Reading it straight from the text first gives errors with line numbers.
-    let FeelFile { body, crawl, jump, air, web, blade, round } = read(FILE, text)?;
+    let FeelFile { body, crawl, jump, air, web, blade, round, camera } = read(FILE, text)?;
     check_feel(FILE, &Feel { body, crawl, jump, air, web, blade })?;
     if round.wins_needed == 0 {
         return Err(DataError::new(FILE, "[round] wins_needed must be at least 1"));
     }
     check_range(FILE, "round", "start_delay", round.start_delay, 0.0, 60.0)?;
     check_range(FILE, "round", "end_delay", round.end_delay, 0.0, 60.0)?;
+    check_camera(FILE, &camera)?;
 
     let mut table: Table = read(FILE, text)?;
+    // A spider can't have its own rules or its own camera.
     table.remove("round");
-    Ok((table, round))
+    table.remove("camera");
+    Ok((table, round, camera))
 }
 
 fn read_spider(file: &str, text: &str, base: &Table) -> Result<SpiderType, DataError> {
@@ -427,6 +472,25 @@ fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
     ];
     for (section, name, value, min, max) in checks {
         check_range(file, section, name, value, min, max)?;
+    }
+    Ok(())
+}
+
+fn check_camera(file: &str, camera: &CameraFeel) -> Result<(), DataError> {
+    let checks = [
+        ("closest", camera.closest, 1.0, 1_000.0),
+        ("air", camera.air, 0.0, 100.0),
+        ("swing", camera.swing, 0.0, 1.0),
+        ("ahead", camera.ahead, 0.0, 2.0),
+        ("fast", camera.fast, 0.0, 200.0),
+        ("wider", camera.wider, 0.0, 10.0),
+        ("closer", camera.closer, 0.0, 10.0),
+        ("wait", camera.wait, 0.0, 10.0),
+        ("rest", camera.rest, 0.0, 10.0),
+        ("calm", camera.calm, 0.0, 10.0),
+    ];
+    for (name, value, min, max) in checks {
+        check_range(file, "camera", name, value, min, max)?;
     }
     Ok(())
 }

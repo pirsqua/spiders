@@ -6,7 +6,7 @@ use crate::effects::Effects;
 use crate::haze::Haze;
 use crate::heads::head_of;
 use crate::lamps::Lamp;
-use crate::lens::Lens;
+use crate::lens::{Lens, Spot};
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
@@ -15,7 +15,7 @@ use crate::sparks::{Burst, METAL};
 use crate::spider::{Body, Colors};
 use crate::valley::Valley;
 use crate::walls::Walls;
-use sim::{Event, EventKind, Phase, SolidView, SpiderView, Vec2, View};
+use sim::{CameraFeel, Event, EventKind, Phase, SolidView, SpiderView, Vec2, View};
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 /// The light of steel on steel.
@@ -74,6 +74,9 @@ struct Memory {
     power: f32,
     /// Seconds since its blade last met another one.
     quiet: f32,
+    /// The furthest that the tip of its blade was from its middle. Charging makes
+    /// a blade shorter, but only for a moment.
+    longest: f32,
     /// It went down for good, and its legs are gone.
     broken: bool,
 }
@@ -93,6 +96,7 @@ pub struct Scene<'a> {
     pub needed: u32,
     /// Width of the window divided by its height.
     pub aspect: f32,
+    pub camera: &'a CameraFeel,
     /// Time since the last picture, 0 while the game is paused.
     pub seconds: f32,
     /// The same, but it also goes on during a pause.
@@ -132,7 +136,7 @@ impl Stage {
 
     /// After a jump in time: nothing that flew around or trembled a moment ago
     /// belongs here, and whoever is down is down already.
-    pub fn settle(&mut self, view: &View, room: Vec2) {
+    pub fn settle(&mut self, view: &View, room: Vec2, camera: &CameraFeel) {
         self.effects.clear();
         self.memories.clear();
         // Half a second of standing still, so that every leg finds its place.
@@ -142,9 +146,24 @@ impl Stage {
         for (memory, spider) in self.memories.iter_mut().zip(&view.spiders) {
             memory.broken = spider.limp;
         }
-        let standing = view.spiders.iter().filter(|spider| !spider.limp);
-        let spots: Vec<Vec2> = standing.map(|spider| spider.at).collect();
-        self.lens.update(&spots, room, self.lens.aspect, 2.0);
+        // Long enough for the camera to be where it wants to be.
+        self.lens.start_over();
+        self.look(view, room, self.lens.aspect, 30.0, camera);
+    }
+
+    /// Moves the camera on.
+    fn look(&mut self, view: &View, room: Vec2, aspect: f32, seconds: f32, camera: &CameraFeel) {
+        let spot = |(spider, memory): (&SpiderView, &Memory)| {
+            // Where it's going, but not through a wall.
+            let way = spider.velocity.normalize_or_zero();
+            let far = (spider.velocity.length() - camera.fast).max(0.0) * camera.ahead;
+            let soon = spider.at + way * self.walls.distance(spider.at, way, far);
+            Spot { at: spider.at, soon, tip: spider.blade.tip, reach: memory.longest }
+        };
+        let all = view.spiders.iter().zip(&self.memories);
+        let spots: Vec<Spot> = all.filter(|(spider, _)| !spider.limp).map(spot).collect();
+        let is_fight = view.phase == Phase::Fight;
+        self.lens.update(&spots, is_fight, room, aspect, seconds, camera);
     }
 
     fn react_to(&mut self, event: EventKind, view: &View) {
@@ -159,6 +178,7 @@ impl Stage {
         match event {
             EventKind::RoundStarted { .. } => {
                 self.memories.clear();
+                self.lens.start_over();
                 effects.clear();
                 for (i, spider) in view.spiders.iter().enumerate() {
                     let ink = colors_of(i).body;
@@ -277,11 +297,8 @@ impl Stage {
         self.haze.update(seconds);
         self.effects.set_off(&self.lens, seconds);
         self.effects.update(&self.walls, &self.haze, room, seconds);
-        let standing = view.spiders.iter().filter(|spider| !spider.limp);
-        let spots: Vec<Vec2> = standing.map(|spider| spider.at).collect();
-        self.lens.update(&spots, room, scene.aspect, seconds);
-        let over = matches!(view.phase, Phase::RoundOver { .. } | Phase::MatchOver { .. });
-        let entrance = match over {
+        self.look(view, room, scene.aspect, seconds, scene.camera);
+        let entrance = match is_over(view) {
             // First you see who got hit, and then you read who won.
             true => Entrance { wait: 0.3, slams: true, down: 0.165 },
             // Below the crossbeam, where no blade reaches from any place to start.
@@ -403,6 +420,7 @@ impl Stage {
                     charge,
                     power: 0.0,
                     quiet: BREATH,
+                    longest: 0.0,
                     broken: false,
                 });
             }
@@ -419,6 +437,9 @@ impl Stage {
             memory.body.update(spider, &self.walls, seconds);
             memory.charge.update(spider, seconds);
             memory.quiet += seconds;
+            if !spider.limp {
+                memory.longest = memory.longest.max(spider.blade.tip.distance(spider.at));
+            }
             // It flares up at once and calms down slowly.
             let swing = (memory.body.tip_speed() - spider.velocity).length();
             let wanted = ((swing - SWING[0]) / (SWING[1] - SWING[0])).clamp(0.0, 1.0);
@@ -596,11 +617,17 @@ fn owner(view: &View, spider: usize) -> usize {
     view.players.iter().position(|player| player.spider == Some(spider)).unwrap_or(spider)
 }
 
+/// Whether the round is decided.
+fn is_over(view: &View) -> bool {
+    matches!(view.phase, Phase::RoundOver { .. } | Phase::MatchOver { .. })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::files::DataFolder;
     use crate::game::versus;
+    use harness::bots::Bot;
     use sim::Sim;
 
     /// Two spiders that stand somewhere, and what the drawing knows about them.
@@ -608,8 +635,54 @@ mod tests {
         let data = DataFolder::find().unwrap().read().unwrap();
         let sim = Sim::new(&versus(2, 1), &data).unwrap();
         let mut stage = Stage::default();
-        stage.settle(&sim.view(), sim.room());
+        stage.settle(&sim.view(), sim.room(), &data.camera);
         (stage, sim.view())
+    }
+
+    /// The first rule of the camera, in real fights: everybody who stands and
+    /// their whole blade are in the picture, in every single one, also while it
+    /// shakes. Only what's behind a wall of the room may be cut off.
+    #[test]
+    fn no_blade_ever_leaves_the_picture() {
+        let data = DataFolder::find().unwrap().read().unwrap();
+        for (players, seed, aspect, strip) in [
+            (1, 1, 1.6, 0.064),
+            (2, 2, 16.0 / 9.0, 0.0),
+            (2, 3, 21.0 / 9.0, 0.064),
+            (4, 4, 1.6, 0.128),
+        ] {
+            let mut sim = Sim::new(&versus(players, seed), &data).unwrap();
+            let room = sim.room();
+            let mut bots: Vec<Bot> = (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
+            let mut stage = Stage { walls: Walls::new(&sim.solids(), room), ..Stage::default() };
+            stage.lens.wants_free = strip;
+            for _ in 0..60 * 25 {
+                let view = sim.view();
+                let inputs: Vec<_> =
+                    bots.iter_mut().enumerate().map(|(i, bot)| bot.next(&view, i)).collect();
+                sim.step(&inputs);
+                let view = sim.view();
+                stage.react(sim.events(), &view);
+                stage.remember(&view, &[], 1.0 / 60.0);
+                stage.look(&view, room, aspect, 1.0 / 60.0, &data.camera);
+
+                let (shaken, turned) = stage.lens.shaken();
+                let size = stage.lens.size();
+                let low = Vec2::new(-size.x / 2.0, size.y * (stage.lens.free - 0.5));
+                for spider in view.spiders.iter().filter(|spider| !spider.limp) {
+                    for spot in [spider.at, spider.blade.tip] {
+                        let place = towards(-turned).rotate(spot - stage.lens.center - shaken);
+                        let is_in = place.cmpge(low) & place.cmple(size / 2.0);
+                        let is_behind_a_wall = spot.abs().cmpgt(room / 2.0);
+                        assert!(
+                            (is_in | is_behind_a_wall).all(),
+                            "frame {} of seed {seed}: {spot} is at {place} in {size}",
+                            view.frame
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

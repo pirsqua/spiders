@@ -27,8 +27,8 @@ mod weapons;
 mod world;
 
 pub use data::{
-    AirFeel, BladeFeel, BodyFeel, CrawlFeel, DataError, DataFiles, Feel, GameData, JumpFeel, Map,
-    RoundRules, Solid, SpiderType, WeaponKind, WeaponType, WebFeel,
+    AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel, GameData,
+    JumpFeel, Map, RoundRules, Solid, SpiderType, WeaponKind, WeaponType, WebFeel,
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};

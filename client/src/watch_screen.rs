@@ -177,7 +177,8 @@ pub fn play(session: &mut Session, seconds: f32) {
     if std::mem::take(&mut session.stage_is_new) {
         events.retain(|event| matches!(event.kind, sim::EventKind::RoundStarted { .. }));
     } else if watching.take_jump() {
-        session.stage.settle(&watching.view(), watching.sim().room());
+        let camera = &session.game.data().camera;
+        session.stage.settle(&watching.view(), watching.sim().room(), camera);
     }
     let view = watching.view();
     session.stage.react(&events, &view);

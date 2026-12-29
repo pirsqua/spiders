@@ -80,3 +80,19 @@ leap          = 14.0  # speed that a full charge gives, where the blade points
 wins_needed = 5       # rounds to win the match
 start_delay = 1.0     # seconds before anyone can move
 end_delay   = 2.0     # seconds after a round is decided
+
+# The camera only changes what you see, never the match. So everyone can have
+# their own values here, online too. Whoever still stands is always in the
+# picture, with their whole blade.
+[camera]
+closest    = 13.0     # it never shows less than this from left to right
+air        = 0.6      # room to leave around spiders and blades
+swing      = 0.85     # share of a blade's reach to keep free on every side, for
+                      # when it swings there. Lower is closer, 1 is calmest
+ahead      = 0.5      # seconds it looks ahead, to where a fast spider will be
+fast       = 8.0      # only what a spider is faster than this counts for that
+wider      = 0.2      # seconds it's behind when it has to show more
+closer     = 0.4      # and when it can move in. Lower is livelier and less calm
+rest       = 0.1      # seconds it stands before it moves in, against back and forth
+wait       = 0.5      # the same after a knockout, so that nobody misses it
+calm       = 1.2      # like closer, before a round starts and once it's decided

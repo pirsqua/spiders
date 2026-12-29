@@ -10,7 +10,7 @@ use crate::lens::Lens;
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
-use crate::sign::{Score, Sign, paint_score};
+use crate::sign::{Entrance, Score, Sign, paint_score};
 use crate::spider::{Body, Colors};
 use crate::valley::Valley;
 use crate::walls::Walls;
@@ -267,10 +267,14 @@ impl Stage {
         let standing = view.spiders.iter().filter(|spider| !spider.limp);
         let spots: Vec<Vec2> = standing.map(|spider| spider.at).collect();
         self.lens.update(&spots, room, scene.aspect, seconds);
-        // First you see who got hit, and then you read who won.
         let over = matches!(view.phase, Phase::RoundOver { .. } | Phase::MatchOver { .. });
-        let wait = if over { 0.3 } else { 0.0 };
-        self.sign.update(scene.words.0, scene.words.1, wait, over, scene.real_seconds);
+        let entrance = match over {
+            // First you see who got hit, and then you read who won.
+            true => Entrance { wait: 0.3, slams: true, down: 0.165 },
+            // Below the crossbeam, where no blade reaches from any place to start.
+            false => Entrance { wait: 0.0, slams: false, down: 0.61 },
+        };
+        self.sign.update(scene.words.0, scene.words.1, entrance, scene.real_seconds);
 
         let mut lamps = std::mem::take(&mut self.lamps);
         lamps.clear();

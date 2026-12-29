@@ -202,6 +202,17 @@ fn lay_out(line: &str) -> (Vec<(Glyph, f32)>, f32) {
     (letters, end)
 }
 
+/// How words come, and where they stand.
+#[derive(Copy, Clone, Default)]
+pub struct Entrance {
+    /// Seconds before they come.
+    pub wait: f32,
+    /// Somebody won, so the letters slam in.
+    pub slams: bool,
+    /// How far down the screen their middle is, from 0 to 1.
+    pub down: f32,
+}
+
 /// Words that come out of static or slam in, stand there, and break up again.
 #[derive(Default)]
 pub struct Sign {
@@ -211,20 +222,17 @@ pub struct Sign {
     age: f32,
     /// How long ago its time was over.
     off: f32,
-    /// Somebody won, so the letters slam in.
-    slams: bool,
+    entrance: Entrance,
 }
 
 impl Sign {
-    /// New words wait for so many seconds before they come. They slam in when
-    /// it's a `win`.
-    pub fn update(&mut self, words: &str, colors: Colors, wait: f32, win: bool, seconds: f32) {
+    pub fn update(&mut self, words: &str, colors: Colors, entrance: Entrance, seconds: f32) {
         self.age += seconds;
         if words.is_empty() {
             self.off += seconds;
         } else if self.words != words || self.off > 0.0 {
             let (words, colors) = (words.into(), Some(colors));
-            *self = Sign { words, colors, age: -wait, off: 0.0, slams: win };
+            *self = Sign { words, colors, age: -entrance.wait, off: 0.0, entrance };
         }
     }
 
@@ -237,13 +245,14 @@ impl Sign {
         let mut lines = self.words.lines();
         let Some(first) = lines.next() else { return };
         let (letters, long) = lay_out(first);
-        let at = top - Vec2::Y * size.y * 0.165;
+        let Entrance { slams, down, .. } = self.entrance;
+        let at = top - Vec2::Y * size.y * down;
         let unit = (size.y * 0.115 / HIGH).min(size.x * 0.80 / long);
-        let line = Line { letters, long, at, unit, wait: 0.0, slams: self.slams };
+        let line = Line { letters, long, at, unit, wait: 0.0, slams };
         self.paint_line(painter, &line);
         // A second line stands under the end of the first one, and comes once
         // that's there.
-        let wait = if self.slams { line.falls_at(line.letters.len()) } else { SECOND };
+        let wait = if slams { line.falls_at(line.letters.len()) } else { SECOND };
         if let Some(second) = lines.next() {
             let (letters, short) = lay_out(second);
             let small = unit * 0.42;
@@ -552,6 +561,7 @@ mod tests {
     fn a_sign_comes_and_goes() {
         let ink = Colors { body: Ink(1.0, 0.5, 0.0, 1.0), blade: Ink(0.0, 0.2, 1.0, 1.0) };
         let mut sign = Sign::default();
+        let entrance = Entrance { wait: 0.2, slams: false, down: 0.5 };
         let shows = |sign: &Sign| {
             let mut painter = Painter::default();
             sign.paint(&mut painter, Vec2::ZERO, Vec2::new(16.0, 9.0));
@@ -559,15 +569,15 @@ mod tests {
         };
         assert!(!shows(&sign));
         for _ in 0..60 {
-            sign.update("Round 1", ink, 0.2, false, 1.0 / 60.0);
+            sign.update("Round 1", ink, entrance, 1.0 / 60.0);
         }
         assert!(shows(&sign));
         for _ in 0..60 {
-            sign.update("", ink, 0.0, false, 1.0 / 60.0);
+            sign.update("", ink, Entrance::default(), 1.0 / 60.0);
         }
         assert!(!shows(&sign));
-        sign.update("Round 1", ink, 0.2, false, 1.0);
-        sign.update("Round 1", ink, 0.2, false, 1.0);
+        sign.update("Round 1", ink, entrance, 1.0);
+        sign.update("Round 1", ink, entrance, 1.0);
         assert!(shows(&sign));
     }
 

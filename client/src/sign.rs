@@ -11,14 +11,17 @@ const BLACK: Ink = Ink::hex(0x030208);
 
 /// Height of a letter on its grid.
 const HIGH: f32 = 20.0;
+/// Upright strokes look thinner than flat ones of the same width, so everything
+/// is a bit wider than it's drawn.
+const WIDER: f32 = 1.07;
 /// How far the letters lean over, for each step up.
 const LEAN: f32 = 0.12;
 /// The way a line runs: slightly up.
 const TILT: Vec2 = Vec2::new(0.9986, 0.0523);
 /// White space between two letters, on average.
-const SPACING: f32 = 2.4;
+const SPACING: f32 = 3.0;
 /// Width of a space.
-const SPACE: f32 = 8.0;
+const SPACE: f32 = 9.0;
 
 /// Seconds of static when a word comes, and how much later a second line does.
 const COMES: f32 = 0.26;
@@ -32,61 +35,47 @@ const LEAVES: f32 = 0.20;
 /// their corners cut off at the top left and the bottom right.
 fn drawing(letter: char) -> &'static str {
     match letter.to_ascii_uppercase() {
-        'A' => "00 60 65 95 90 f0 fk 5k 0f, 69 6f 9f 99",
-        'B' => "00 c0 f3 f8 da fc fh ck 0k, 65 68 98 95, 6c 6f 9f 9c",
-        'C' => "00 b0 f4 f8 98 95 65 6f 9f 9c fc fk 4k 0g",
-        'D' => "00 b0 f4 fg bk 0k, 65 6f 8f 9e 96 85",
-        'E' => "00 b0 d2 d5 65 68 b8 bc 6c 6f df dk 0k",
-        'F' => "00 60 67 b7 bb 6b 6f df dk 0k",
-        'G' => "00 b0 f4 fb 8b 88 98 95 65 6f 9f 9e fe fk 4k 0g",
-        'H' => "00 60 68 98 90 f0 fk 9k 9d 6d 6k 0k",
-        'I' => "00 60 6k 0k",
-        'J' => "00 90 d4 dk 7k 75 05",
-        'K' => "00 60 66 77 a0 g0 bb gk 9k 6d 6k 0k",
-        'L' => "00 a0 d3 d5 65 6k 0k",
-        'M' => "00 60 6a 94 d4 ga g0 m0 mk fk bc 7k 0k",
-        'N' => "00 60 6a b0 h0 hk bk ba 6k 0k",
-        'O' => "00 b0 f4 fk 4k 0g, 65 6f 9f 95",
-        'P' => "00 60 66 c6 f9 fh ck 0k, 6b 6f 9f 9b",
-        'Q' => "00 80 a2 b0 h0 f4 fk 4k 0g, 65 6f 9f 95",
-        'R' => "00 60 67 87 90 g0 e8 fa fh ck 0k, 6c 6f 9f 9c",
-        'S' => "00 b0 f4 fc 6c 6f ff fk 4k 0g 08 98 95 05",
-        'T' => "50 b0 bf gf gk 0k 0f 5f",
-        'U' => "00 b0 f4 fk 9k 95 65 6k 0k",
-        'V' => "50 b0 gk ak 88 6k 0k",
-        'W' => "30 90 cb f0 l0 ok ik h8 ef af 78 6k 0k",
-        'X' => "00 70 96 b0 i0 da ik bk 9e 7k 0k 5a",
-        'Y' => "60 c0 c7 ik bk 9d 7k 0k 67",
-        'Z' => "00 f0 f5 75 ff fk 0k 0f 8f 05",
-        '0' => "00 b0 f4 fk 4k 0g, 65 6f 9f 95",
-        '1' => "30 90 9k 4k 0g 0b 3b",
-        '2' => "00 f0 f5 65 68 b8 fc fk 4k 0g 0f 9f 9c 4c 08",
-        '3' => "00 b0 f4 f8 da fc fk 0k 0f 9f 9c 4c 48 98 95 05",
-        '4' => "90 f0 fk 9k 9c 6c 6k 0k 07 97",
-        '5' => "00 b0 f4 fc 6c 6f ff fk 0k 08 98 95 05",
-        '6' => "00 b0 f4 fc 6c 6f ff fk 4k 0g, 65 68 98 95",
-        '7' => "30 90 ff fk 0k 0f 8f",
-        '8' => "00 b0 f4 f8 da fc fk 4k 0g 0c 2a 08, 65 68 98 95, 6c 6f 9f 9c",
-        '9' => "00 b0 f4 fk 4k 0g 08 98 95 05, 6c 6f 9f 9c",
-        '!' => "17 57 6k 0k, 00 60 65 05",
-        '.' => "00 50 55 05",
-        '-' => "08 a8 ad 0d",
+        'A' => "00 40 46 c6 c0 g0 gg ck 4k 0g, 4a 4f 5g bg cf ca",
+        'B' => "00 d0 g3 g8 ea fc fh ck 0k, 44 48 c8 c4, 4c 4g bg bc",
+        'C' => "00 c0 f3 f7 b7 b4 44 4g bg bd fd fk 3k 0h",
+        'D' => "00 c0 g4 gg ck 0k, 44 4g ag ce c6 a4",
+        'E' => "00 e0 e4 44 48 c8 cc 4c 4g eg ek 0k",
+        'F' => "00 40 47 c7 cb 4b 4g eg ek 0k",
+        'G' => "00 d0 g3 gb 8b 87 c7 c4 44 4g gg gk 3k 0h",
+        'H' => "00 40 48 c8 c0 g0 gk ck cc 4c 4k 0k",
+        'I' => "00 40 4k 0k",
+        'J' => "00 b0 e3 ek ak a4 44 47 07",
+        'K' => "00 40 48 68 b0 g0 9a gk bk 6c 4c 4k 0k",
+        'L' => "00 d0 d4 44 4k 0k",
+        'M' => "00 40 4d a6 gd g0 k0 kk fk ad 5k 0k",
+        'N' => "00 40 4d c0 g0 gk ck c8 5k 0k",
+        'O' => "00 d0 g3 gk 3k 0h, 44 4g cg c4",
+        'P' => "00 40 46 d6 g9 gh dk 0k, 4a 4g cg ca",
+        'Q' => "00 k0 k4 g4 gk 3k 0h, 44 4g cg c4",
+        'R' => "00 40 47 77 b0 g0 c7 d7 ga gh dk 0k, 4b 4g cg cb",
+        'S' => "00 c0 f3 fc 4c 4g fg fk 3k 0h 08 b8 b4 04",
+        'T' => "60 a0 ag gg gk 0k 0g 6g",
+        'U' => "00 d0 g3 gk ck c4 44 4k 0k",
+        'V' => "70 b0 ik dk 97 5k 0k",
+        'W' => "30 80 ca g0 l0 ok kk i6 eg ag 66 4k 0k",
+        'X' => "00 50 85 b0 g0 ba gk bk 8f 5k 0k 5a",
+        'Y' => "60 a0 a8 gk bk 8d 5k 0k 68",
+        'Z' => "00 f0 f4 54 fg fk 0k 0g ag 04",
+        '0' => "00 c0 f3 fk 3k 0h, 44 4g bg b4",
+        '1' => "40 80 8k 4k 0g 0b 4f",
+        '2' => "00 f0 f4 44 48 c8 fb fk 0k 0g bg bc 3c 09",
+        '3' => "00 c0 f3 f8 da fc fk 0k 0g bg bc 3c 38 b8 b4 04",
+        '4' => "b0 f0 fk bk bb 4b 4k 0k 07 b7",
+        '5' => "00 c0 f3 fc 4c 4g fg fk 0k 08 b8 b4 04",
+        '6' => "00 c0 f3 fc 4c 4g fg fk 3k 0h, 44 48 b8 b4",
+        '7' => "40 80 fg fk 0k 0g ag",
+        '8' => "00 c0 f3 f8 da fc fk 3k 0h 0c 2a 08, 44 48 b8 b4, 4c 4g bg bc",
+        '9' => "00 c0 f3 fk 3k 0h 08 b8 b4 04, 4c 4g bg bc",
+        '!' => "17 37 4k 0k, 00 40 44 04",
+        '.' => "00 40 44 04",
+        '-' => "08 a8 ac 0c",
         _ => "",
     }
-}
-
-/// Makes a heavy letter lighter and wider: strokes get thinner, and the room
-/// between them grows. That's what turns it from a poster into a machine.
-fn widen(at: Vec2, wide: f32) -> Vec2 {
-    let stretch = |x: f32, all: f32, stroke: f32, thin: f32, more: f32| {
-        if all < stroke * 2.0 {
-            return x * thin;
-        }
-        let inside = (x - stroke).clamp(0.0, all - stroke * 2.0);
-        let outside = x.min(stroke) + (x - (all - stroke)).max(0.0);
-        outside * thin + inside * (1.0 + more / (all - stroke * 2.0).max(1.0))
-    };
-    Vec2::new(stretch(at.x, wide, 6.0, 0.72, 5.5), stretch(at.y, HIGH, 5.0, 0.76, 2.4))
 }
 
 struct Glyph {
@@ -99,17 +88,13 @@ impl Glyph {
         let step = |c: Option<char>| c.and_then(|c| c.to_digit(36)).unwrap_or(0) as f32;
         let point = |pair: &str| {
             let mut both = pair.chars();
-            Vec2::new(step(both.next()), step(both.next()))
+            Vec2::new(step(both.next()) * WIDER, step(both.next()))
         };
-        let mut outlines: Vec<Vec<Vec2>> = drawing(letter)
+        let outlines: Vec<Vec<Vec2>> = drawing(letter)
             .split(',')
             .map(|outline| outline.split_whitespace().map(point).collect())
             .collect();
-        let widest =
-            |outlines: &[Vec<Vec2>]| outlines.iter().flatten().map(|at| at.x).fold(0.0, f32::max);
-        let wide = widest(&outlines);
-        outlines.iter_mut().flatten().for_each(|at| *at = widen(*at, wide));
-        let wide = widest(&outlines);
+        let wide = outlines.iter().flatten().map(|at| at.x).fold(0.0, f32::max);
         Glyph { outlines, wide }
     }
 
@@ -184,7 +169,7 @@ fn spacing(left: &Glyph, right: &Glyph) -> f32 {
     };
     let area: f32 = (0..10).map(|n| gap(n).min(4.5)).sum::<f32>() / 10.0;
     let closest = (0..10).map(gap).fold(f32::MAX, f32::min);
-    (SPACING - area).max(1.6 - closest)
+    (SPACING - area).max(2.0 - closest)
 }
 
 /// The letters of a line and where each one starts, and how long the line is.

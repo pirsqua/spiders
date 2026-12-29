@@ -222,6 +222,7 @@ impl OnScreen<'_> {
             solids: &solids,
             room,
             next_webs: &[],
+            heads: &[],
             words: (&words, sign_colors(whose)),
             needed,
             aspect: self.aspect,

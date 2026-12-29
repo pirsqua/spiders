@@ -1,5 +1,6 @@
 //! Who plays with what, and what they're pressing.
 
+use crate::heads::HEADS;
 use bevy::prelude::*;
 use sim::{Buttons, Input};
 
@@ -24,6 +25,8 @@ pub struct Seats {
 }
 
 struct Seat {
+    /// Which head this player picked, as a place in `HEADS`.
+    head: usize,
     /// Where the weapon pointed last, for when the stick is let go.
     aim: u16,
     /// The buttons that the match got last.
@@ -50,8 +53,12 @@ impl Seats {
     pub fn take(&mut self, device: Device) -> bool {
         let is_new = !self.devices.contains(&device) && self.devices.len() < MOST_PLAYERS;
         if is_new {
+            // At first everyone gets one that nobody else has, while there are some.
+            let is_free = |head: &usize| self.seats.iter().all(|seat| seat.head != *head);
+            let head = (0..HEADS.len()).find(is_free).unwrap_or(0);
             self.devices.push(device);
             self.seats.push(Seat {
+                head,
                 // Straight up, until the stick says something else.
                 aim: sim::AIM_STEPS / 4,
                 given: 0,
@@ -74,6 +81,22 @@ impl Seats {
         self.devices.remove(player);
         self.seats.remove(player);
         true
+    }
+
+    /// Changes the head of whoever plays with this device, by so many places.
+    /// Says whether anybody does.
+    pub fn change_head(&mut self, device: Device, by: isize) -> bool {
+        let Some(player) = self.devices.iter().position(|other| *other == device) else {
+            return false;
+        };
+        let head = &mut self.seats[player].head;
+        *head = head.saturating_add_signed(HEADS.len() as isize + by) % HEADS.len();
+        true
+    }
+
+    /// The head of every player, as places in `HEADS`.
+    pub fn heads(&self) -> Vec<usize> {
+        self.seats.iter().map(|seat| seat.head).collect()
     }
 
     /// Everyone gets up.
@@ -463,6 +486,25 @@ mod tests {
         assert_eq!(seats.name(0), "Keyboard and mouse");
         assert!(seats.leave(Device::KeyboardAndMouse) && !seats.leave(Device::KeyboardAndMouse));
         assert!(seats.devices.is_empty());
+    }
+
+    #[test]
+    fn everyone_gets_another_head_and_can_change_it() {
+        let mut seats = Seats::default();
+        let pads = [1, 2, 3].map(|n| Device::Gamepad(Entity::from_raw_u32(n).unwrap()));
+        seats.take(Device::KeyboardAndMouse);
+        pads.iter().for_each(|pad| assert!(seats.take(*pad)));
+        assert_eq!(seats.heads(), [0, 1, 2, 0]);
+        // It goes around at both ends, and two can have the same one.
+        assert!(seats.change_head(Device::KeyboardAndMouse, -1));
+        assert!(seats.change_head(pads[1], 1));
+        assert_eq!(seats.heads(), [2, 1, 0, 0]);
+        // Whoever moves up keeps their head, and the free one goes to the next.
+        seats.leave(pads[0]);
+        assert_eq!(seats.heads(), [2, 0, 0]);
+        assert!(!seats.change_head(pads[0], 1));
+        seats.take(pads[0]);
+        assert_eq!(seats.heads(), [2, 0, 0, 1]);
     }
 
     #[test]

@@ -154,6 +154,12 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
     }
 }
 
+/// How a player gets another head.
+pub fn change_head(tool: Tool) -> Hint {
+    let turn = if tool.is_gamepad() { Button::Stick("L") } else { Button::Key("Arrows") };
+    hint([turn], "another head")
+}
+
 /// How somebody who isn't playing yet gets in.
 pub fn join(tool: Tool, does: impl Into<String>) -> Hint {
     hint([tool.drawn("A"), Button::Key("Space")], does)

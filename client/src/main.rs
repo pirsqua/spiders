@@ -15,6 +15,7 @@ mod flow;
 mod game;
 mod hands;
 mod haze;
+mod heads;
 mod hints;
 mod lamps;
 mod lens;
@@ -260,6 +261,7 @@ fn main() {
             strip::set_up,
             score::set_up,
             menu_screen::set_up,
+            heads::set_up,
             watch_screen::set_up,
         ),
     )

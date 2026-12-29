@@ -3,6 +3,7 @@
 use crate::Session;
 use crate::address::with_port;
 use crate::controls::{MOST_PLAYERS, Seats};
+use crate::heads::{HEADS, Pictures};
 use crate::hints::{self, Hint, Tool};
 use crate::look::{
     EDGE, LIT, ON_LIT, QUIET, WORDS, glow, letters, spawn_controls, spawn_hints, text,
@@ -39,10 +40,12 @@ enum Row {
         size: f32,
         ink: Color,
     },
-    /// A dot in a player's color, and who that is.
+    /// A dot or a head in a player's color, and who that is.
     Person {
         ink: Color,
         text: String,
+        /// Its place in `HEADS`.
+        head: Option<usize>,
     },
     Button {
         item: usize,
@@ -80,6 +83,10 @@ fn words(text: impl Into<String>, size: f32, ink: Color) -> Row {
     Row::Words { text: text.into(), size, ink }
 }
 
+fn person(ink: Color, text: impl Into<String>) -> Row {
+    Row::Person { ink, text: text.into(), head: None }
+}
+
 pub fn set_up(mut commands: Commands) {
     commands.spawn((
         Root,
@@ -103,6 +110,7 @@ pub fn show(
     session: Res<Session>,
     seats: Res<Seats>,
     pads: Query<&Gamepad>,
+    pictures: Res<Pictures>,
     mut root: Single<(Entity, &mut Visibility), With<Root>>,
     mut last: Local<Page>,
 ) {
@@ -113,7 +121,7 @@ pub fn show(
     }
     let (root, visibility) = &mut *root;
     **visibility = if page.rows.is_empty() { Visibility::Hidden } else { Visibility::Visible };
-    commands.entity(*root).despawn_children().with_children(|root| spawn(root, &page));
+    commands.entity(*root).despawn_children().with_children(|root| spawn(root, &page, &pictures));
     *last = page;
 }
 
@@ -297,16 +305,25 @@ fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats, tool: Tool) {
 }
 
 fn who_plays(rows: &mut Vec<Row>, seats: &Seats, tool: Tool, is_here: bool) {
-    rows.push(Row::Hints(vec![hints::join(tool, "join, everyone who plays here")]));
+    let mut hints = vec![hints::join(tool, "join, everyone who plays here")];
+    let heads = seats.heads();
+    if is_here && !heads.is_empty() {
+        hints.push(hints::change_head(tool));
+    }
+    rows.push(Row::Hints(hints));
     for player in 0..seats.devices.len() {
         let (color, ink) = name_and_color(player);
         rows.push(match is_here {
-            true => Row::Person { ink, text: format!("{color}   {}", seats.name(player)) },
-            // Online, the colors are handed out in the lobby.
-            false => Row::Person { ink: Color::WHITE, text: seats.name(player) },
+            true => {
+                let head = HEADS[heads[player]].name;
+                let text = format!("{color}   {}   < {head} >", seats.name(player));
+                Row::Person { ink, text, head: Some(heads[player]) }
+            }
+            // Online, the colors are handed out in the lobby, and so are the heads.
+            false => person(Color::WHITE, seats.name(player)),
         });
     }
-    let nobody = |text: &str| Row::Person { ink: EDGE, text: text.into() };
+    let nobody = |text: &str| person(EDGE, text);
     match (seats.devices.len(), is_here) {
         (0, _) => rows.push(nobody("Nobody yet")),
         (1, true) => rows.push(nobody("free, to practice on")),
@@ -350,12 +367,12 @@ fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online) -> &'static str {
                 _ => format!("{} {number}", entry.name),
             };
             let (color, ink) = name_and_color(seat);
-            rows.push(Row::Person { ink, text: format!("{text}   {color}") });
+            rows.push(person(ink, format!("{text}   {color}")));
             seat += 1;
         }
     }
     for _ in seat..MOST_PLAYERS {
-        rows.push(Row::Person { ink: EDGE, text: "free".into() });
+        rows.push(person(EDGE, "free"));
     }
     title
 }
@@ -378,7 +395,7 @@ fn tell_the_others(rows: &mut Vec<Row>, online: &Online, port: u16) {
     }
 }
 
-fn spawn(root: &mut ChildSpawnerCommands, page: &Page) {
+fn spawn(root: &mut ChildSpawnerCommands, page: &Page, pictures: &Pictures) {
     if page.rows.is_empty() {
         return;
     }
@@ -407,12 +424,12 @@ fn spawn(root: &mut ChildSpawnerCommands, page: &Page) {
         };
         panel.spawn((tube, BackgroundColor(LIT), glow(LIT, 14.0)));
         for row in &page.rows {
-            spawn_row(panel, row);
+            spawn_row(panel, row, pictures);
         }
     });
 }
 
-fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
+fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row, pictures: &Pictures) {
     match row {
         Row::Words { text: words, size, ink } => {
             panel.spawn(text(words, *size, *ink));
@@ -422,9 +439,9 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         Row::Gap => {
             panel.spawn(Node { height: px(6), ..default() });
         }
-        Row::Person { ink, text: name } => {
+        Row::Person { ink, text: name, head } => {
             let line = Node {
-                width: px(360),
+                width: px(520),
                 align_items: AlignItems::Center,
                 column_gap: px(14),
                 ..default()
@@ -437,7 +454,18 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
             };
             let letters = if *ink == EDGE { QUIET } else { *ink };
             panel.spawn(line).with_children(|line| {
-                line.spawn((dot, BackgroundColor(*ink), glow(*ink, 9.0)));
+                if let Some(head) = head {
+                    // It may stick out of its line, so that four players still fit.
+                    let node = Node {
+                        width: px(38),
+                        height: px(38),
+                        margin: UiRect::new(px(-12), px(-5), px(-7), px(-7)),
+                        ..default()
+                    };
+                    line.spawn((node, ImageNode::new(pictures.0[*head].clone()).with_color(*ink)));
+                } else {
+                    line.spawn((dot, BackgroundColor(*ink), glow(*ink, 9.0)));
+                }
                 line.spawn(text(name, 20.0, letters));
             });
         }
@@ -546,6 +574,7 @@ mod tests {
             Screen::Over("Gone.".into()),
         ];
         let mut world = World::new();
+        let pictures = Pictures(vec![Handle::default(); HEADS.len()]);
         let mut seats = Seats::default();
         seats.take(Device::KeyboardAndMouse);
         seats.take(Device::Gamepad(Entity::PLACEHOLDER));
@@ -562,7 +591,7 @@ mod tests {
             menu.note = Some("Something is wrong.".into());
             let page = page(&menu, None, &seats, Tool::PlayStation, &[]);
             assert!(!page.title.is_empty());
-            world.commands().spawn_empty().with_children(|root| spawn(root, &page));
+            world.commands().spawn_empty().with_children(|root| spawn(root, &page, &pictures));
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();

@@ -128,6 +128,12 @@ pub fn show(
     let here = if session.menu.is_open() { 0 } else { seats.devices.len() };
     let here = session.inputs.iter().take(here).map(|input| Some(input.web_direction()));
     let next_webs: Vec<_> = elsewhere.chain(here).collect();
+    // Nobody knows what players on other computers picked, or who played in a
+    // match from before.
+    let heads = match session.online.is_some() || session.watching.is_some() {
+        true => Vec::new(),
+        false => seats.heads(),
+    };
     let (words, whose) = message(session);
     let needed = shown.sim().wins_needed();
     session.stage.paint(&Scene {
@@ -135,6 +141,7 @@ pub fn show(
         solids: &solids,
         room,
         next_webs: &next_webs,
+        heads: &heads,
         words: (&words, sign_colors(whose)),
         needed,
         aspect: window.width() / window.height().max(1.0),

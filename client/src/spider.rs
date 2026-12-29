@@ -4,6 +4,7 @@
 //! sim knows a circle and a blade, and nothing else.
 
 use crate::blade::{Blade, paint_grip};
+use crate::heads::{HEADS, rounded};
 use crate::paint::{Ink, Painter, chance, side};
 use crate::walls::Walls;
 use sim::{SpiderView, Vec2};
@@ -11,45 +12,6 @@ use std::f32::consts::PI;
 
 /// The eyes are holes in the light.
 const HOLE: Ink = Ink(0.004, 0.003, 0.010, 1.0);
-
-// ---- What makes this kind of spider different from others ----
-
-/// The head, as shapes without dents: a wide skull with a small chin. x goes the
-/// way it looks and y goes to its back, and 1 is the radius of the part that can
-/// be hit. All corners get rounded.
-const SHELL: &[&[Vec2]] = &[&[
-    Vec2::new(-0.55, 1.28),
-    Vec2::new(0.60, 1.28),
-    Vec2::new(1.32, 0.88),
-    Vec2::new(1.34, 0.06),
-    Vec2::new(0.74, -0.96),
-    Vec2::new(0.32, -1.20),
-    Vec2::new(-0.26, -1.20),
-    Vec2::new(-0.68, -0.96),
-    Vec2::new(-1.28, 0.06),
-    Vec2::new(-1.26, 0.88),
-]];
-/// Two big almonds that slant down to the middle.
-const EYES: &[&[Vec2]] = &[
-    &[
-        Vec2::new(0.12, -0.42),
-        Vec2::new(0.20, 0.12),
-        Vec2::new(0.66, 0.62),
-        Vec2::new(1.24, 0.66),
-        Vec2::new(1.10, -0.02),
-        Vec2::new(0.54, -0.46),
-    ],
-    &[
-        Vec2::new(-0.02, -0.42),
-        Vec2::new(-0.10, 0.12),
-        Vec2::new(-0.56, 0.62),
-        Vec2::new(-1.14, 0.66),
-        Vec2::new(-1.00, -0.02),
-        Vec2::new(-0.44, -0.46),
-    ],
-];
-
-// ---- What they all have in common ----
 
 /// Where each pair of legs starts, and the arm. x goes ahead for the legs in
 /// front and back for the ones behind. 1 is the radius of the body.
@@ -130,6 +92,8 @@ struct Foot {
 
 /// What the drawing remembers about one spider.
 pub struct Body {
+    /// Its place in `HEADS`.
+    pub head: usize,
     /// Makes this one's legs a little different from everyone else's.
     seed: u32,
     /// Legs to walk on. The arm needs no memory but the side of its elbow.
@@ -160,6 +124,7 @@ impl Body {
         let foot = Foot { at: spider.at, from: spider.at, to: spider.at, step: 1.0, knee: 1.0 };
         let facing = if spider.aim.x < 0.0 { -1.0 } else { 1.0 };
         Body {
+            head: 0,
             seed,
             feet: vec![foot; LEGS.len()],
             elbow: facing,
@@ -468,9 +433,10 @@ impl Body {
 
     /// The body: flat shapes in one color, with the eyes cut out.
     fn paint_shell(&self, painter: &mut Painter, spider: &SpiderView, ink: Ink) {
-        let pieces = SHELL.iter().map(|piece| (piece, ink));
-        for (piece, ink) in pieces.chain(EYES.iter().map(|eye| (eye, HOLE))) {
-            let spots = rounded(&rounded(piece));
+        let head = &HEADS[self.head];
+        let pieces = head.shell.iter().map(|piece| (piece, ink));
+        for (piece, ink) in pieces.chain(head.eyes.iter().map(|eye| (eye, HOLE))) {
+            let spots = rounded(piece);
             painter.blend(
                 spots.iter().map(|spot| (self.place(spider, spot.x * SMALL, spot.y * SMALL), ink)),
             );
@@ -573,13 +539,6 @@ fn bend(from: Vec2, goal: Vec2, upper: f32, lower: f32, side: f32) -> (Vec2, Vec
 /// Which of the two groups a leg steps with.
 fn group_of(i: usize) -> usize {
     (i / 2 + i) % 2
-}
-
-/// Cuts every corner off, so that a few points are enough for a round shape.
-fn rounded(corners: &[Vec2]) -> Vec<Vec2> {
-    let next = corners.iter().cycle().skip(1);
-    let cut = |(one, other): (&Vec2, &Vec2)| [one.lerp(*other, 0.25), one.lerp(*other, 0.75)];
-    corners.iter().zip(next).flat_map(cut).collect()
 }
 
 /// A leg: hip, knee, ankle and foot. `thick` is how wide it is compared with an

@@ -21,7 +21,7 @@ const FLICKER: f32 = 24.0;
 const GRIP: [f32; 2] = [-0.56, 0.09];
 /// A fast swing leaves a fan of light that's made of this many streaks, for this
 /// many seconds.
-const STREAKS: u32 = 15;
+const STREAKS: u32 = 30;
 const TRAIL: f32 = 0.052;
 /// How fast it has to turn before the fan shows up, and before it's all there,
 /// in radians per second.
@@ -75,7 +75,7 @@ impl Blade {
     }
 
     /// One solid fan of light where a fast swing just was: white at the blade,
-    /// then its color, and at its old end it breaks up into streaks.
+    /// then its color. Its old end fades away and frays a little.
     fn paint_swing(&self, painter: &mut Painter, ink: Ink) {
         // Between two pictures the blade can turn a lot, so follow the curve.
         let mut poses = Vec::new();
@@ -98,16 +98,17 @@ impl Blade {
             let [inner, outer] = [0.0, 1.0].map(|side| (streak as f32 + side) / STREAKS as f32);
             let middle = (inner + outer) / 2.0;
             // Every streak ends somewhere else.
-            let lasts = 0.62 + 0.38 * chance(streak * 7 + 3);
-            let grain = 0.80 + 0.35 * chance(streak * 5 + 11);
+            let lasts = 0.74 + 0.26 * chance(streak * 7 + 3);
+            let grain = 0.88 + 0.20 * chance(streak * 5 + 11);
             let shown = poses.iter().take_while(|(age, ..)| *age < lasts);
             painter.band(shown.map(|(age, handle, along, fast)| {
                 let left = 1.0 - age / lasts;
                 // At first they touch each other, and then each gets thinner.
-                let wide = (left / 0.35).min(1.0);
+                let wide = 0.25 + 0.75 * (left / 0.28).min(1.0);
                 let hot = left * left;
                 let light = pure.mix(WHITE, 0.10 + 0.85 * hot).bright(grain * (0.70 + 1.6 * hot));
-                let light = light.faded(fast * (left / 0.50).min(1.0) * 0.88);
+                let solid = (left / 0.85).min(1.0);
+                let light = light.faded(fast * solid * solid * (3.0 - 2.0 * solid) * 0.88);
                 [inner, outer]
                     .map(|edge| (*handle + *along * (middle + (edge - middle) * wide), light))
             }));

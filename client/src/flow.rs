@@ -109,6 +109,9 @@ fn joins_or_leaves(
             joins || seats.quiet_for < TIME_TO_JOIN
         }
         Press::Back => seats.leave(device),
+        // Online, the others wouldn't know about it.
+        Press::Left if *session.menu.screen() == Screen::JoinHere => seats.change_head(device, -1),
+        Press::Right if *session.menu.screen() == Screen::JoinHere => seats.change_head(device, 1),
         _ => false,
     }
 }

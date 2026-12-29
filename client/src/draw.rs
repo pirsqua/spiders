@@ -4,6 +4,7 @@
 use crate::clarity::Mark;
 use crate::effects::{Burst, Effects};
 use crate::haze::Haze;
+use crate::heads::head_of;
 use crate::lamps::Lamp;
 use crate::lens::Lens;
 use crate::light::Light;
@@ -69,6 +70,8 @@ pub struct Scene<'a> {
     pub room: Vec2,
     /// Where the players on this screen would shoot a web right now.
     pub next_webs: &'a [Option<Vec2>],
+    /// The heads that players picked, as places in `HEADS`.
+    pub heads: &'a [usize],
     /// Big words on the screen, and their color.
     pub words: (&'a str, Colors),
     /// Rounds that win the match.
@@ -119,7 +122,7 @@ impl Stage {
         self.memories.clear();
         // Half a second of standing still, so that every leg finds its place.
         for _ in 0..30 {
-            self.remember(view, 1.0 / 60.0);
+            self.remember(view, &[], 1.0 / 60.0);
         }
         for (memory, spider) in self.memories.iter_mut().zip(&view.spiders) {
             memory.broken = spider.limp;
@@ -256,7 +259,7 @@ impl Stage {
         if self.walls.solids != scene.solids {
             self.new_map(scene.solids, room);
         }
-        self.remember(view, seconds);
+        self.remember(view, scene.heads, seconds);
         self.stir(view, seconds);
         self.haze.update(seconds);
         self.effects.set_off(&self.lens, seconds);
@@ -366,7 +369,7 @@ impl Stage {
         self.map_version += 1;
     }
 
-    fn remember(&mut self, view: &View, seconds: f32) {
+    fn remember(&mut self, view: &View, heads: &[usize], seconds: f32) {
         self.memories.truncate(view.spiders.len());
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories.len() <= i {
@@ -375,6 +378,7 @@ impl Stage {
                 self.memories.push(Memory { body, web: None, web_age: 0.0, charge, broken: false });
             }
             let memory = &mut self.memories[i];
+            memory.body.head = head_of(heads, owner(view, i));
             // Online, a knockout can turn out not to have happened.
             memory.broken &= spider.limp;
             if let (Some(anchor), None) = (memory.web, spider.web) {

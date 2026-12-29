@@ -558,12 +558,13 @@ How a picture comes together, all in `client/src`:
 The other files:
 
 - `paint.rs` turns circles, lines and bands into lists of colored triangles. There are no picture files at all.
-- `spider.rs` has the head, the legs that step, brace and trail behind in the air, and the arm. The shape of the head and its eyes are two short lists of corners at its top, which get rounded, so a new head only needs new corners. Below them are the lengths of the legs, where they stand and how thick they are.
-- `blade.rs` has the blade: a white-hot bar with an edge that's torn anew 24 times a second, its glow, its grip, and the fan behind a fast swing. The fan starts to show at 5 radians per second and breaks up into streaks at its old end.
+- `heads.rs` has the heads to pick from: Alien, Angry and Skull. The shape of a head and its eyes are short lists of corners, which get rounded, so a new head only needs new corners. Around one screen, everyone picks theirs while joining, with left and right. Online, heads go by seat until the lobby tells everyone who picked what.
+- `spider.rs` has the legs that step, brace and trail behind in the air, and the arm. At its top are the lengths of the legs, where they stand and how thick they are.
+- `blade.rs` has the blade: a white-hot bar with an edge that's torn anew 24 times a second, its glow, its grip, and the fan behind a fast swing. The fan starts to show at 5 radians per second, and its old end fades away and frays a little.
 - `effects.rs` has sparks, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
 - `walls.rs`, `lamps.rs` and `valley.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
 - `lens.rs` is the camera. It moves in when the spiders are close together, never loses one that stands, not even when a round starts, and shakes.
-- `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The words are wide capitals like on an old screen, a bit out of register, with a soft light around them. They come and go in a quarter of a second of static and stand still in between, because they have to be easy to read. They have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one.
+- `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The words are wide capitals like on an old screen, a bit out of register, with a soft light around them. Every upright stroke is 4 steps of the grid wide, every flat one 4 high, and slanted ones come as close to that as the grid allows. They come and go in a quarter of a second of static and stand still in between, because they have to be easy to read. They have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one.
 
 Painting one picture took 1.4 ms on average and 4 ms at most, with four spiders fighting on a small test machine that was busy with other things. Handing it to Bevy adds 0.3 ms. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.
 

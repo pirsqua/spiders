@@ -204,6 +204,20 @@ fn other_files_get_a_clear_answer() {
     assert!(error(&bytes).contains("bigger than 64 MB"), "{}", error(&bytes));
 }
 
+/// This one was recorded before webs had a `whip`. The player can't do anything
+/// about a missing number, so the first line has to say what's really going on.
+#[test]
+fn a_replay_from_an_older_version_says_so() {
+    let replay = Replay::from_bytes(include_bytes!("fixtures/before_whip.replay")).unwrap();
+    let error = Playback::new(replay).err().unwrap().to_string();
+    let (first, second) = error.split_once('\n').unwrap();
+    assert_eq!(
+        first,
+        "This replay is from another version of the game, so this one can't play it."
+    );
+    assert!(second.contains("missing field"), "{second}");
+}
+
 /// All computers in an online match stop recording in the same frame, although
 /// some of them play on for longer.
 #[test]

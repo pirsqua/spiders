@@ -69,8 +69,12 @@ impl RulesOverTime {
     /// Reads all data files in the replay, so that a mistake in one of them
     /// shows up now and not in the middle of the match.
     fn read(replay: &Replay) -> Result<(Self, GameData), ReplayError> {
+        // Whoever recorded this match could play it with these files. So if they don't
+        // work here, this program is another one, with settings of its own.
         let wrong = |error: &dyn fmt::Display| {
-            ReplayError(format!("The match in the replay can't be played: {error}"))
+            ReplayError(format!(
+                "This replay is from another version of the game, so this one can't play it.\n({error})"
+            ))
         };
         let read = |files| {
             let data = GameData::from_files(files).map_err(|error| wrong(&error))?;

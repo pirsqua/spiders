@@ -12,5 +12,8 @@ postcard.workspace = true
 serde = { workspace = true, features = ["std"] }
 sim.workspace = true
 
+[dev-dependencies]
+sound.workspace = true
+
 [lints]
 workspace = true

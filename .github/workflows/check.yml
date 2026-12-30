@@ -63,7 +63,7 @@ jobs:
       # system plays them differently, the test fails. The tests in net play
       # online matches between several machines, all on this one. None of this
       # needs the graphics.
-      - run: cargo test -p sim -p net -p harness --release
+      - run: cargo test -p sim -p net -p harness -p sound --release
       - uses: actions/download-artifact@v8
         with:
           name: recorded-match

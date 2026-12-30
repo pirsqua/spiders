@@ -58,14 +58,15 @@ The rest of this document already follows each of these six.
   +----------+    +----------+
 ```
 
-The client also uses the harness, but only for the commands that a script can give it (section 9).
+The client also uses the harness, but only for the commands that a script can give it (section 9). And it uses `sound`, a crate beside these that only turns events and views into sound.
 
 | Crate | Owns | Must not use |
 |---|---|---|
 | `sim` | Physics, spiders, weapons, rules, random numbers, state hash, data types, replay format | Bevy, GGRS, files, clock, threads, `std` |
 | `net` | Rollback session, transports, lobby, and tests on bad connections | Bevy, game rules, files, the clock |
 | `harness` | Checking and recording replays, bots, commands for scripts, plain pictures | Bevy, game rules, any network |
-| `client` | Window, drawing, sound, gamepads, watching the feel file | Any decision that affects the match |
+| `sound` | Making every sound, deciding which one plays when, mixing them | Bevy, loudspeakers, any decision that affects the match |
+| `client` | Window, drawing, the loudspeaker, gamepads, watching the feel file | Any decision that affects the match |
 
 If a value can change who wins, it lives in `sim`. The client can be deleted and the game still runs in the harness.
 
@@ -221,6 +222,7 @@ reach      = 0.85     # how far the legs can grab, from the middle of the body
 - **One feel file.** The blade's weight, length and strength live there too, under `[blade]`, so you never tune in two places.
 - **Hot reload.** Save the file and the running offline game picks it up on the next frame. A typo leaves the old values in place and shows the error.
 - **The camera is only for you.** Its numbers are under `[camera]` in the same file. The sim checks them for mistakes and then ignores them, and they don't count for the hash. So two friends with different cameras can play online, and old replays, whose feel file has no `[camera]`, still open. Whoever watches a replay sees it with their own camera.
+- **So is the loudness.** `[sound]` says how loud each kind of sound is, and works just like `[camera]`.
 - **Reloads are recorded.** A replay stores the new values and the frame they arrived on, so a tuning session replays correctly.
 - **Everything has a hash.** The hash of the data travels with online matches and replays. Comments and spaces don't change it, only values do.
 - **Tests use their own frozen copy** of the feel file and the map, so tuning never breaks a test.
@@ -534,7 +536,7 @@ Before a match, everyone who plays presses A, or Space on the keyboard, and gets
 
 ### Menu and online play
 
-The menu has five entries: play here, open, join, watch a replay, quit. Two spiders fight behind it on their own. The files, all in `client/src`:
+The menu has six entries: play here, open, join, watch a replay, the volume, quit. Two spiders fight behind it on their own. The files, all in `client/src`:
 
 - `menu.rs` knows the screens and how a press leads from one to the next. It has no graphics, so tests can walk through it.
 - `hands.rs` turns keys, gamepads and the mouse into such presses. Holding an arrow or the stick goes on after a moment. `menu_screen.rs` draws the result.
@@ -549,7 +551,7 @@ The menu has five entries: play here, open, join, watch a replay, quit. Two spid
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
-- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name and address in `online.txt`, next to `data`.
+- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address and the volume in `online.txt`, next to `data`.
 
 How it behaves, and why:
 
@@ -642,6 +644,26 @@ Painting one picture takes about 1 ms on average with four spiders fighting on a
 Two rules keep it honest online. A knocked-out spider first only goes limp, and it bursts when the knockout is final, because until then it can still turn out not to have happened. And nothing in this list may be read by the sim.
 
 Single frames, slow motion and live feel values are there from the first version, because tuning the feel is the point of it. Their keys only work together with F1: R and T are right next to E, and a leap that goes wrong shouldn't end the match.
+
+### The sound
+
+Everything is made in code when the game starts, from sines, noise and filters. There are no recordings and no files, and nothing imitates a sound from another game. The rule of the drawing holds here too: **clear first.** A sound that covers a more important one gets cut back.
+
+- **A knockout is the loudest thing**, and for a third of a second everything else steps back for it. What happens all the time, like landing or letting go of a web, is quiet.
+- **Harder is louder and brighter**: blows, landings and leaps by their speed or charge, and a swing by how fast the tip goes around. A swing isn't a sound that starts and ends. It's air that follows the blade, and so is the rush past a spider that flies fast.
+- **You can hear who it was.** Every seat has its own note for its webs, and the four notes make a chord. The longer a sword, the deeper it swings and rings. Things on the left come from the left, but never only from there.
+- **Everything with a note is in one key**, A minor, so many sounds at once are still in tune.
+- **Blades that stay locked** only scrape. A full clash 7 times a second would be a wall of noise.
+- **The wind** fills the quiet moments, far below everything else. There's no music.
+- **The fight behind the menu** is a lot softer than a real one.
+
+How it works, in `sound/src`: `bank.rs` makes the sounds, from the parts in `synth.rs`. All of them are equally loud there, measured with the filter from broadcasting (`loudness.rs`), so the numbers under `[sound]` in the feel file mean what they say. `director.rs` turns events and the last view into orders like "play this" and "that blade swings so hard". `mixer.rs` follows them, and a limiter at the end keeps the sum from ever crackling. `speed.rs` fits the result to loudspeakers that don't take 48,000 numbers per second.
+
+In the client, `speaker.rs` passes the orders to a thread of its own, which looks for the loudspeaker. Without one the game is silent and otherwise the same, and one that's plugged in later is found within a few seconds. Online, every event is reported once (section 7), and what the director hears from the view, like a leap that's full, counts once too. During a pause and after a jump in a replay, nobody swings.
+
+**The volume** has steps from 0, which is off, to 10. It's in the menu, during a pause, and behind Start or Esc online. A film (`--film`) gets its sound as `sound.wav` next to the pictures, always at 10.
+
+**Checking it.** `cargo run -p sound --release --bin listen` writes files to listen to, and the parts of a fight to measure. Every kind of sound was measured and none was listened to so far, so whether they're any good is still the owner's call.
 
 ## 11. Milestones and their tests
 

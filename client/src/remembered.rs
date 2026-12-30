@@ -1,6 +1,8 @@
-//! What the menu remembers until the next time: your name and the last address.
+//! What the menu remembers until the next time: your name, the last address and
+//! how loud you like it.
 //! It's a small text file next to the data folder.
 
+use crate::speaker::{LOUDEST, TO_START_WITH};
 use std::path::PathBuf;
 
 /// The longest name that fits under the score, and on the sign that names the
@@ -11,6 +13,7 @@ pub struct Remembered {
     path: PathBuf,
     pub name: String,
     pub address: String,
+    pub volume: u8,
 }
 
 impl Remembered {
@@ -24,7 +27,8 @@ impl Remembered {
         };
         let name = Some(clean_name(value("name"))).filter(|name| !name.is_empty());
         let address = clean(value("address"));
-        Remembered { path, name: name.unwrap_or_else(default_name), address }
+        let volume = value("volume").parse().map_or(TO_START_WITH, |step: u8| step.min(LOUDEST));
+        Remembered { path, name: name.unwrap_or_else(default_name), address, volume }
     }
 
     /// Saves the file if something is new. It's only a convenience, so nothing
@@ -34,9 +38,21 @@ impl Remembered {
             return;
         }
         (self.name, self.address) = (name.into(), address.into());
-        let text = format!("name={name}\naddress={address}\n");
-        if let Err(error) = std::fs::write(&self.path, text) {
-            eprintln!("I can't remember the name and address: {}: {error}", self.path.display());
+        self.write();
+    }
+
+    /// The same for the volume.
+    pub fn keep_volume(&mut self, volume: u8) {
+        if std::mem::replace(&mut self.volume, volume) != volume {
+            self.write();
+        }
+    }
+
+    fn write(&self) {
+        let Remembered { path, name, address, volume } = self;
+        let text = format!("name={name}\naddress={address}\nvolume={volume}\n");
+        if let Err(error) = std::fs::write(path, text) {
+            eprintln!("I can't remember what's in the menu: {}: {error}", path.display());
         }
     }
 }
@@ -87,6 +103,10 @@ mod tests {
         first.keep("Sam 2.0", "192.0.2.10:9000");
         let next = Remembered::read(path.clone());
         assert_eq!((next.name.as_str(), next.address.as_str()), ("Sam 2.0", "192.0.2.10:9000"));
+        assert_eq!(next.volume, TO_START_WITH);
+        first.keep_volume(0);
+        let next = Remembered::read(path.clone());
+        assert_eq!((next.name.as_str(), next.volume), ("Sam 2.0", 0));
         std::fs::remove_file(path).unwrap();
     }
 
@@ -95,9 +115,11 @@ mod tests {
         let path = file("broken");
         std::fs::write(&path, [0xff, 0x00, 0x80]).unwrap();
         assert_eq!(Remembered::read(path.clone()).address, "");
-        std::fs::write(&path, "address\nname=\u{7}  \u{e9}A very_long name\nname=B").unwrap();
+        std::fs::write(&path, "address\nname=\u{7}  \u{e9}A very_long name\nname=B\nvolume=99")
+            .unwrap();
         let read = Remembered::read(path.clone());
         assert_eq!((read.name.as_str(), read.address.as_str()), ("A verylong n", ""));
+        assert_eq!(read.volume, LOUDEST);
         std::fs::remove_file(path).unwrap();
     }
 

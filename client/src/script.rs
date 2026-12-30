@@ -335,7 +335,7 @@ impl Table for OnScreen<'_> {
             None => session.game.one_frame(inputs.unwrap_or(&session.inputs)),
         };
         let view = session.shown().view();
-        session.stage.react(&events, &view);
+        session.react(&events, &view);
         if self.is_paused() {
             self.paint(FRAME);
         }

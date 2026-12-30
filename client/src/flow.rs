@@ -5,11 +5,13 @@ use crate::address::Address;
 use crate::controls::{Device, Seats};
 use crate::couch;
 use crate::hands::{Hands, Knob};
-use crate::menu::{Goal, Item, Order, Press, Screen};
+use crate::menu::{Goal, Item, Menu, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
 use crate::watch::Watching;
 use crate::{Clock, Options, Session, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
+use sound::bank::{SEATS, Sound};
+use sound::mixer::Play;
 use std::path::Path;
 
 /// How many spiders there are before anybody has joined.
@@ -23,6 +25,7 @@ const TIME_TO_JOIN: f32 = 0.6;
 /// that they've just played with. Those don't count for this long, in seconds.
 const TIME_TO_LOOK: f32 = 1.0;
 
+/// Carries out what people press, and lets the menu answer with a sound.
 pub fn use_menu(
     mut session: ResMut<Session>,
     mut seats: ResMut<Seats>,
@@ -32,6 +35,56 @@ pub fn use_menu(
     mut exit: MessageWriter<AppExit>,
 ) {
     let (session, seats) = (&mut *session, &mut *seats);
+    let before = Answer::new(&session.menu, seats);
+    let presses = follow_presses(session, seats, &options, &clock, &mut hands, &mut exit);
+    if let Some(play) = before.sound(&Answer::new(&session.menu, seats), &presses) {
+        session.speaker.play(play);
+    }
+}
+
+/// Everything that a press in the menu can change.
+#[derive(PartialEq)]
+struct Answer {
+    screen: Screen,
+    seats: usize,
+    /// What's lit, written, picked or turned up.
+    small: (Option<Item>, String, String, u8, Vec<usize>),
+}
+
+impl Answer {
+    fn new(menu: &Menu, seats: &Seats) -> Self {
+        let texts = (menu.name.clone(), menu.address.clone());
+        let small = (menu.lit(), texts.0, texts.1, menu.volume, seats.heads());
+        Answer { screen: menu.screen().clone(), seats: seats.devices.len(), small }
+    }
+
+    /// Only for what somebody did. When a screen comes up by itself, it's silent.
+    fn sound(&self, after: &Answer, presses: &[Press]) -> Option<Play> {
+        let goes_back = presses.contains(&Press::Back);
+        if after.seats > self.seats {
+            // Everybody has the same note as later in the match.
+            let higher = SEATS[(after.seats - 1) % SEATS.len()];
+            return Some(Play { higher, ..Play::new(Sound::Join) });
+        }
+        let sound = match () {
+            () if presses.is_empty() || self == after => return None,
+            () if goes_back => Sound::MenuBack,
+            () if self.screen != after.screen => Sound::MenuChoose,
+            () => Sound::MenuMove,
+        };
+        Some(Play::new(sound))
+    }
+}
+
+/// Returns what was pressed.
+fn follow_presses(
+    session: &mut Session,
+    seats: &mut Seats,
+    options: &Options,
+    clock: &Clock,
+    hands: &mut Hands,
+    exit: &mut MessageWriter<AppExit>,
+) -> Vec<Press> {
     let knobs = hands.knobs();
     let skips_result = knobs.iter().any(|(_, knob)| *knob == Knob::Start);
     let before = session.menu.screen().clone();
@@ -50,11 +103,13 @@ pub fn use_menu(
     if before == Screen::Closed {
         // Nobody comes to end the pause of a demo.
         let interrupted = interrupted && !options.demo;
-        return follow_match(session, seats, &presses, &knobs, interrupted);
+        follow_match(session, seats, &presses, &knobs, interrupted);
+        return presses.into_iter().map(|(_, press)| press).collect();
     }
     if is_joining(&before) {
         seats.forget_lost();
     }
+    let pressed = presses.iter().map(|(_, press)| press.clone()).collect();
     for (device, press) in presses {
         let goes_on = matches!(press, Press::Confirm { .. } | Press::Start);
         if goes_on && session.screen_for < TIME_TO_LOOK {
@@ -83,6 +138,7 @@ pub fn use_menu(
             break;
         }
     }
+    pressed
 }
 
 /// The screens where people say with what they play.

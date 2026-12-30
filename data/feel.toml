@@ -122,3 +122,37 @@ closer     = 0.4      # and when it can move in. Lower is livelier and less calm
 rest       = 0.1      # seconds it stands before it moves in, against back and forth
 wait       = 0.5      # the same after a knockout, so that nobody misses it
 calm       = 1.2      # like closer, before a round starts and once it's decided
+
+# How loud each kind of sound is, in decibels. 0 is as loud as a knockout, every 6
+# less is about half, and -60 is off. How hard something happens makes it softer
+# or louder on top of that. Like the camera, this never changes a match, so
+# everyone can have their own values here, online too. For everything together
+# there's Volume in the menu.
+[sound]
+knockout    =   0.0   # the one loud moment. Everything else steps back for it
+fall        =  -4.0   # out of a map without a floor
+hit         =  -4.0
+clash       =  -5.0   # the blow when two blades meet
+ring        = -10.0   # and how the two swords ring after it, each in its own note
+scrape      = -13.0   # blades that stay locked
+swing       =  -8.0   # a blade that cuts through the air as fast as it can
+leap        =  -9.5
+charge      = -21.0   # while a leap charges
+charged     = -13.5   # the short tone when it's full
+web         = -12.0   # a web that sticks. Every player has their own note
+web_miss    = -18.0
+web_release = -21.0
+jump        = -15.0
+land        = -12.0   # a hard landing. Soft ones are up to 13 less
+rush        = -25.0   # air that rushes past a fast spider
+ready       = -11.0   # the two low notes before a round
+go          =  -9.5   # and the high one
+round_won   =  -8.0
+nobody_wins =  -8.0
+match_won   =  -6.0
+firework    = -11.0
+menu        = -14.0
+join        = -12.0   # somebody takes a seat
+wind        = -34.0   # the valley, all the time. -60 turns it off
+step_back   =  -9.0   # how far everything else steps back for a knockout
+behind_menu = -14.0   # how much softer the fight behind the menu is

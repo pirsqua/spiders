@@ -24,6 +24,9 @@ minutes.
    cargo run -p client --release
    ```
 
+   On Linux this needs the packages `libasound2-dev` and `libudev-dev`, or what your
+   system calls them.
+
 The first time takes several minutes, because it builds the graphics engine.
 After that it starts in a few seconds.
 
@@ -49,6 +52,10 @@ The buttons are called like on an Xbox gamepad. On a Steam Deck and a PlayStatio
 gamepad, LB, RB and RT are L1, R1 and R2. The game shows the names of the gamepad you use.
 
 F11 is full screen.
+
+**Volume** is in the menu and during a pause: left makes it softer and right louder,
+from off to 10. The game remembers it. How loud each kind of sound is, stands under
+`[sound]` in `data/feel.toml`, and changes there count while you play.
 
 **Something with a gamepad?**
 

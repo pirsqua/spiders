@@ -39,6 +39,7 @@ mod script;
 mod shown;
 mod sign;
 mod sparks;
+mod speaker;
 mod spider;
 mod strip;
 mod tags;
@@ -68,6 +69,8 @@ use remembered::Remembered;
 use script::{SaveResult, Script};
 use shown::Shown;
 use sim::Phase;
+use sound::director::Ears;
+use speaker::Speaker;
 use std::path::Path;
 use std::time::Duration;
 use watch::Watching;
@@ -95,6 +98,7 @@ struct Session {
     /// Nothing if the options said what to do. Those aren't worth remembering.
     remembered: Option<Remembered>,
     stage: Stage,
+    speaker: Speaker,
     /// Whether the stage shows the online match.
     stage_is_online: bool,
     /// The stage hasn't had its first picture yet.
@@ -150,6 +154,18 @@ impl Session {
         self.stage_is_new = true;
         // They think in frames of the match that they were made for.
         self.bots.clear();
+        self.speaker.forget();
+    }
+
+    /// Shows what just happened, and lets you hear it.
+    fn react(&mut self, events: &[sim::Event], view: &sim::View) {
+        self.stage.react(events, view);
+        let sim = self.shown().sim();
+        // Sounds go by the last frame. A picture is somewhere between two.
+        let (now, swords) = (sim.view(), sim.swords().to_vec());
+        let lens = &self.stage.lens;
+        let ears = Ears { middle: lens.center.x, half: lens.size().x / 2.0 };
+        self.speaker.hear(events, &now, &swords, ears);
     }
 }
 
@@ -157,8 +173,9 @@ impl Session {
 /// `--players 4` starts with that many spiders, and
 /// `--picture file.png seconds` saves a picture. It can be given several times,
 /// and the game quits after the last one. `--seed 7` always plays the same
-/// match. `--film folder from to` saves every frame between two seconds, and
-/// the game waits for each of them, so a slow computer films smoothly too.
+/// match. `--film folder from to` saves every frame between two seconds and the
+/// sound to it, and the game waits for each of them, so a slow computer films
+/// smoothly too.
 /// All of these skip the menu.
 ///
 /// `--open 7777` and `--join address` go straight to an online match, under the
@@ -215,6 +232,15 @@ struct Film {
     to: f32,
 }
 
+impl Film {
+    fn has(&self, picture: u32) -> bool {
+        (self.from..self.to).contains(&(picture as f32 / 60.0))
+    }
+}
+
+/// What the sound of a film is called, next to its pictures.
+const FILM_SOUND: &str = "sound.wav";
+
 /// Time since the last picture, for everything that moves.
 #[derive(Resource, Default)]
 struct Clock {
@@ -238,13 +264,24 @@ fn main() {
         return;
     }
     let options = read_options(std::env::args().skip(1));
-    let session = match start(&options) {
+    let mut session = match start(&options) {
         Ok(session) => session,
         Err(problem) => {
             eprintln!("The game can't start.\n\n{problem}\n\nPress Enter to close this window.");
             let _ = std::io::stdin().read_line(&mut String::new());
             std::process::exit(1);
         }
+    };
+    // A script takes its time between two frames, and that's nothing to listen to.
+    session.speaker = match &options {
+        Options { film: Some(Film { folder, .. }), .. } => {
+            if let Err(error) = std::fs::create_dir_all(folder) {
+                eprintln!("I can't make the folder {folder}: {error}");
+            }
+            Speaker::for_film()
+        }
+        _ if options.control => Speaker::silent(),
+        _ => Speaker::loud(),
     };
     // Answers for a script go to the ordinary output, so words go to the other.
     eprintln!("Feel values: {}", session.folder.path().join("feel.toml").display());
@@ -304,6 +341,7 @@ fn add_rules(app: &mut App, session: Session, options: Options) {
         .insert_resource(options)
         .init_resource::<Seats>()
         .init_resource::<Clock>()
+        .add_systems(Update, speaker::listen.after(flow::use_menu))
         // The menu comes last, so the press that closes it isn't a jump as well.
         .add_systems(Update, (tick, shortcuts, watch_files, play, flow::use_menu).chain())
         .add_systems(Update, script::follow.after(shortcuts).before(play))
@@ -322,6 +360,7 @@ fn start(options: &Options) -> Result<Session, String> {
     let address = options.join.as_ref().unwrap_or(&remembered.address);
     let mut menu = Menu::new(name, address);
     menu.port = options.open.unwrap_or(menu.port);
+    menu.volume = remembered.volume;
     match options.goal() {
         Some(goal) => menu.show(Screen::Players(goal)),
         None if options.skip_menu() => menu.show(Screen::Closed),
@@ -340,6 +379,7 @@ fn start(options: &Options) -> Result<Session, String> {
         watching: None,
         remembered: (!has_options).then_some(remembered),
         stage: Stage::default(),
+        speaker: Speaker::silent(),
         stage_is_online: false,
         stage_is_new: true,
         folder,
@@ -676,7 +716,7 @@ fn play(
         events.retain(|event| matches!(event.kind, sim::EventKind::RoundStarted { .. }));
     }
     let view = session.shown().view();
-    session.stage.react(&events, &view);
+    session.react(&events, &view);
     // Nobody counts the fight behind the menu.
     if let Some(script) = session.script.as_mut().filter(|_| !nobody_plays) {
         script.note(&events, &view);
@@ -849,7 +889,7 @@ fn take_pictures(
 ) {
     if let Some(film) = &options.film {
         let now = clock.pictures as f32 / 60.0;
-        if (film.from..film.to).contains(&now) {
+        if film.has(clock.pictures) {
             let file = format!("{}/{:05}.png", film.folder, clock.pictures);
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
             for mark in session.stage.marks(&session.shown().view(), window.size()) {
@@ -860,6 +900,7 @@ fn take_pictures(
             if let Err(error) = std::fs::write(&file, &*marks) {
                 eprintln!("I can't write {}: {error}", file.display());
             }
+            session.speaker.save_film(Path::new(&film.folder));
             exit.write(AppExit::Success);
         }
         return;

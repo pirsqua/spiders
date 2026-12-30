@@ -28,8 +28,8 @@ mod world;
 
 pub use data::{
     AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel, Floor,
-    GameData, JumpFeel, Map, REGULAR_SWORD, RoundRules, Solid, SpiderType, WeaponKind, WeaponType,
-    WebFeel,
+    GameData, JumpFeel, Map, REGULAR_SWORD, RoundRules, Solid, SoundFeel, SpiderType, WeaponKind,
+    WeaponType, WebFeel,
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};

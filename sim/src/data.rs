@@ -27,6 +27,10 @@ pub struct GameData {
     /// match. So everyone may have their own.
     #[serde(skip)]
     pub camera: CameraFeel,
+    /// How loud everything is, in the client. Like the camera, everyone may have
+    /// their own.
+    #[serde(skip)]
+    pub sound: SoundFeel,
     /// The files that all of this comes from, for replays. They don't count for
     /// the hash, because comments and spaces don't change a match.
     #[serde(skip)]
@@ -183,6 +187,74 @@ impl Default for CameraFeel {
     }
 }
 
+/// How loud each kind of sound is, in decibels. Only the client uses it.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundFeel {
+    pub knockout: f32,
+    pub fall: f32,
+    pub hit: f32,
+    pub clash: f32,
+    pub ring: f32,
+    pub scrape: f32,
+    pub swing: f32,
+    pub leap: f32,
+    pub charge: f32,
+    pub charged: f32,
+    pub web: f32,
+    pub web_miss: f32,
+    pub web_release: f32,
+    pub jump: f32,
+    pub land: f32,
+    pub rush: f32,
+    pub ready: f32,
+    pub go: f32,
+    pub round_won: f32,
+    pub nobody_wins: f32,
+    pub match_won: f32,
+    pub firework: f32,
+    pub menu: f32,
+    pub join: f32,
+    pub wind: f32,
+    pub step_back: f32,
+    pub behind_menu: f32,
+}
+
+/// For a feel file without a `[sound]`, like the ones in older replays.
+impl Default for SoundFeel {
+    fn default() -> Self {
+        SoundFeel {
+            knockout: 0.0,
+            fall: -4.0,
+            hit: -4.0,
+            clash: -5.0,
+            ring: -10.0,
+            scrape: -13.0,
+            swing: -8.0,
+            leap: -9.5,
+            charge: -21.0,
+            charged: -13.5,
+            web: -12.0,
+            web_miss: -18.0,
+            web_release: -21.0,
+            jump: -15.0,
+            land: -12.0,
+            rush: -25.0,
+            ready: -11.0,
+            go: -9.5,
+            round_won: -8.0,
+            nobody_wins: -8.0,
+            match_won: -6.0,
+            firework: -11.0,
+            menu: -14.0,
+            join: -12.0,
+            wind: -34.0,
+            step_back: -9.0,
+            behind_menu: -14.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SpiderType {
     pub name: String,
@@ -285,7 +357,7 @@ impl GameData {
             .iter()
             .find(|(path, _)| path.as_ref() == "feel.toml")
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
-        let (feel, swords, round, camera) = read_feel_file(feel_file.1.as_ref())?;
+        let (feel, swords, round, camera, sound) = read_feel_file(feel_file.1.as_ref())?;
 
         let mut data = GameData {
             round,
@@ -293,6 +365,7 @@ impl GameData {
             weapons: BTreeMap::new(),
             maps: BTreeMap::new(),
             camera,
+            sound,
             files: alloc::vec![("feel.toml".into(), feel_file.1.as_ref().into())],
         };
         for (path, text) in files {
@@ -345,7 +418,9 @@ pub const REGULAR_SWORD: &str = "regular";
 
 /// The feel file, still as a table so that spiders can put changes on top. And
 /// the other swords, each as changes to `[blade]`, by name.
-fn read_feel_file(text: &str) -> Result<(Table, Table, RoundRules, CameraFeel), DataError> {
+fn read_feel_file(
+    text: &str,
+) -> Result<(Table, Table, RoundRules, CameraFeel, SoundFeel), DataError> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct FeelFile {
@@ -358,13 +433,16 @@ fn read_feel_file(text: &str) -> Result<(Table, Table, RoundRules, CameraFeel), 
         round: RoundRules,
         #[serde(default)]
         camera: CameraFeel,
+        #[serde(default)]
+        sound: SoundFeel,
         // Older feel files have none.
         #[serde(default)]
         sword: Table,
     }
     const FILE: &str = "feel.toml";
     // Reading it straight from the text first gives errors with line numbers.
-    let FeelFile { body, crawl, jump, air, web, blade, round, camera, sword } = read(FILE, text)?;
+    let feel: FeelFile = read(FILE, text)?;
+    let FeelFile { body, crawl, jump, air, web, blade, round, camera, sound, sword } = feel;
     let feel = Feel { body, crawl, jump, air, web, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -373,11 +451,13 @@ fn read_feel_file(text: &str) -> Result<(Table, Table, RoundRules, CameraFeel), 
     check_range(FILE, "round", "start_delay", round.start_delay, 0.0, 60.0)?;
     check_range(FILE, "round", "end_delay", round.end_delay, 0.0, 60.0)?;
     check_camera(FILE, &camera)?;
+    check_sound(FILE, &sound)?;
 
     let mut table: Table = read(FILE, text)?;
-    // A spider can't have its own rules or its own camera.
+    // A spider can't have its own rules, its own camera or its own loudness.
     table.remove("round");
     table.remove("camera");
+    table.remove("sound");
     table.remove("sword");
     // Every sword has to work, also when no spider holds it yet.
     for name in sword.keys() {
@@ -391,7 +471,7 @@ fn read_feel_file(text: &str) -> Result<(Table, Table, RoundRules, CameraFeel), 
         let feel = changed(FILE, &table, &changes, &format!("[sword.{name}]"))?;
         check_feel(&format!("{FILE}, [sword.{name}]"), &feel)?;
     }
-    Ok((table, sword, round, camera))
+    Ok((table, sword, round, camera, sound))
 }
 
 /// `base` with the sections in `changes` on top. Each change has to name a
@@ -571,6 +651,42 @@ fn check_camera(file: &str, camera: &CameraFeel) -> Result<(), DataError> {
         check_range(file, "camera", name, value, min, max)?;
     }
     Ok(())
+}
+
+fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {
+    let checks = [
+        ("knockout", sound.knockout),
+        ("fall", sound.fall),
+        ("hit", sound.hit),
+        ("clash", sound.clash),
+        ("ring", sound.ring),
+        ("scrape", sound.scrape),
+        ("swing", sound.swing),
+        ("leap", sound.leap),
+        ("charge", sound.charge),
+        ("charged", sound.charged),
+        ("web", sound.web),
+        ("web_miss", sound.web_miss),
+        ("web_release", sound.web_release),
+        ("jump", sound.jump),
+        ("land", sound.land),
+        ("rush", sound.rush),
+        ("ready", sound.ready),
+        ("go", sound.go),
+        ("round_won", sound.round_won),
+        ("nobody_wins", sound.nobody_wins),
+        ("match_won", sound.match_won),
+        ("firework", sound.firework),
+        ("menu", sound.menu),
+        ("join", sound.join),
+        ("wind", sound.wind),
+        ("step_back", sound.step_back),
+        ("behind_menu", sound.behind_menu),
+    ];
+    // More than 12 would only push everything else down.
+    checks
+        .into_iter()
+        .try_for_each(|(name, value)| check_range(file, "sound", name, value, -60.0, 12.0))
 }
 
 fn check_range(

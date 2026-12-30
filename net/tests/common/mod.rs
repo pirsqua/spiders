@@ -11,6 +11,8 @@ use net::{Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
 use net::{Stage, Table, Transport};
 use sim::{About, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay};
 use sim_tests::Bot;
+use sound::director::{Director, Ears};
+use sound::mixer::{Order, Play};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -89,6 +91,9 @@ pub struct Machine {
     /// The hash of every final frame.
     pub hashes: BTreeMap<u32, u64>,
     pub events: Vec<Event>,
+    /// What its loudspeaker plays, with the frame that it was in.
+    pub sounds: Vec<(u32, Play)>,
+    director: Director,
     pub departures: Vec<Departure>,
     /// Writes down the match, once it runs.
     recorder: Option<Recorder>,
@@ -112,6 +117,8 @@ impl Machine {
             most_at_once: 0,
             hashes: BTreeMap::new(),
             events: Vec::new(),
+            sounds: Vec::new(),
+            director: Director::default(),
             departures: Vec::new(),
             recorder: None,
             data: data(),
@@ -129,6 +136,13 @@ impl Machine {
         self.frames += update.frames;
         self.most_at_once = self.most_at_once.max(update.frames);
         self.record(&update.events);
+        if let Stage::Playing(session) = self.game.stage() {
+            let (sim, ears) = (session.sim(), Ears { middle: 0.0, half: 20.0 });
+            let orders = self.director.hear(&update.events, &sim.view(), sim.swords(), ears);
+            let play = |order| if let Order::Play(play) = order { Some(play) } else { None };
+            let plays = orders.into_iter().filter_map(play);
+            self.sounds.extend(plays.map(|play| (sim.frame(), play)));
+        }
         self.events.extend(update.events);
         self.departures.extend(update.departures);
         if let Stage::Playing(session) = self.game.stage() {

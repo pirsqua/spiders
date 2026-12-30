@@ -6,7 +6,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 
 - A physics brawler for 1 to 4 players with web swinging, blades and guns. Several modes later, versus first. Inspired by SpiderHeck, with our own names, art, maps and audio only.
 - For three friends, on PC and Steam Deck. Online play must stay in sync.
-- Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `client` (Bevy, drawing only).
+- Rust workspace: `sim` (rules), `net` (rollback), `harness` (bots, tests, debug control), `sound` (makes and mixes every sound), `client` (Bevy, drawing only).
 - Work goes milestone by milestone, as listed in `DESIGN.md` section 11. Built so far: 1 to 6. The owner still has to try the movement (2c), a match between two homes (3), and real gamepads and a Steam Deck (6). Next comes **section 13, the first full versus version**, one feature at a time, and only when the owner asks for it.
 
 ## Rules that are never broken
@@ -49,6 +49,7 @@ cargo run -p harness --release -- control     JSON commands on stdin, answers on
 cargo run -p client --release -- --control    the same commands for the real game [5]
 python3 harness/examples/knockout.py          finds a knockout and takes its picture, a script to copy from [5]
 cargo run -p client --release                 the game [6]
+cargo run -p sound --release --bin listen -- tour tour.wav     every sound, one after another
 cargo test -p client evening                  whole evenings with pretend gamepads, without a window [6]
 ```
 

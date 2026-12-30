@@ -254,9 +254,11 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                 // Alone, there's a second spider that only stands there.
                 let is_alone = *item == Item::StartHere && seats.devices.len() == 1;
                 let text = if is_alone { "Practice alone" } else { label(*item, menu, online) };
-                let text = match menu.one_more.filter(|_| *item == Item::OneMore) {
-                    Some(players) => format!("New match for {players}"),
-                    None => text.into(),
+                let text = match (item, menu.one_more) {
+                    (Item::OneMore, Some(players)) => format!("New match for {players}"),
+                    (Item::Volume, _) if menu.volume == 0 => "Volume off".into(),
+                    (Item::Volume, _) => format!("Volume {}", menu.volume),
+                    _ => text.into(),
                 };
                 Row::Button { item: i, text, lit, works }
             }
@@ -353,7 +355,8 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Back if matches!(menu.screen(), Screen::Over(_)) => "Menu",
         Item::Back => "Back",
         // These have their own place on the screen, or a number in them.
-        Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) | Item::OneMore => "",
+        Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
+        Item::OneMore | Item::Volume => "",
         Item::Erase | Item::Clear | Item::Done => "",
     }
 }
@@ -802,7 +805,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 5 + 3 + 4 + 15 + 2 + 3 + 40 + 8 + 2 + 1 + 2 + 2);
+        assert_eq!(items, 6 + 3 + 4 + 15 + 2 + 4 + 40 + 8 + 2 + 1 + 3 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of

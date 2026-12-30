@@ -127,6 +127,20 @@ fn everyone_may_have_their_own_camera() {
 }
 
 #[test]
+fn everyone_may_have_their_own_loudness() {
+    let data = GameData::from_files(&real_files()).unwrap();
+    let other = with_change("feel.toml", "knockout    =   0.0", "knockout = -20.0").unwrap();
+    assert_ne!(other.sound.knockout, data.sound.knockout);
+    assert_eq!(other.hash(), data.hash());
+    // The file says the same as the values for older files, which have none.
+    assert_eq!(data.sound, sim::SoundFeel::default());
+
+    let error = with_change("feel.toml", "knockout ", "knockuot ").unwrap_err();
+    assert!(error.line.is_some() && error.message.contains("knockuot"), "{error}");
+    assert!(with_change("feel.toml", "knockout    =   0.0", "knockout = 90.0").is_err());
+}
+
+#[test]
 fn a_match_needs_a_map_spiders_and_room() {
     let data = data(MAP, "");
     let error = |config| Sim::new(&config, &data).err().expect("should be refused").0;

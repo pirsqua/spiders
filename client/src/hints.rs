@@ -117,6 +117,13 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
     };
     let ok = |does: &str| hint([ok], does);
     let back = |does: &str| hint([back], does);
+    if menu.lit() == Some(Item::Volume) {
+        let turn = match tool.is_gamepad() {
+            true => vec![Button::Stick("L")],
+            false => vec![Button::Key("Left"), Button::Key("Right")],
+        };
+        return vec![choose, hint(turn, "softer or louder")];
+    }
     match menu.screen() {
         Screen::Closed => vec![],
         Screen::Start if tool.is_gamepad() => vec![choose, ok("go")],

@@ -8,6 +8,7 @@ use crate::hints::Tool;
 use crate::menu::{Goal, Item, Screen};
 use crate::neon::Eye;
 use crate::pretend::{Driver, PretendPads};
+use crate::speaker::Speaker;
 use crate::{Options, Session, add_rules, start};
 use bevy::clipboard::Clipboard;
 use bevy::ecs::system::SystemState;
@@ -18,6 +19,8 @@ use bevy::window::CursorMoved;
 use harness::bots::Bot;
 use harness::control::{Pad, PadButton};
 use sim::{Buttons, Phase};
+use sound::bank::Sound;
+use sound::mixer::Order;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -465,4 +468,70 @@ fn an_evening_between_two_homes() {
     until(&mut both, "Ann is alone in the lobby", |both| {
         !both[0].session().online.as_ref().unwrap().can_start()
     });
+}
+
+/// How often a sound comes among these orders.
+fn plays(orders: &[Order], sound: Sound) -> usize {
+    let is_it = |order: &&Order| matches!(order, Order::Play(play) if play.sound == sound);
+    orders.iter().filter(is_it).count()
+}
+
+#[test]
+fn every_moment_is_heard_once() {
+    let mut couch = Computer::new("Sound");
+    couch.session_mut().speaker = Speaker::for_test();
+    couch.plug_in(0);
+    couch.wait(0.2);
+    let told = couch.session_mut().speaker.told();
+    assert!(told.contains(&Order::Behind(true)), "nobody plays yet");
+    assert!(told.iter().any(|order| matches!(order, Order::Tune(_))));
+    couch.pick(0, Item::PlayHere);
+    couch.tap(0, PadButton::A);
+    couch.wait(1.0);
+    let told = couch.session_mut().speaker.told();
+    assert!(plays(&told, Sound::MenuChoose) == 1 && plays(&told, Sound::Join) == 1, "{told:?}");
+    couch.tap(0, PadButton::A);
+    couch.wait(1.5);
+    let told = couch.session_mut().speaker.told();
+    assert!(told.contains(&Order::Behind(false)));
+    assert_eq!(plays(&told, Sound::Go), 1, "{told:?}");
+    // Holding the button is one jump, however long.
+    couch.hold(0, Some(Pad { hold: vec![PadButton::A], ..Pad::default() }));
+    couch.wait(0.3);
+    let told = couch.session_mut().speaker.told();
+    assert_eq!(plays(&told, Sound::Jump), 1, "{told:?}");
+    couch.plug_in(0);
+    // Everybody stands still during a pause, and it's only said once.
+    couch.tap(0, PadButton::Start);
+    couch.wait(0.5);
+    let told = couch.session_mut().speaker.told();
+    let calm = told.iter().filter(|order| **order == Order::Calm).count();
+    assert_eq!((couch.screen(), calm), (&Screen::Paused, 1));
+}
+
+#[test]
+fn the_volume_and_the_feel_file_count_at_once() {
+    let mut couch = Computer::new("Volume");
+    couch.session_mut().speaker = Speaker::for_test();
+    couch.plug_in(0);
+    let step = couch.session().menu.volume;
+    // Picking it makes it one step louder.
+    couch.pick(0, Item::Volume);
+    couch.tap(0, PadButton::Left);
+    couch.tap(0, PadButton::Left);
+    assert_eq!(couch.session().menu.volume, step - 1);
+    let told = couch.session_mut().speaker.told();
+    let volumes = |told: &[Order]| -> Vec<f32> {
+        let of = |order: &Order| if let Order::Volume(it) = order { Some(*it) } else { None };
+        told.iter().filter_map(of).collect()
+    };
+    let heard = volumes(&told);
+    assert!(heard.len() == 4 && heard[3] < heard[0], "{heard:?}");
+    (0..20).for_each(|_| couch.tap(0, PadButton::Left));
+    assert_eq!(volumes(&couch.session_mut().speaker.told()).last(), Some(&0.0));
+    couch.change_feel("knockout    =   0.0", "knockout    =  -9.0");
+    couch.wait(0.5);
+    let told = couch.session_mut().speaker.told();
+    let tuned = |order: &Order| matches!(order, Order::Tune(feel) if feel.knockout == -9.0);
+    assert!(told.iter().any(tuned), "{told:?}");
 }

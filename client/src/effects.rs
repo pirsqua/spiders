@@ -123,6 +123,9 @@ pub struct Effects {
     rings: Vec<Ring>,
     flashes: Vec<Flash>,
     rockets: Vec<Rocket>,
+    /// Where on the screen some went off since the last picture, for the sound:
+    /// -1 is the left edge.
+    pops: Vec<f32>,
     stars: Vec<Star>,
     blasts: Vec<Blast>,
     drops: Vec<Drop>,
@@ -172,6 +175,7 @@ impl Effects {
         let now: Vec<Rocket> = now;
         for Rocket { share, colors, .. } in now {
             let at = lens.center + lens.size() * share;
+            self.pops.push(share.x * 2.0);
             let (one, other) = if self.next() > 0.5 {
                 (colors.body, colors.blade)
             } else {
@@ -185,6 +189,10 @@ impl Effects {
                 self.sparks.burst(burst, FIREWORK);
             }
         }
+    }
+
+    pub fn take_pops(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.pops)
     }
 
     pub fn ring(&mut self, at: Vec2, ink: Ink, size: f32, life: f32) {

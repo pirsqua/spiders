@@ -184,9 +184,10 @@ pub fn play(session: &mut Session, seconds: f32) {
     } else if watching.take_jump() {
         let camera = &session.game.data().camera;
         session.stage.settle(&watching.view(), watching.sim().room(), camera);
+        session.speaker.forget();
     }
     let view = watching.view();
-    session.stage.react(&events, &view);
+    session.react(&events, &view);
     if let Some(script) = &mut session.script {
         script.note(&events, &view);
     }

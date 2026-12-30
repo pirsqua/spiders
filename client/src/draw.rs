@@ -205,6 +205,11 @@ impl Stage {
         self.lens.update(&spots, is_fight, room, aspect, seconds, camera);
     }
 
+    /// Where on the screen fireworks went off since the last picture.
+    pub fn take_pops(&mut self) -> Vec<f32> {
+        self.effects.take_pops()
+    }
+
     fn react_to(&mut self, event: EventKind, view: &View) {
         let effects = &mut self.effects;
         let swords = self.swords.clone();

@@ -4,6 +4,7 @@
 use crate::address::{Address, PORT};
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
 use crate::replays::Entry;
+use crate::speaker::{LOUDEST, TO_START_WITH};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +48,8 @@ pub enum Item {
     Open,
     Join,
     Replays,
+    /// Left and right make everything softer or louder.
+    Volume,
     Quit,
     /// Begins the match on this screen.
     StartHere,
@@ -161,6 +164,8 @@ pub struct Menu {
     pub address: String,
     /// Where to open a match.
     pub port: u16,
+    /// From 0, which is off, to `LOUDEST`.
+    pub volume: u8,
     pub replays: Vec<Entry>,
     /// Where they are.
     pub replay_folder: PathBuf,
@@ -181,6 +186,7 @@ impl Menu {
             name: clean_name(name),
             address: address.into(),
             port: PORT,
+            volume: TO_START_WITH,
             replays: Vec::new(),
             replay_folder: PathBuf::new(),
             page: 0,
@@ -228,11 +234,12 @@ impl Menu {
         match self.screen {
             Screen::Closed => vec![],
             Screen::Start => {
-                vec![Item::PlayHere, Item::Open, Item::Join, Item::Replays, Item::Quit]
+                let play = [Item::PlayHere, Item::Open, Item::Join, Item::Replays];
+                play.into_iter().chain([Item::Volume, Item::Quit]).collect()
             }
             Screen::JoinHere => vec![Item::StartHere, Item::Back],
             Screen::Paused => {
-                let mut items = vec![Item::GoOn, Item::Restart, Item::LeaveMatch];
+                let mut items = vec![Item::GoOn, Item::Restart, Item::Volume, Item::LeaveMatch];
                 if self.one_more.is_some() {
                     items.insert(0, Item::OneMore);
                 }
@@ -246,7 +253,7 @@ impl Menu {
             Screen::Players(_) => vec![Item::Connect, Item::Back],
             Screen::Lobby(Goal::Open) => vec![Item::StartMatch, Item::LeaveMatch],
             Screen::Lobby(Goal::Join) => vec![Item::LeaveMatch],
-            Screen::Leave => vec![Item::Stay, Item::LeaveMatch],
+            Screen::Leave => vec![Item::Stay, Item::Volume, Item::LeaveMatch],
             Screen::Over(_) => vec![Item::Again, Item::Back],
         }
     }
@@ -321,6 +328,9 @@ impl Menu {
         match self.screen {
             Screen::Keypad | Screen::Letters(_) => self.move_by(by),
             Screen::Replays => self.turn_page(by),
+            _ if self.lit() == Some(Item::Volume) => {
+                self.volume = self.volume.saturating_add_signed(by as i8).min(LOUDEST);
+            }
             _ => {}
         }
     }
@@ -357,6 +367,9 @@ impl Menu {
             Item::GoOn => return Some(Order::GoOn),
             Item::Restart => return Some(Order::Restart),
             Item::Quit => return Some(Order::Quit),
+            // One step louder, for people with only a mouse. After the loudest one
+            // it's off.
+            Item::Volume => self.volume = (self.volume + 1) % (LOUDEST + 1),
             Item::Open => self.show(Screen::Form(Goal::Open)),
             Item::Join => self.show(Screen::Form(Goal::Join)),
             Item::Replays => return Some(Order::ListReplays),
@@ -528,16 +541,37 @@ mod tests {
     }
 
     #[test]
+    fn left_and_right_change_the_volume() {
+        let mut menu = menu();
+        menu.press(Press::Left);
+        assert_eq!(menu.volume, TO_START_WITH, "only while it's lit");
+        menu.light(Item::Volume);
+        menu.press(Press::Left);
+        assert_eq!(menu.volume, TO_START_WITH - 1);
+        (0..20).for_each(|_| _ = menu.press(Press::Left));
+        assert_eq!(menu.volume, 0);
+        (0..20).for_each(|_| _ = menu.press(Press::Right));
+        assert_eq!(menu.volume, LOUDEST);
+        assert_eq!(menu.press(ENTER), None);
+        assert_eq!(menu.volume, 0);
+        for screen in [Screen::Paused, Screen::Leave] {
+            menu.show(screen);
+            assert!(menu.items().contains(&Item::Volume));
+        }
+    }
+
+    #[test]
     fn a_pause_ends_with_start_and_can_offer_a_seat() {
         let mut menu = menu();
         menu.show(Screen::Paused);
-        assert_eq!(menu.items(), [Item::GoOn, Item::Restart, Item::LeaveMatch]);
+        assert_eq!(menu.items(), [Item::GoOn, Item::Restart, Item::Volume, Item::LeaveMatch]);
         assert_eq!(menu.press(A), Some(Order::GoOn));
         menu.press(Press::Down);
         // Start always means the same here, wherever the light is.
         assert_eq!(menu.press(Press::Start), Some(Order::GoOn));
         assert_eq!(menu.press(Press::Back), Some(Order::GoOn));
         assert_eq!(menu.press(A), Some(Order::Restart));
+        menu.press(Press::Down);
         menu.press(Press::Down);
         assert_eq!(menu.press(A), Some(Order::Leave));
         menu.show(Screen::Closed);
@@ -748,6 +782,8 @@ mod tests {
         assert_eq!(menu.press(ENTER), None);
         assert_eq!(*menu.screen(), Screen::Closed);
         menu.show(Screen::Leave);
+        // Past the volume.
+        menu.press(Press::Down);
         menu.press(Press::Down);
         assert_eq!(menu.press(ENTER), Some(Order::Leave));
         // Without a menu, nothing can be picked.

@@ -1,11 +1,12 @@
 //! How a spider looks: a small round skull with two dark eyes, on thin legs
-//! that are all a little different. All of it is flat light in one color, and
-//! the ends of the legs have the color of the blade. It's only for show: the
-//! sim knows a circle and a blade, and nothing else.
+//! that are all a little different. It's lit from inside, in one color, and the
+//! ends of the legs burn in the color of the blade (`glow.rs`). It's only for
+//! show: the sim knows a circle and a blade, and nothing else.
 
 use crate::blade::{Blade, paint_grip};
-use crate::heads::{HEADS, rounded};
-use crate::paint::{Ink, Painter, chance, side};
+use crate::glow::{KNEE_AT, Run, Skin};
+use crate::heads::{HEADS, from_light, rounded};
+use crate::paint::{Ink, Painter, chance, side, towards};
 use crate::walls::Walls;
 use sim::{SpiderView, Vec2};
 use std::f32::consts::PI;
@@ -51,16 +52,35 @@ const ARM: [f32; 3] = [0.86, 0.74, 0.46];
 /// How much the spiders differ from each other, as a share.
 const OWN: f32 = 0.16;
 
-/// The outline of each piece: how wide it is, in meters, at which share of its
-/// length. A thigh is thick where it leaves the body, gets thin, and swells
-/// again to a small sharp knee. A needle ends in a point.
-const THIGH: [(f32, f32); 4] = [(0.0, 0.150), (0.35, 0.088), (0.82, 0.050), (1.0, 0.082)];
-const SHIN: [(f32, f32); 3] = [(0.0, 0.082), (0.80, 0.042), (1.0, 0.050)];
-const NEEDLE: [(f32, f32); 4] = [(-0.05, 0.042), (0.03, 0.078), (0.14, 0.072), (1.0, 0.0)];
-/// How far the knee sticks out, compared with its width.
-const KNEE: f32 = 0.95;
-/// The arm is a bit stronger than the legs.
+/// How wide a thigh and a shin are, in meters: where they start, at their thinnest
+/// place, and where they end. A thigh flows out of the body, and both swell at the knee.
+const THIGH: [f32; 3] = [0.220, 0.052, 0.098];
+const SHIN: [f32; 3] = [0.098, 0.042, 0.066];
+/// Where they're thinnest, as a share of their length.
+const THINNEST_AT: f32 = 0.5;
+/// How long the bend of a knee is, in meters. Its outer side stays a sharp corner, but
+/// sticks out no further than this many times its width.
+const ROUND: f32 = 0.045;
+const KNEE: f32 = 1.5;
+/// A needle is a bit wider than the shin and ends in a point: how wide it is, in meters,
+/// at which share of its length.
+const NEEDLE: [(f32, f32); 7] = [
+    (-0.06, 0.040),
+    (0.0, 0.080),
+    (0.08, 0.086),
+    (0.25, 0.070),
+    (0.50, 0.048),
+    (0.78, 0.022),
+    (1.0, 0.0),
+];
+/// How far the light around a needle reaches, in meters, and how strong it is.
+const HALO: f32 = 0.42;
+const SHINE: f32 = 0.55;
+/// How far the light of a spider reaches along the ground and into it, in meters.
+const POOL: Vec2 = Vec2::new(1.15, 0.50);
+/// The arm is a bit stronger than the legs, above all where it starts.
 const STRONG: f32 = 1.18;
+const SHOULDERS: f32 = 1.5;
 
 /// The colors of one player: the body, and the blade with the ends of the legs.
 /// The two are far apart, so that color says who it is even from afar.
@@ -123,6 +143,10 @@ pub struct Body {
     aloft: f32,
     brace: f32,
     blade: Blade,
+    /// Light that runs out of the head, up from the feet, and into the web.
+    leapt: Run,
+    landed: Run,
+    webbed: Run,
 }
 
 impl Body {
@@ -146,6 +170,9 @@ impl Body {
             aloft: 0.0,
             brace: 0.0,
             blade: Blade::new(seed),
+            leapt: Run::default(),
+            landed: Run::default(),
+            webbed: Run::default(),
         }
     }
 
@@ -155,6 +182,15 @@ impl Body {
 
     pub fn landed(&mut self, speed: f32) {
         self.crouch_speed += speed * 1.5;
+        self.landed = Run::back((speed / 26.0).clamp(0.35, 1.0), 0.20);
+    }
+
+    pub fn leapt(&mut self, power: f32) {
+        self.leapt = Run::out(0.5 + 0.5 * power, 0.16);
+    }
+
+    pub fn webbed(&mut self) {
+        self.webbed = Run::out(0.9, 0.14);
     }
 
     pub fn update(&mut self, spider: &SpiderView, walls: &Walls, seconds: f32) {
@@ -191,6 +227,9 @@ impl Body {
         let ground = ground.map(|(at, out)| (at, out, brace));
         self.move_feet(spider, walls, ground, seconds);
 
+        for run in [&mut self.leapt, &mut self.landed, &mut self.webbed] {
+            run.update(seconds);
+        }
         self.blade.update(&spider.blade, seconds);
         // The elbow stays above the blade, and where it is when both sides are
         // about as high.
@@ -452,16 +491,34 @@ impl Body {
         self.place(spider, HIPS[i / 2].x * ahead, HIPS[i / 2].y)
     }
 
-    /// The body: flat shapes in one color, with the eyes cut out.
-    fn paint_shell(&self, painter: &mut Painter, spider: &SpiderView, ink: Ink) {
+    /// The head, with the eyes cut out. The ink depends on how far a place is from the
+    /// light in it: 0 is right there and 1 is the rim.
+    fn paint_head(&self, painter: &mut Painter, spider: &SpiderView, ink: impl Fn(f32) -> Ink) {
         let head = &HEADS[self.head];
-        let pieces = head.shell.iter().map(|piece| (piece, ink));
-        for (piece, ink) in pieces.chain(head.eyes.iter().map(|eye| (eye, HOLE))) {
-            let spots = rounded(piece);
-            painter.blend(
-                spots.iter().map(|spot| (self.place(spider, spot.x * SMALL, spot.y * SMALL), ink)),
-            );
+        let place = |at: Vec2| self.place(spider, at.x * SMALL, at.y * SMALL);
+        for piece in head.shell {
+            let rim = rounded(piece);
+            let middle = rim.iter().sum::<Vec2>() / rim.len() as f32;
+            // Several rings, because colors blend in a straight line from one to the next.
+            const RINGS: [f32; 4] = [0.0, 0.42, 0.74, 1.0];
+            painter.weave(rim.iter().chain(rim.first()).map(|corner| {
+                RINGS.map(|share| {
+                    let at = middle.lerp(*corner, share);
+                    (place(at), ink(from_light(at)))
+                })
+            }));
         }
+        for eye in head.eyes {
+            painter.blend(rounded(eye).iter().map(|corner| (place(*corner), HOLE)));
+        }
+    }
+
+    /// How much light runs through a leg, or through the arm, at a place from 0 at its
+    /// start to 1 at the point of its needle.
+    fn runs(&self, leg: Option<usize>, share: f32) -> f32 {
+        // The web only gets it from the two that hold it.
+        let web = if leg.is_some_and(|i| i / 2 == 1) { self.webbed.at(share) } else { 0.0 };
+        self.leapt.at(share).max(self.landed.at(share)).max(web)
     }
 
     /// How long its pieces look, in meters. In a tight corner a leg doesn't fold up
@@ -529,29 +586,50 @@ impl Body {
     ) {
         let Colors { body, blade } = colors;
         self.blade.paint_glow(painter, &spider.blade, blade, power);
-        painter.glow(spider.at, spider.radius * 4.2, body.bright(0.09));
+        painter.glow(spider.at, spider.radius * 3.6, body.deep().bright(0.16));
+        self.paint_pool(painter, spider, body);
+        let ink = blade.deep().even().bright(SHINE);
         for i in 0..LEGS.len() {
             let [_, _, ankle, foot] = self.leg(spider, i);
-            let ink = blade.bright(0.26);
-            painter.ribbon(&[(ankle, 0.32, ink), (foot, 0.22, ink)], true);
+            let ink = ink.bright(1.0 + 1.5 * self.runs(Some(i), 0.9));
+            painter.flame((ankle, HALO, ink), (foot, HALO * 0.7, ink.bright(0.7)));
         }
     }
 
-    pub fn paint(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
+    /// Its light on the ground right below it, which is black otherwise.
+    fn paint_pool(&self, painter: &mut Painter, spider: &SpiderView, body: Ink) {
+        let Some((at, out)) = spider.grip else { return };
+        let along = Vec2::new(out.y, -out.x);
+        let ink = body.deep().bright(0.34).light();
+        let size = POOL * spider.radius / NORMAL;
+        const SIDES: u32 = 14;
+        const RINGS: [(f32, f32); 4] = [(0.0, 1.0), (0.3, 0.52), (0.62, 0.16), (1.0, 0.0)];
+        painter.weave((0..=SIDES).map(|i| {
+            let way = towards(PI * i as f32 / SIDES as f32) * size;
+            RINGS.map(|(far, left)| (at + (along * way.x - out * way.y) * far, ink.faded(left)))
+        }));
+    }
+
+    /// `fine` is how much of the glass of its legs you can see from here, from 0 to 1.
+    pub fn paint(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors, fine: f32) {
+        let skin = Skin::new(colors, 1.0, spider.blade.charge, fine);
         for i in (0..LEGS.len()).rev() {
             // Thinner towards the middle, so that they don't grow together.
             let thick = 1.0 - 0.07 * (i / 2) as f32;
-            paint_limb(painter, self.leg(spider, i), thick, colors, 1.0);
+            let runs = |share: f32| self.runs(Some(i), share);
+            paint_limb(painter, self.leg(spider, i), [thick, 1.0], &skin, runs);
         }
         self.blade.paint(painter, &spider.blade, colors.blade);
-        paint_limb(painter, self.arm(spider), STRONG, colors, 1.0);
-        self.paint_shell(painter, spider, colors.body.pure());
+        let runs = |share: f32| self.runs(None, share);
+        paint_limb(painter, self.arm(spider), [STRONG, SHOULDERS], &skin, runs);
+        let run = 0.8 * self.runs(None, -0.15);
+        self.paint_head(painter, spider, |out| skin.head(out, run));
     }
 
     /// What's left when it's down: a dead shell without its legs and its light.
     pub fn paint_down(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
         paint_grip(painter, &spider.blade, colors.blade, 0.25);
-        self.paint_shell(painter, spider, colors.body.bright(0.10));
+        self.paint_head(painter, spider, |_| colors.body.bright(0.10));
     }
 
     /// How fast the end of the blade moves.
@@ -585,58 +663,75 @@ fn group_of(i: usize) -> usize {
     (i / 2 + i) % 2
 }
 
-/// A leg: hip, knee, ankle and foot. `thick` is how wide it is compared with an
-/// ordinary one, and `power` is how bright.
+/// A leg: hip, knee, ankle and foot. The two numbers are how wide it is compared with
+/// an ordinary one, and the same once more for where it starts. `runs` says how much
+/// light runs through it, from 0 at the hip to 1 at the point of the needle.
 pub fn paint_limb(
     painter: &mut Painter,
     joints: [Vec2; 4],
-    thick: f32,
-    colors: Colors,
-    power: f32,
+    [thick, start]: [f32; 2],
+    skin: &Skin,
+    runs: impl Fn(f32) -> f32,
 ) {
+    /// How far along the whole leg the ankle is, needle included.
+    const ANKLE_AT: f32 = 0.70;
     let [hip, knee, ankle, foot] = joints;
-    let body = colors.body.pure().bright(power);
-    let tip = colors.blade.pure().bright(power);
-    paint_piece(painter, hip, knee, &THIGH, thick, body);
-    paint_piece(painter, knee, ankle, &SHIN, thick, body);
-    // The knee: a small sharp corner on the outside of the bend.
-    let (before, after) = ((knee - hip).normalize_or_zero(), (ankle - knee).normalize_or_zero());
-    let half = SHIN[0].1 * thick / 2.0;
-    let out = (before - after).clamp_length_max(1.0);
-    let edge = side(hip, knee) * side(hip, knee).dot(out).signum();
-    let other = side(knee, ankle) * side(knee, ankle).dot(out).signum();
-    painter.shape(
-        &[
-            knee,
-            knee - before * half * 2.4 + edge * half * 0.72,
-            knee + out * half * (1.0 + KNEE),
-            knee + after * half * 2.4 + other * half * 0.86,
-        ],
-        body,
-    );
-    paint_piece(painter, ankle, foot, &NEEDLE, thick, tip);
+    let [before, after] = [(hip, knee), (knee, ankle)].map(|(a, b)| (b - a).normalize_or_zero());
+    let bend = ROUND.min(0.4 * hip.distance(knee)).min(0.4 * knee.distance(ankle));
+    let [from, to] = [knee - before * bend, knee + after * bend];
+    // Left edge, middle and right edge. `share` goes from 0 at the hip to 1 at the ankle.
+    let row = |at: Vec2, along: Vec2, wide: [f32; 2], share: f32| {
+        let across = along.perp() * thick / 2.0;
+        let [edge, middle] = skin.leg(share, runs(share * ANKLE_AT));
+        [(at + across * wide[0], edge), (at, middle), (at - across * wide[1], edge)]
+    };
+    let thigh = (0..=6).map(|i| {
+        let share = i as f32 / 6.0;
+        let wide = swell(share, [THIGH[0] * start, THIGH[1], THIGH[2]]);
+        row(hip.lerp(from, share), before, [wide; 2], KNEE_AT * share)
+    });
+    let outer = (before - after).dot(before.perp() + after.perp()) > 0.0;
+    let bent = (1..4).map(|i| {
+        let share = i as f32 / 4.0;
+        let at = from.lerp(knee, share).lerp(knee.lerp(to, share), share);
+        let along = before.lerp(after, share).normalize_or(after);
+        // The outer edge goes straight on up to the corner.
+        let straight = if share < 0.5 { before } else { after };
+        let corner = THIGH[2] * (1.0 / along.dot(straight).max(0.1)).min(KNEE);
+        let inner = THIGH[2] * 0.9;
+        row(at, along, if outer { [corner, inner] } else { [inner, corner] }, KNEE_AT)
+    });
+    let shin = (0..=6).map(|i| {
+        let share = i as f32 / 6.0;
+        row(
+            to.lerp(ankle, share),
+            after,
+            [swell(share, SHIN); 2],
+            KNEE_AT + (1.0 - KNEE_AT) * share,
+        )
+    });
+    painter.weave(thigh.chain(bent).chain(shin));
+    let across = side(ankle, foot) * thick / 2.0;
+    painter.band(NEEDLE.map(|(share, wide)| {
+        let at = ankle.lerp(foot, share);
+        let ink = skin.needle(share, runs(ANKLE_AT + (1.0 - ANKLE_AT) * share.max(0.0)));
+        [(at + across * wide, ink), (at - across * wide, ink)]
+    }));
 }
 
-/// One straight piece of a leg, with its outline.
-fn paint_piece(
-    painter: &mut Painter,
-    from: Vec2,
-    to: Vec2,
-    outline: &[(f32, f32)],
-    thick: f32,
-    ink: Ink,
-) {
-    let across = side(from, to) * thick / 2.0;
-    painter.band(outline.iter().map(|(share, wide)| {
-        let at = from + (to - from) * *share;
-        [(at + across * *wide, ink), (at - across * *wide, ink)]
-    }));
+/// How wide a piece of a leg is, from 0 at its start to 1 at its end: thin somewhere in
+/// between, with soft curves to both ends.
+fn swell(share: f32, [start, thin, end]: [f32; 3]) -> f32 {
+    if share < THINNEST_AT {
+        thin + (start - thin) * (1.0 - share / THINNEST_AT).powi(2)
+    } else {
+        thin + (end - thin) * ((share - THINNEST_AT) / (1.0 - THINNEST_AT)).powf(1.6)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paint::towards;
     use sim::{BladeView, SolidView};
 
     #[test]
@@ -737,6 +832,66 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_leg_is_thin_in_between_and_its_knee_is_a_corner() {
+        let joints = [Vec2::ZERO, Vec2::new(0.4, 0.5), Vec2::new(0.9, 0.1), Vec2::new(1.0, -0.5)];
+        let colors = crate::draw::colors(0);
+        let skin = Skin::new(colors, 1.0, 0.0, 1.0);
+        let mut painter = Painter::default();
+        paint_limb(&mut painter, joints, [1.0; 2], &skin, |_| 0.0);
+        let corners: Vec<Vec2> = painter.corners.iter().map(|at| Vec2::new(at[0], at[1])).collect();
+        // Three corners a row, up to the needle.
+        let rows = &corners.as_chunks::<3>().0[..17];
+        let wide: Vec<f32> = rows.iter().map(|[left, _, right]| left.distance(*right)).collect();
+        let (thigh, shin) = (&wide[..7], &wide[10..]);
+        for (piece, [start, thin, end]) in [(thigh, THIGH), (shin, SHIN)] {
+            let least = piece.iter().copied().fold(f32::MAX, f32::min);
+            assert!((least - thin).abs() < 0.004, "{piece:?}");
+            assert!((piece[0] - start).abs() < 1.0e-4 && (piece[6] - end).abs() < 1.0e-4);
+        }
+        // The outer corner sticks out of the knee, but not like a thorn.
+        let far = corners.iter().map(|at| (*at - joints[1]).dot(Vec2::new(0.0, 1.0)));
+        let far = far.fold(0.0, f32::max);
+        assert!((0.04..0.10).contains(&far), "{far}");
+    }
+
+    #[test]
+    fn light_runs_when_it_leaps_and_calms_down_again() {
+        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16, charge: 0.0 };
+        let spider = SpiderView {
+            at: Vec2::ZERO,
+            velocity: Vec2::new(12.0, 3.0),
+            radius: NORMAL,
+            aim: Vec2::X,
+            grip: None,
+            reach: 0.85,
+            web: None,
+            web_range: 20.0,
+            web_wait: 0.0,
+            blade,
+            hits_left: 1,
+            limp: false,
+            heat: 0.0,
+            burns: false,
+        };
+        let walls = Walls::new(&[], Vec2::new(60.0, 20.0));
+        let mut body = Body::new(&spider, 1);
+        let brightest = |body: &Body, leg: Option<usize>| {
+            (0..=20).map(|i| body.runs(leg, i as f32 / 20.0)).fold(0.0, f32::max)
+        };
+        assert_eq!(brightest(&body, Some(0)), 0.0);
+        body.leapt(1.0);
+        (0..4).for_each(|_| body.update(&spider, &walls, 1.0 / 60.0));
+        assert!((0..LEGS.len()).all(|i| brightest(&body, Some(i)) > 0.5));
+        (0..30).for_each(|_| body.update(&spider, &walls, 1.0 / 60.0));
+        assert_eq!(brightest(&body, Some(0)), 0.0);
+        // Only two legs hold a web.
+        body.webbed();
+        (0..4).for_each(|_| body.update(&spider, &walls, 1.0 / 60.0));
+        let lit = (0..LEGS.len()).filter(|i| brightest(&body, Some(*i)) > 0.0).count();
+        assert_eq!((lit, brightest(&body, None)), (2, 0.0));
     }
 
     #[test]

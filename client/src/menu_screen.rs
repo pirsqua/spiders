@@ -439,7 +439,7 @@ fn who_plays(seats: &Seats, tool: Tool, is_here: bool, choices: &Choices) -> Vec
         };
         let (color, ink) = name_and_color(player);
         if is_here {
-            let picture = Some(Motif::Head(heads[player]));
+            let picture = Some(Motif::Head(heads[player], player));
             let (name, with) = (color.to_string(), seats.name(player));
             let sword = choices.sword(&swords[player]).cloned();
             let [head_arrows, sword_arrows] =
@@ -538,7 +538,7 @@ fn places_in_lobby(lobby: &net::Lobby, seats: &Seats, choices: &Choices, goal: G
             let is_mine = machine == lobby.you && i < seats.devices.len();
             places.push(Place {
                 ink: name_and_color(seat).1,
-                picture: Some(Motif::Head(head_of(&[], seat))),
+                picture: Some(Motif::Head(head_of(&[], seat), seat)),
                 sword: choices.held_by(&player.spider).cloned(),
                 sword_arrows: is_mine.then_some(true),
                 ..free(&name)
@@ -821,8 +821,10 @@ fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place, high: f32, head: f
         }
         spawn_edge(slab, size.x, size.y, place.ink);
         if let Some(picture) = &place.picture {
-            let wide = if matches!(picture, Motif::Head(_)) { head } else { 150.0 };
-            let shown = ImageNode { color: place.ink, ..default() };
+            // A head has its colors already.
+            let is_head = matches!(picture, Motif::Head(..));
+            let (wide, color) = if is_head { (head, Color::WHITE) } else { (150.0, place.ink) };
+            let shown = ImageNode { color, ..default() };
             let picture = (Painted::new(picture.clone(), wide, head), shown);
             spawn_choice(slab, picture, wide, place.head_arrows, next(head));
         }

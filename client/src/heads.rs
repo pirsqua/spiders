@@ -134,6 +134,12 @@ pub fn head_of(picked: &[usize], player: usize) -> usize {
     picked.get(player).copied().unwrap_or(player) % HEADS.len()
 }
 
+/// How far a place in a head is from the light in its middle: 0 is right there, and 1
+/// is about the rim.
+pub fn from_light(at: Vec2) -> f32 {
+    at.distance(Vec2::new(0.03, 0.10)) / 1.30
+}
+
 /// Cuts every corner off twice, so that a few points are enough for a round
 /// shape.
 pub fn rounded(corners: &[Vec2]) -> Vec<Vec2> {

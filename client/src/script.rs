@@ -246,6 +246,8 @@ impl OnScreen<'_> {
             needed,
             has_names: false,
             aspect: self.aspect,
+            // Nobody sees these. The picture that a script asks for is painted again.
+            dots: 720.0,
             camera: &session.game.data().camera,
             closeup: None,
             seconds,

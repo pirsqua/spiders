@@ -1,6 +1,7 @@
 //! Paint, explosions, flashes and fireworks. They start when something happens in
 //! the match, live for a moment, and never flow back into the sim.
 
+use crate::glow::Skin;
 use crate::haze::Haze;
 use crate::lens::Lens;
 use crate::light::Light;
@@ -555,7 +556,8 @@ fn paint_leg(painter: &mut Painter, leg: &Leg) {
     let gone = (left * 6.0).min(1.0);
     let [hip, ankle, foot] = leg.ends.map(|end| leg.at + towards(leg.angle).rotate(end) * gone);
     let power = 0.42 * (0.25 + 0.75 * left) * flicker;
-    paint_limb(painter, [hip, leg.at, ankle, foot], 1.0, leg.colors, power);
+    let skin = Skin::new(leg.colors, power, 0.0, 0.0);
+    paint_limb(painter, [hip, leg.at, ankle, foot], [1.0; 2], &skin, |_| 0.0);
 }
 
 fn paint_loose_web(painter: &mut Painter, web: &LooseWeb) {

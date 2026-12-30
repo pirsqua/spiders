@@ -192,13 +192,21 @@ impl Painter {
 
     /// Two rows of corners, joined into a band.
     pub fn band(&mut self, pairs: impl IntoIterator<Item = [(Vec2, Ink); 2]>) {
+        self.weave(pairs);
+    }
+
+    /// The same with any number of rows, so that a band can have another color in its
+    /// middle than at its edges.
+    pub fn weave<const N: usize>(&mut self, rows: impl IntoIterator<Item = [(Vec2, Ink); N]>) {
         let first = self.corners.len() as u32;
-        for (at, ink) in pairs.into_iter().flatten() {
+        for (at, ink) in rows.into_iter().flatten() {
             self.corner(at, ink);
         }
-        let end = self.corners.len() as u32;
-        for i in (first..end.saturating_sub(3)).step_by(2) {
-            self.triangles.extend([i, i + 1, i + 3, i, i + 3, i + 2]);
+        let (end, wide) = (self.corners.len() as u32, N as u32);
+        for row in (first..end.saturating_sub(2 * wide - 1)).step_by(N) {
+            for i in row..row + wide - 1 {
+                self.triangles.extend([i, i + 1, i + 1 + wide, i, i + 1 + wide, i + wide]);
+            }
         }
     }
 
@@ -244,6 +252,19 @@ impl Painter {
                     .map(|(far, left)| (*at + *out * far * reach, ink.faded(left * power)))
             }));
         }
+    }
+
+    /// The light around something short that burns, like the end of a leg. It has a
+    /// place, a reach and a color at each end, and nobody can see where it stops.
+    pub fn flame(&mut self, start: (Vec2, f32, Ink), end: (Vec2, f32, Ink)) {
+        const TAIL: [(f32, f32); 5] =
+            [(0.0, 1.0), (0.2, 0.60), (0.42, 0.28), (0.68, 0.08), (1.0, 0.0)];
+        let rim = around(&[(start.0, 0.0), (end.0, 1.0)]);
+        self.weave(rim.iter().map(|(at, out, share)| {
+            let reach = start.1 + (end.1 - start.1) * share;
+            let ink = start.2.mix(end.2, *share).light();
+            TAIL.map(|(far, left)| (*at + *out * far * reach, ink.faded(left)))
+        }));
     }
 
     /// A soft skin of color around a bar: all of it up to `solid` meters from the

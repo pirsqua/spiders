@@ -132,6 +132,8 @@ pub struct Scene<'a> {
     pub has_names: bool,
     /// Width of the window divided by its height.
     pub aspect: f32,
+    /// Its height in dots.
+    pub dots: f32,
     pub camera: &'a CameraFeel,
     /// For the last knockout in slow motion: who has to be in the picture, and how the
     /// camera follows them, in real time.
@@ -276,6 +278,9 @@ impl Stage {
                     let (speed, width, life) = (10.0 + 18.0 * power, 0.05, 0.4);
                     let burst = Burst { at, ink, count, speed, towards: -way, width, life };
                     effects.sparks.burst(burst, METAL);
+                    if let Some(memory) = self.memories.get_mut(i) {
+                        memory.body.leapt(power);
+                    }
                     effects.flash(at, blade.bright(1.0 + 2.0 * power), 6.0, 0.18);
                     self.haze.drag(at, 2.0, -way * 20.0 * power, 0.9);
                 }
@@ -301,6 +306,9 @@ impl Stage {
                 effects.flash(at, body.bright(0.8), 3.0, 0.15);
                 effects.ring(at, blade.bright(1.4), 0.55, 0.2);
                 self.haze.blast(at, 1.3, 5.0, body.bright(0.05));
+                if let Some(memory) = self.memories.get_mut(spider) {
+                    memory.body.webbed();
+                }
             }
             EventKind::Clash { at, speed, spiders: [a, b] } => {
                 // Steel on steel: a light that throws shadows, and a shower of
@@ -547,6 +555,9 @@ impl Stage {
             self.paint_web(painter, spider, memory, colors);
             memory.charge.paint_arrows(painter, spider, colors.blade);
         }
+        // From afar a leg is only a dot or two wide, and has no room for an edge.
+        let leg = 0.05 * scene.dots / self.lens.size().y;
+        let fine = ((leg - 1.6) / 2.0).clamp(0.0, 1.0);
         for (player, spider, memory) in fighters() {
             // Whoever sees a flash lights up with it, but keeps their color.
             let lit = self.effects.falls_on(spider.at, &self.walls);
@@ -554,7 +565,7 @@ impl Stage {
             let [body, blade] = [body, blade].map(|ink| ink.mix(WHITE, 0.4 * lit));
             // Lava makes them glow, and the body keeps enough of its own color.
             let body = body.mix(BLAZE.bright(1.5), 0.55 * spider.heat);
-            memory.body.paint(painter, spider, Colors { body, blade });
+            memory.body.paint(painter, spider, Colors { body, blade }, fine);
         }
         for (player, spider, _) in fighters().filter(|(_, spider, _)| !spider.limp) {
             let Some(direction) = scene.next_webs.get(player).copied().flatten() else { continue };
@@ -706,7 +717,7 @@ impl Stage {
                 );
                 continue;
             }
-            Light { at: spider.at, ink: body.deep().bright(0.30), reach: 4.0 }.paint(
+            Light { at: spider.at, ink: body.deep().bright(0.52), reach: 4.0 }.paint(
                 painter,
                 &self.walls,
                 0.22,
@@ -1258,6 +1269,7 @@ mod tests {
             needed: 5,
             has_names: false,
             aspect,
+            dots: 720.0,
             camera: &data.camera,
             closeup: None,
             seconds: 1.0 / 60.0,

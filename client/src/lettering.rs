@@ -4,8 +4,9 @@
 //! screen, so it's sharp on a television too. As long as nothing changes, that
 //! costs nothing.
 
-use crate::draw::sword_ink;
-use crate::heads::{HEADS, rounded};
+use crate::draw::{colors, sword_ink};
+use crate::glow::head_ink;
+use crate::heads::{HEADS, from_light, rounded};
 use crate::lava;
 use crate::paint::{Ink, chance, towards};
 use crate::screen::SIGN;
@@ -15,8 +16,8 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-/// What to paint. All of it is white, so `ImageNode` can give it any color. Only
-/// titles and swords have colors of their own.
+/// What to paint. Nearly all of it is white, so `ImageNode` can give it any color. Only
+/// titles, heads and swords have colors of their own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Motif {
     /// Small words, without anything that makes them harder to read.
@@ -29,8 +30,8 @@ pub enum Motif {
     Slab,
     /// The edge of one.
     Edge,
-    /// A place in `HEADS`.
-    Head(usize),
+    /// A place in `HEADS`, and the seat whose color it has.
+    Head(usize, usize),
     Gamepad,
     Keyboard,
     /// One of the swords, by its name in the feel file, lying on its side. It's as
@@ -215,7 +216,7 @@ fn picture_of(what: &Motif, size: UVec2) -> Image {
             let inside = moved_out(&outline, thick);
             white(size, &covered(size, &[vec![outline, inside]]))
         }
-        Motif::Head(head) => {
+        Motif::Head(head, seat) => {
             let head = &HEADS[head % HEADS.len()];
             let place = |shapes: &[&[Vec2]]| -> Vec<Shape> {
                 // The widest one is a bit more than 1.5 to each side.
@@ -224,7 +225,10 @@ fn picture_of(what: &Motif, size: UVec2) -> Image {
                 shapes.iter().map(shape).collect()
             };
             let mut sheet = Sheet::new(size);
-            sheet.lay(&covered(size, &place(head.shell)), |_| Ink(1.0, 1.0, 1.0, 1.0));
+            // Lit from inside, like in a fight.
+            let body = colors(*seat).body;
+            let ink = |at: Vec2| head_ink(body, from_light((at * 2.0 - 1.0) * 1.6));
+            sheet.lay_by_place(&covered(size, &place(head.shell)), ink);
             sheet.lay(&covered(size, &place(head.eyes)), |_| Ink(0.004, 0.003, 0.010, 1.0));
             sheet.image()
         }
@@ -464,9 +468,15 @@ impl Sheet {
     /// Paints over what's there. The ink depends on how far up the dot is, from 0
     /// to 1.
     fn lay(&mut self, covered: &[f32], ink: impl Fn(f32) -> Ink) {
-        let (wide, high) = (self.size.x as usize, self.size.y as f32);
+        self.lay_by_place(covered, |at| ink(at.y));
+    }
+
+    /// The same, but it also depends on how far to the right a dot is, from 0 to 1.
+    fn lay_by_place(&mut self, covered: &[f32], ink: impl Fn(Vec2) -> Ink) {
+        let (wide, size) = (self.size.x as usize, self.size.as_vec2());
         for (i, (dot, covered)) in self.dots.iter_mut().zip(covered).enumerate() {
-            let new = ink(1.0 - ((i / wide) as f32 + 0.5) / high);
+            let at = (Vec2::new((i % wide) as f32, (i / wide) as f32) + 0.5) / size;
+            let new = ink(Vec2::new(at.x, 1.0 - at.y));
             let share = covered * new.3;
             let mix = |old: f32, new: f32| old * (1.0 - share) + new.min(1.0) * share;
             *dot = Ink(
@@ -583,7 +593,7 @@ mod tests {
     #[test]
     fn every_picture_shows_a_shell_with_dark_eyes() {
         for head in 0..HEADS.len() {
-            let picture = picture_of(&Motif::Head(head), UVec2::splat(96));
+            let picture = picture_of(&Motif::Head(head, 0), UVec2::splat(96));
             let dots = picture.data.as_ref().map_or(&[][..], |dots| dots.as_chunks::<4>().0);
             let (shell, eyes): (Vec<&[u8; 4]>, Vec<&[u8; 4]>) =
                 dots.iter().filter(|dot| dot[3] == 255).partition(|dot| dot[0] > 128);

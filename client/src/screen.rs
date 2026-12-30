@@ -153,6 +153,7 @@ pub fn show(
         needed,
         has_names,
         aspect: window.width() / window.height().max(1.0),
+        dots: window.physical_height() as f32,
         camera: &session.game.data().camera,
         closeup,
         seconds,

@@ -321,8 +321,9 @@ impl Sim {
         }
     }
 
-    /// The walls are closed, so this shouldn't happen. If it does, a spider
-    /// that nobody can reach must not keep the round going forever.
+    /// Whoever falls out of a map without a floor is knocked out. In a closed one
+    /// this shouldn't happen, but if it does, a spider that nobody can reach must
+    /// not keep the round going forever.
     fn remove_escaped(&mut self, events: &mut Vec<EventKind>) {
         for i in 0..self.state.spiders.len() {
             let at = self.state.spiders[i].position(&self.state.world);

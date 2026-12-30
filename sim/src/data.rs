@@ -216,9 +216,22 @@ pub struct Map {
     pub name: String,
     /// Width and height of the open space, centered on 0, 0.
     pub room: Vec2,
+    #[serde(default)]
+    pub floor: Floor,
     pub spawns: Vec<Vec2>,
     #[serde(default, rename = "solid")]
     pub solids: Vec<Solid>,
+}
+
+/// What's at the bottom of the room.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Floor {
+    /// A wall like the other three.
+    #[default]
+    Solid,
+    /// Nothing. Whoever falls out there is knocked out.
+    Open,
 }
 
 /// A box that nothing passes through.

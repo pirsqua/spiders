@@ -87,7 +87,9 @@ mod tests {
     impl Arm {
         fn new(range: Range, held: bool) -> Self {
             let room = Vec2::new(20.0, 20.0);
-            let map = Map { name: "test".into(), room, spawns: Vec::new(), solids: Vec::new() };
+            let floor = Default::default();
+            let (spawns, solids) = (Vec::new(), Vec::new());
+            let map = Map { name: "test".into(), room, floor, spawns, solids };
             let mut world = World::new(&map);
             let body = if held { RigidBodyBuilder::fixed() } else { RigidBodyBuilder::dynamic() };
             let body = world.bodies.insert(body);

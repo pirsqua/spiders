@@ -1,6 +1,6 @@
 //! The physical world: the map and every moving body.
 
-use crate::data::Map;
+use crate::data::{Floor, Map};
 use crate::{STEP, Vec2, math};
 use alloc::vec::Vec;
 use rapier2d::prelude::*;
@@ -87,7 +87,9 @@ impl World {
         };
         let (w, h) = (map.room.x / 2.0, map.room.y / 2.0);
         let half = WALL / 2.0;
-        world.add_solid(Vec2::new(0.0, -h - half), Vec2::new(w + WALL, half), 0.0);
+        if map.floor == Floor::Solid {
+            world.add_solid(Vec2::new(0.0, -h - half), Vec2::new(w + WALL, half), 0.0);
+        }
         world.add_solid(Vec2::new(0.0, h + half), Vec2::new(w + WALL, half), 0.0);
         world.add_solid(Vec2::new(-w - half, 0.0), Vec2::new(half, h + WALL), 0.0);
         world.add_solid(Vec2::new(w + half, 0.0), Vec2::new(half, h + WALL), 0.0);

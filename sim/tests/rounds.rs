@@ -142,3 +142,19 @@ fn missing_inputs_count_as_doing_nothing() {
     run(&mut same, 30, &[Input::default(); 2]);
     assert_eq!(sim.hash(), same.hash());
 }
+
+#[test]
+fn without_a_floor_whoever_falls_out_is_knocked_out() {
+    let ledge = "floor = \"open\"\n[[solid]]\nat = [-4.0, -4.0]\nsize = [4.0, 1.0]\n";
+    let start = |solids| scene([30.0, 12.0], &[[-4.0, -3.0], [4.0, 0.0]], solids, "");
+    let mut sim = start(ledge);
+    let falls = left_to_right(&sim)[1];
+    let events = run(&mut sim, 120, &[Input::default(); 2]);
+    assert!(events.contains(&EventKind::KnockedOut { spider: falls, by: None }), "{events:?}");
+    let winner = Some(1 - falls);
+    assert!(events.contains(&EventKind::RoundOver { winner }), "{events:?}");
+    // With one, nothing happens.
+    let mut sim = start(&ledge.replace("open", "solid"));
+    let events = run(&mut sim, 120, &[Input::default(); 2]);
+    assert!(!events.iter().any(|event| matches!(event, EventKind::KnockedOut { .. })));
+}

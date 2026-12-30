@@ -222,6 +222,15 @@ fn tour(file: &str) -> Result<(), String> {
         1.5,
     );
     part("Falling out of the map", &[(0.0, new(Sound::FallsOut))], 1.2);
+    let touch =
+        |at: f32, gain: f32| (at, Play { gain, twin: (at * 9.0) as u32, ..new(Sound::Hiss) });
+    part("Lava touched: softly, hard", &[touch(0.0, -7.0), touch(0.8, 0.0)], 1.6);
+    part("Knockout in lava", &[(0.0, new(Sound::Burnt))], 1.6);
+    let bubble = |i: u32| {
+        let (at, higher) = (0.27 * i as f32, [0.0, 2.0, -2.0, 1.0][i as usize % 4]);
+        (at, Play { twin: i, higher, gain: 12.0, ..new(Sound::Bubble) })
+    };
+    part("Lava bubbles, four times as loud", &(0..8).map(bubble).collect::<Vec<_>>(), 2.4);
     part("Round won", &[(0.0, new(Sound::RoundWon))], 1.0);
     part("Nobody wins", &[(0.0, new(Sound::NobodyWins))], 1.1);
     part(

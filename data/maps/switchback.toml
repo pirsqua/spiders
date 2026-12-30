@@ -40,6 +40,26 @@ line = [
 # The upper deck, with a tunnel in it. The way in at the right end is on top, and it
 # comes out below, right above the way into the other one.
 [[solid]]
+at = [32.38, 12.70]
+size = [0.06, 0.06]
+angle = -29.05
+
+[[solid]]
+at = [3.82, 12.52]
+size = [0.06, 0.06]
+angle = -8.13
+
+[[solid]]
+at = [9.74, 9.97]
+size = [0.67, 5.24]
+angle = -23.43
+
+[[solid]]
+at = [9.85, 10.17]
+size = [0.62, 5.69]
+angle = -23.43
+
+[[solid]]
 at = [29.96, 12.41]
 size = [4.77, 1.43]
 angle = -1.64
@@ -50,24 +70,68 @@ size = [4.41, 1.60]
 angle = 29.36
 
 [[solid]]
-at = [11.14, 10.29]
-size = [1.44, 6.02]
-angle = 41.63
+at = [0.84, 11.20]
+size = [6.50, 1.11]
+angle = 29.36
 
 [[solid]]
-at = [23.45, 11.84]
-size = [18.03, 0.57]
-angle = 0.46
+at = [7.63, 9.20]
+size = [3.92, 2.14]
+angle = -23.43
 
 [[solid]]
-at = [10.83, 9.07]
-size = [3.60, 3.32]
+at = [11.38, 9.81]
+size = [1.72, 4.97]
+angle = 42.79
+
+[[solid]]
+at = [3.05, 11.15]
+size = [2.74, 3.24]
+angle = 43.82
+
+[[solid]]
+at = [23.42, 11.98]
+size = [18.04, 0.55]
+angle = 1.90
+
+[[solid]]
+at = [12.51, 11.30]
+size = [3.66, 3.22]
+angle = -2.12
+
+[[solid]]
+at = [10.83, 9.22]
+size = [3.60, 3.63]
 angle = -1.09
 
 [[solid]]
-at = [8.09, 10.28]
-size = [3.92, 4.48]
-angle = -23.43
+at = [23.43, 11.93]
+size = [18.05, 0.73]
+angle = 0.46
+
+[[solid]]
+at = [0.85, 12.08]
+size = [5.40, 2.53]
+angle = -2.12
+
+[[solid]]
+at = [9.57, 9.96]
+size = [8.37, 1.94]
+
+[[solid]]
+at = [9.61, 9.80]
+size = [8.27, 1.97]
+angle = -2.12
+
+[[solid]]
+at = [-1.90, 10.98]
+size = [11.75, 1.41]
+angle = 10.78
+
+[[solid]]
+at = [10.33, 9.72]
+size = [6.50, 2.75]
+angle = 1.90
 
 [[solid]]
 at = [21.02, 12.31]
@@ -80,33 +144,33 @@ size = [6.41, 3.10]
 angle = 10.78
 
 [[solid]]
-at = [25.19, 12.29]
-size = [14.43, 1.43]
-angle = 0.46
+at = [3.86, 10.37]
+size = [22.98, 1.04]
+angle = 1.90
 
 [[solid]]
-at = [-1.06, 10.06]
-size = [12.96, 1.87]
+at = [19.44, 12.26]
+size = [17.68, 1.38]
+angle = 1.56
+
+[[solid]]
+at = [-1.06, 10.08]
+size = [12.96, 1.92]
 angle = -1.06
 
 [[solid]]
-at = [4.88, 10.78]
-size = [18.08, 1.99]
-angle = -8.13
+at = [20.95, 12.21]
+size = [20.91, 1.21]
+angle = 1.56
 
 [[solid]]
-at = [12.95, 12.15]
-size = [36.00, 1.36]
-angle = 0.46
+at = [-0.19, 11.21]
+size = [7.76, 3.84]
+angle = 1.90
 
 [[solid]]
-at = [6.24, 11.53]
-size = [16.21, 3.22]
-angle = -2.12
-
-[[solid]]
-at = [4.92, 10.94]
-size = [17.70, 3.88]
+at = [-1.69, 10.71]
+size = [11.31, 3.17]
 angle = -1.06
 
 [[solid]]
@@ -151,24 +215,79 @@ angle = -23.96
 
 # The deck in the middle, which is open at the other end.
 [[solid]]
-at = [1.91, -3.03]
+at = [-21.36, -0.22]
 size = [0.06, 0.06]
 angle = -13.30
 
 [[solid]]
-at = [10.65, -0.30]
-size = [0.07, 3.97]
-angle = 7.91
+at = [-21.26, -0.44]
+size = [0.06, 0.06]
+angle = -3.05
 
 [[solid]]
-at = [1.27, -1.43]
-size = [1.07, 3.31]
+at = [6.17, -2.54]
+size = [10.01, 0.06]
+angle = 6.34
+
+[[solid]]
+at = [-12.51, -1.03]
+size = [1.20, 3.68]
+angle = 2.86
+
+[[solid]]
+at = [0.97, -1.42]
+size = [1.59, 3.31]
+angle = 1.37
+
+[[solid]]
+at = [1.88, -1.38]
+size = [1.80, 3.22]
+angle = 2.71
+
+[[solid]]
+at = [-11.05, -1.01]
+size = [5.10, 1.19]
+angle = -30.47
+
+[[solid]]
+at = [-12.88, -1.05]
+size = [3.50, 1.96]
+angle = 41.16
+
+[[solid]]
+at = [-22.24, -1.58]
+size = [2.48, 2.96]
+angle = -44.54
+
+[[solid]]
+at = [-22.22, -1.57]
+size = [3.82, 2.05]
+angle = -30.47
+
+[[solid]]
+at = [-22.70, -1.60]
+size = [2.40, 3.81]
+angle = 2.86
+
+[[solid]]
+at = [-17.45, -2.45]
+size = [13.23, 1.47]
 angle = 3.64
 
 [[solid]]
-at = [6.62, -0.86]
-size = [8.12, 3.30]
+at = [-30.15, -2.12]
+size = [18.03, 1.22]
+angle = 7.91
+
+[[solid]]
+at = [6.68, -0.85]
+size = [8.01, 3.31]
 angle = 6.34
+
+[[solid]]
+at = [-30.25, -2.00]
+size = [18.04, 1.48]
+angle = 7.91
 
 [[solid]]
 at = [6.35, -0.79]
@@ -176,69 +295,65 @@ size = [8.72, 3.28]
 angle = 7.91
 
 [[solid]]
-at = [4.83, -0.81]
-size = [11.74, 2.93]
-angle = 7.85
-
-[[solid]]
-at = [-18.77, -1.42]
-size = [10.73, 3.70]
-angle = 3.64
-
-[[solid]]
-at = [-17.91, -1.30]
-size = [12.01, 3.68]
-angle = 2.86
-
-[[solid]]
-at = [-5.17, -1.12]
-size = [13.81, 3.32]
-angle = -2.49
-
-[[solid]]
-at = [-38.69, -3.46]
-size = [25.81, 1.87]
-angle = 12.88
-
-[[solid]]
-at = [-38.10, 0.45]
-size = [27.00, 1.83]
+at = [-32.90, -0.69]
+size = [18.20, 1.66]
 angle = -13.30
 
 [[solid]]
-at = [-6.78, -1.18]
-size = [14.83, 3.41]
-angle = -1.72
+at = [-37.62, -2.23]
+size = [8.62, 3.79]
+angle = 12.88
 
 [[solid]]
-at = [-32.28, -1.32]
-size = [18.81, 3.63]
-angle = -2.49
-
-[[solid]]
-at = [-33.77, -1.26]
-size = [19.85, 3.63]
+at = [-28.40, -1.53]
+size = [9.01, 3.67]
 angle = -3.05
 
 [[solid]]
-at = [-15.64, -1.22]
-size = [36.00, 2.37]
+at = [-29.46, -1.41]
+size = [10.81, 3.66]
 angle = -1.91
 
 [[solid]]
-at = [-19.71, -1.26]
-size = [36.00, 3.01]
+at = [-4.75, -1.25]
+size = [12.01, 3.39]
+angle = -1.72
+
+[[solid]]
+at = [-5.59, -1.13]
+size = [12.98, 3.40]
+angle = -2.49
+
+[[solid]]
+at = [-12.75, -2.16]
+size = [36.00, 1.31]
+angle = 1.37
+
+[[solid]]
+at = [-4.02, -1.00]
+size = [18.44, 2.83]
+angle = -1.72
+
+[[solid]]
+at = [-34.92, -1.26]
+size = [26.77, 3.59]
+angle = -1.72
 
 # The lower deck and its tunnel, from the middle to the corner below.
 [[solid]]
-at = [32.39, -15.29]
+at = [5.93, -10.52]
 size = [0.06, 0.06]
-angle = -37.87
+angle = -6.84
 
 [[solid]]
-at = [15.31, -13.93]
-size = [4.41, 1.68]
-angle = -29.36
+at = [6.04, -10.76]
+size = [0.06, 0.06]
+angle = -1.53
+
+[[solid]]
+at = [11.89, -11.80]
+size = [1.30, 3.30]
+angle = -2.29
 
 [[solid]]
 at = [11.45, -13.03]
@@ -246,9 +361,14 @@ size = [1.37, 5.51]
 angle = -37.87
 
 [[solid]]
-at = [23.43, -14.63]
-size = [18.05, 0.62]
-angle = -0.46
+at = [5.09, -11.95]
+size = [2.90, 3.00]
+angle = -44.54
+
+[[solid]]
+at = [7.72, -13.62]
+size = [3.92, 2.62]
+angle = -23.43
 
 [[solid]]
 at = [27.57, -15.11]
@@ -256,24 +376,59 @@ size = [9.58, 1.21]
 angle = 1.43
 
 [[solid]]
-at = [4.75, -12.55]
-size = [18.04, 0.69]
-angle = 5.71
-
-[[solid]]
-at = [23.42, -14.71]
-size = [18.03, 0.78]
-angle = -0.46
-
-[[solid]]
-at = [12.80, -12.90]
-size = [7.34, 2.35]
+at = [11.43, -12.89]
+size = [2.38, 4.99]
 angle = -29.36
 
 [[solid]]
-at = [8.11, -12.78]
-size = [3.89, 4.48]
+at = [12.57, -12.91]
+size = [2.27, 5.39]
+angle = 41.16
+
+[[solid]]
+at = [13.66, -13.45]
+size = [7.66, 1.68]
 angle = -23.43
+
+[[solid]]
+at = [11.33, -12.94]
+size = [2.93, 4.55]
+angle = -30.47
+
+[[solid]]
+at = [12.08, -13.06]
+size = [3.19, 4.24]
+angle = 24.58
+
+[[solid]]
+at = [13.64, -13.15]
+size = [7.06, 1.96]
+angle = -29.36
+
+[[solid]]
+at = [11.88, -13.54]
+size = [4.06, 3.78]
+angle = 5.71
+
+[[solid]]
+at = [-1.03, -12.15]
+size = [14.35, 1.13]
+angle = 8.13
+
+[[solid]]
+at = [3.37, -11.89]
+size = [4.50, 4.16]
+angle = -2.29
+
+[[solid]]
+at = [19.99, -14.69]
+size = [24.89, 0.79]
+angle = -0.46
+
+[[solid]]
+at = [-1.09, -12.02]
+size = [14.26, 1.40]
+angle = 8.13
 
 [[solid]]
 at = [15.91, -14.98]
@@ -281,19 +436,29 @@ size = [13.80, 1.48]
 angle = -1.00
 
 [[solid]]
+at = [3.79, -12.71]
+size = [19.99, 1.04]
+angle = 2.92
+
+[[solid]]
 at = [-3.45, -11.72]
 size = [9.65, 3.05]
 angle = 5.71
 
 [[solid]]
-at = [6.82, -12.02]
-size = [11.41, 4.16]
-angle = -2.29
+at = [-1.31, -12.34]
+size = [13.50, 3.05]
+angle = -1.53
 
 [[solid]]
-at = [3.24, -12.71]
-size = [20.97, 2.55]
-angle = -1.53
+at = [-0.92, -11.81]
+size = [13.56, 3.09]
+angle = 2.92
+
+[[solid]]
+at = [4.57, -12.82]
+size = [21.46, 2.24]
+angle = -6.84
 
 [[solid]]
 at = [21.92, -10.57]
@@ -450,3 +615,25 @@ angle = -22.62
 at = [37.12, 30.50]
 size = [36.00, 18.15]
 angle = -11.31
+
+# Lava. A pit in each deck, for whoever is in a hurry on the road, and a lake below all of
+# them. The top of a pool is its surface, and its other sides end inside the rock.
+# The lake, on the floor at the left.
+[[lava]]
+at = [-21.60, -22.32]
+size = [31.20, 2.16]
+
+# In the middle deck.
+[[lava]]
+at = [-17.40, -1.23]
+size = [9.00, 2.10]
+
+# In the lower deck, right before the tunnel.
+[[lava]]
+at = [8.55, -11.55]
+size = [6.30, 2.10]
+
+# In the upper deck.
+[[lava]]
+at = [7.20, 11.43]
+size = [7.80, 2.22]

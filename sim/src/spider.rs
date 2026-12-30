@@ -7,6 +7,7 @@
 use crate::data::Feel;
 use crate::event::EventKind;
 use crate::input::{Buttons, Input};
+use crate::lava::Lava;
 use crate::weapons::Weapon;
 use crate::world::{Surface, World, group};
 use crate::{STEP, Vec2, WeaponKind, math};
@@ -289,11 +290,12 @@ impl Spider {
     }
 
     /// Pushes the body around: before every physics step.
-    pub fn push(&mut self, me: usize, world: &mut World, events: &mut Vec<EventKind>) {
+    pub fn push(&mut self, me: usize, world: &mut World, lava: &Lava, events: &mut Vec<EventKind>) {
         let position = self.position(world);
         let mut velocity = self.velocity(world);
+        let depth = lava.depth(position, self.feel.body.radius);
         if self.limp {
-            velocity = self.fall(velocity);
+            velocity = lava.float(self.fall(velocity), depth);
             self.set_velocity(world, velocity);
             return;
         }
@@ -303,7 +305,7 @@ impl Spider {
             self.let_go_of_web(me, events);
         }
         let surface = if self.web.is_none() && self.timers.regrip == 0 {
-            self.choose_surface(world, position)
+            self.choose_surface(world, lava, position)
         } else {
             None
         };
@@ -322,6 +324,7 @@ impl Spider {
             velocity = self.fall(velocity);
             velocity = self.steer_in_air(velocity);
             velocity = self.pull_web(position, velocity);
+            velocity = lava.float(velocity, depth);
         }
         velocity = math::limit(velocity, self.feel.body.max_speed);
         self.speed_before = math::length(velocity);
@@ -333,7 +336,7 @@ impl Spider {
     /// Picks what to hold when several surfaces are in reach, like in a corner:
     /// the one that lets the spider go where the stick points. Without the
     /// stick it's the nearest.
-    fn choose_surface(&self, world: &World, position: Vec2) -> Option<Surface> {
+    fn choose_surface(&self, world: &World, lava: &Lava, position: Vec2) -> Option<Surface> {
         // Legs that hold on already can be stretched a bit further.
         let feel = &self.feel.crawl;
         let reach = if self.grip.is_some() { feel.reach.max(feel.let_go) } else { feel.reach };
@@ -343,6 +346,9 @@ impl Spider {
         };
         let mut best: Option<(f32, Surface)> = None;
         for surface in world.surfaces_near(position, reach) {
+            if lava.covers(surface.point) {
+                continue;
+            }
             let score = score(&surface);
             if best.is_none_or(|(highest, _)| score > highest) {
                 best = Some((score, surface));

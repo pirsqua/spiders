@@ -22,6 +22,10 @@ pub struct GameData {
     pub spiders: BTreeMap<String, SpiderType>,
     pub weapons: BTreeMap<String, WeaponType>,
     pub maps: BTreeMap<String, Map>,
+    /// What lava does, from `[lava]` in the feel file. Feel files from before there
+    /// was any don't have it, and without it their hash stays what it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lava: Option<LavaRules>,
     /// How the camera moves, from `[camera]` in the feel file. The sim never uses
     /// it, and it doesn't count for the hash, because a camera can't change a
     /// match. So everyone may have their own.
@@ -157,6 +161,17 @@ pub struct RoundRules {
     pub end_delay: f32,
 }
 
+/// What lava does to whoever touches it. It's the same for every spider.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LavaRules {
+    pub burns_out: f32,
+    pub cools: f32,
+    pub float: f32,
+    pub damp: f32,
+    pub wade: f32,
+}
+
 /// How the camera follows the fight. Only the client uses it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -224,7 +239,8 @@ impl Default for LastKnockoutFeel {
 
 /// How loud each kind of sound is, in decibels. Only the client uses it.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+// Feel files from before there was lava don't have all of these.
+#[serde(deny_unknown_fields, default)]
 pub struct SoundFeel {
     pub knockout: f32,
     pub fall: f32,
@@ -250,6 +266,9 @@ pub struct SoundFeel {
     pub firework: f32,
     pub menu: f32,
     pub join: f32,
+    pub hiss: f32,
+    pub burnt: f32,
+    pub bubbles: f32,
     pub wind: f32,
     pub step_back: f32,
     pub behind_menu: f32,
@@ -283,6 +302,9 @@ impl Default for SoundFeel {
             firework: -11.0,
             menu: -14.0,
             join: -12.0,
+            hiss: -9.0,
+            burnt: -1.0,
+            bubbles: -24.0,
             wind: -34.0,
             step_back: -9.0,
             behind_menu: -14.0,
@@ -344,6 +366,9 @@ pub struct Map {
     pub spawns: Vec<Vec2>,
     #[serde(default, rename = "solid")]
     pub solids: Vec<Solid>,
+    /// Older maps have none, and then their hash stays what it was.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lava: Vec<Pool>,
     /// Ways through the rock. To the sim they're just open space between solids, so
     /// this is only for the drawing, too.
     #[serde(default, skip_serializing, rename = "tunnel")]
@@ -384,6 +409,17 @@ pub struct Solid {
     pub angle: f32,
 }
 
+/// A pool of lava. Its top is the surface, and the other three sides belong inside
+/// of solids, because nothing holds it back there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pool {
+    /// Its middle.
+    pub at: Vec2,
+    /// Full width and height.
+    pub size: Vec2,
+}
+
 /// What's wrong in which data file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataError {
@@ -417,7 +453,7 @@ impl GameData {
             .iter()
             .find(|(path, _)| path.as_ref() == "feel.toml")
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
-        let FeelFile { feel, swords, round, camera, sound, last_knockout } =
+        let FeelFile { feel, swords, round, lava, camera, sound, last_knockout } =
             read_feel_file(feel_file.1.as_ref())?;
 
         let mut data = GameData {
@@ -425,6 +461,7 @@ impl GameData {
             spiders: BTreeMap::new(),
             weapons: BTreeMap::new(),
             maps: BTreeMap::new(),
+            lava,
             camera,
             sound,
             last_knockout,
@@ -456,6 +493,12 @@ impl GameData {
                 return Err(DataError::new(&file, message));
             }
         }
+        if data.lava.is_none()
+            && let Some((name, _)) = data.maps.iter().find(|(_, map)| !map.lava.is_empty())
+        {
+            let message = format!("[lava] is missing, but maps/{name}.toml has some");
+            return Err(DataError::new("feel.toml", message));
+        }
         Ok(data)
     }
 
@@ -485,6 +528,7 @@ struct FeelFile {
     /// The other swords, each as changes to `[blade]`, by name.
     swords: Table,
     round: RoundRules,
+    lava: Option<LavaRules>,
     camera: CameraFeel,
     sound: SoundFeel,
     last_knockout: LastKnockoutFeel,
@@ -502,6 +546,8 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         blade: BladeFeel,
         round: RoundRules,
         #[serde(default)]
+        lava: Option<LavaRules>,
+        #[serde(default)]
         camera: CameraFeel,
         #[serde(default)]
         sound: SoundFeel,
@@ -515,7 +561,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     // Reading it straight from the text first gives errors with line numbers.
     let sections: Sections = read(FILE, text)?;
     let Sections { body, crawl, jump, air, web, blade, round, sword, .. } = sections;
-    let Sections { camera, sound, last_knockout, .. } = sections;
+    let Sections { lava, camera, sound, last_knockout, .. } = sections;
     let feel = Feel { body, crawl, jump, air, web, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -523,13 +569,20 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     }
     check_range(FILE, "round", "start_delay", round.start_delay, 0.0, 60.0)?;
     check_range(FILE, "round", "end_delay", round.end_delay, 0.0, 60.0)?;
+    if let Some(lava) = &lava {
+        check_range(FILE, "lava", "burns_out", lava.burns_out, 0.0, 60.0)?;
+        check_range(FILE, "lava", "cools", lava.cools, 0.0, 60.0)?;
+        check_range(FILE, "lava", "float", lava.float, 0.0, 5_000.0)?;
+        check_range(FILE, "lava", "damp", lava.damp, 0.0, 100.0)?;
+        check_range(FILE, "lava", "wade", lava.wade, 0.0, 10.0)?;
+    }
     check_camera(FILE, &camera)?;
     check_sound(FILE, &sound)?;
     check_last_knockout(FILE, &last_knockout)?;
 
     let mut table: Table = read(FILE, text)?;
     // A spider can't have its own rules, its own camera or its own loudness.
-    for section in ["round", "camera", "sound", "last_knockout", "sword"] {
+    for section in ["round", "lava", "camera", "sound", "last_knockout", "sword"] {
         table.remove(section);
     }
     // Every sword has to work, also when no spider holds it yet.
@@ -544,7 +597,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         let feel = changed(FILE, &table, &changes, &format!("[sword.{name}]"))?;
         check_feel(&format!("{FILE}, [sword.{name}]"), &feel)?;
     }
-    Ok(FeelFile { feel: table, swords: sword, round, camera, sound, last_knockout })
+    Ok(FeelFile { feel: table, swords: sword, round, lava, camera, sound, last_knockout })
 }
 
 /// `base` with the sections in `changes` on top. Each change has to name a
@@ -634,6 +687,18 @@ fn read_map(file: &str, text: &str) -> Result<Map, DataError> {
     for (i, solid) in map.solids.iter().enumerate() {
         if !positive(solid.size) || !solid.at.is_finite() || !solid.angle.is_finite() {
             let message = format!("solid number {} needs a place and a size above 0", i + 1);
+            return Err(DataError::new(file, message));
+        }
+    }
+    for (i, pool) in map.lava.iter().enumerate() {
+        if !positive(pool.size) || !pool.at.is_finite() {
+            let message = format!("lava number {} needs a place and a size above 0", i + 1);
+            return Err(DataError::new(file, message));
+        }
+        // Nobody should burn before they can move.
+        let is_in_it = |spawn: &Vec2| pool.depth(*spawn - Vec2::Y) > 0.0;
+        if let Some(spawn) = map.spawns.iter().position(is_in_it) {
+            let message = format!("spawn number {} is in lava number {}", spawn + 1, i + 1);
             return Err(DataError::new(file, message));
         }
     }
@@ -761,6 +826,9 @@ fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {
         ("firework", sound.firework),
         ("menu", sound.menu),
         ("join", sound.join),
+        ("hiss", sound.hiss),
+        ("burnt", sound.burnt),
+        ("bubbles", sound.bubbles),
         ("wind", sound.wind),
         ("step_back", sound.step_back),
         ("behind_menu", sound.behind_menu),

@@ -88,7 +88,7 @@ fn someone_who_leaves_is_out_and_can_come_back_next_round() {
     let left = Input { buttons: Buttons::LEFT, ..Input::default() };
 
     let events = run(&mut sim, 1, &[left, stay, stay]);
-    assert!(events.contains(&EventKind::KnockedOut { spider: 0, by: None }));
+    assert!(events.contains(&EventKind::KnockedOut { spider: 0, by: None, burnt: false }));
     assert!(sim.view().players[0].gone);
     assert_eq!(sim.view().phase, Phase::Fight, "two are still playing");
 
@@ -150,7 +150,10 @@ fn without_a_floor_whoever_falls_out_is_knocked_out() {
     let mut sim = start(ledge);
     let falls = left_to_right(&sim)[1];
     let events = run(&mut sim, 120, &[Input::default(); 2]);
-    assert!(events.contains(&EventKind::KnockedOut { spider: falls, by: None }), "{events:?}");
+    assert!(
+        events.contains(&EventKind::KnockedOut { spider: falls, by: None, burnt: false }),
+        "{events:?}"
+    );
     let winner = Some(1 - falls);
     assert!(events.contains(&EventKind::RoundOver { winner }), "{events:?}");
     // With one, nothing happens.

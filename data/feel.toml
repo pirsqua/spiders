@@ -107,6 +107,16 @@ wins_needed = 5       # rounds to win the match
 start_delay = 1.0     # seconds before anyone can move
 end_delay   = 2.0     # seconds after a round is decided
 
+# Lava, on maps that have some ([[lava]] in maps/*.toml). A touch is survivable,
+# staying isn't. A spider floats and slides on it, but its legs find nothing to hold
+# there. Webs go through it and stick to what's behind.
+[lava]
+burns_out  = 0.4      # seconds in it until a cold spider is out
+cools      = 2.0      # seconds until one that got out just in time is cold again
+float      = 200.0    # how hard it pushes up. Lower lets a spider sink in deeper
+damp       = 20.0     # how much it slows down whatever falls in. Lower is bouncier
+wade       = 0.15     # this deep below the surface, legs still find hold at a shore
+
 # The camera only changes what you see, never the match. So everyone can have
 # their own values here, online too. Whoever still stands is always in the
 # picture, with their whole blade.
@@ -153,6 +163,9 @@ match_won   =  -6.0
 firework    = -11.0
 menu        = -14.0
 join        = -12.0   # somebody takes a seat
+hiss        =  -9.0   # somebody touches lava
+burnt       =  -1.0   # a knockout in lava
+bubbles     = -24.0   # lava near a spider. It's softer the further away it is
 wind        = -34.0   # the valley, all the time. -60 turns it off
 step_back   =  -9.0   # how far everything else steps back for a knockout
 behind_menu = -14.0   # how much softer the fight behind the menu is

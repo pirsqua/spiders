@@ -25,6 +25,10 @@ impl Ears {
 
 /// Blades that touch again within this many frames are still at it.
 const LOCKED: u32 = 21;
+/// So many bubbles rise in every second, all pools together, and this is how much
+/// softer they are for each meter to the nearest spider, in decibels.
+const BUBBLES: f32 = 3.0;
+const FURTHER: f32 = 0.7;
 /// Slower landings make no sound. Spiders step on and off edges all the time.
 const SOFTEST_LANDING: f32 = 5.0;
 
@@ -126,6 +130,7 @@ impl Director {
         if frames == 0 {
             return;
         }
+        orders.extend(self.bubble(view, frames, ears).map(Order::Play));
         for (i, (memory, spider)) in self.memories.iter_mut().zip(&view.spiders).enumerate() {
             let tip = spider.blade.tip - spider.at;
             let moved = (tip - std::mem::replace(&mut memory.tip, tip)).length();
@@ -148,6 +153,29 @@ impl Director {
             }
             orders.push(Order::Move(i, motion));
         }
+    }
+
+    /// Lava is always busy, but you only hear it well when it's near a spider.
+    fn bubble(&mut self, view: &View, frames: u32, ears: Ears) -> Option<Play> {
+        let share = BUBBLES * frames.min(10) as f32 / sim::FRAMES_PER_SECOND as f32;
+        let whole: f32 = view.lava.iter().map(|pool| pool.size.x).sum();
+        if whole <= 0.0 || self.dice.share() > share {
+            return None;
+        }
+        // Any place on the surface, so more of them in the bigger pools.
+        let mut place = self.dice.share() * whole;
+        let pool = view.lava.iter().find(|pool| {
+            place -= pool.size.x;
+            place <= 0.0
+        });
+        let pool = pool.or(view.lava.last())?;
+        let x = pool.at.x + pool.size.x / 2.0 + place.clamp(-pool.size.x, 0.0);
+        let at = Vec2::new(x, pool.at.y + pool.size.y / 2.0);
+        let spiders = view.spiders.iter().filter(|spider| !spider.limp);
+        let far = spiders.map(|spider| spider.at.distance(at)).fold(40.0, f32::min);
+        let (twin, higher) = ((self.dice.share() * 1000.0) as u32, 2.5 * self.dice.value());
+        let gain = -FURTHER * (far - 3.0).max(0.0) - 6.0 * self.dice.share();
+        Some(Play { side: ears.side(x), gain, twin, higher, ..Play::new(Sound::Bubble) })
     }
 
     /// What one event sounds like.
@@ -221,8 +249,16 @@ impl Director {
             EventKind::Hit { at, .. } => {
                 vec![Play { side: ears.side(at.x), ..loose(Sound::Hit) }]
             }
-            EventKind::KnockedOut { spider, by } => {
-                let sound = if by.is_some() { Sound::Knockout } else { Sound::FallsOut };
+            EventKind::TouchedLava { at, speed, .. } => {
+                let gain = -7.0 * (1.0 - between(speed, 4.0, 30.0));
+                vec![Play { side: ears.side(at.x), gain, ..loose(Sound::Hiss) }]
+            }
+            EventKind::KnockedOut { spider, by, burnt } => {
+                let sound = match by {
+                    _ if burnt => Sound::Burnt,
+                    Some(_) => Sound::Knockout,
+                    None => Sound::FallsOut,
+                };
                 // The blow comes first and the boom right behind it, or the boom
                 // swallows the blow. It fills the room, so it stays closer to the
                 // middle.
@@ -337,6 +373,45 @@ mod tests {
                 assert!(all[0].gain > last && all[0].gain <= 0.0);
                 last = all[0].gain;
             }
+        });
+    }
+
+    /// Lava bubbles all the time, but only near a spider you hear it well.
+    #[test]
+    fn lava_is_louder_when_somebody_is_near() {
+        let mut views = Vec::new();
+        fight(240, |sim| views.push(sim.view()));
+        let loudest = |high: f32| {
+            let mut director = Director::default();
+            let mut all = Vec::new();
+            for view in &views {
+                let mut view = view.clone();
+                let middle = view.spiders[0].at;
+                view.lava.truncate(1);
+                view.lava[0].at = middle - Vec2::Y * (high + view.lava[0].size.y / 2.0);
+                view.lava[0].size.x = 2.0;
+                all.extend(plays(director.hear(&[], &view, &[], EARS)));
+            }
+            let bubbles = all.iter().filter(|play| play.sound == Sound::Bubble);
+            let gains: Vec<f32> = bubbles.map(|play| play.gain).collect();
+            assert!((4..30).contains(&gains.len()), "{} bubbles in 4 seconds", gains.len());
+            gains.into_iter().fold(f32::MIN, f32::max)
+        };
+        let (near, far) = (loudest(1.0), loudest(25.0));
+        assert!(near > -4.0 && far < near - 6.0, "{near} near, {far} far");
+    }
+
+    #[test]
+    fn lava_knocks_out_with_a_sound_of_its_own() {
+        let mut director = Director::default();
+        fight(1, |sim| {
+            let view = sim.view();
+            let out = EventKind::KnockedOut { spider: 0, by: None, burnt: true };
+            let touch = EventKind::TouchedLava { spider: 1, at: Vec2::ZERO, speed: 20.0 };
+            let events = [touch, out].map(|kind| Event { frame: view.frame, number: 0, kind });
+            let heard = plays(director.hear(&events, &view, &[], EARS));
+            let heard: Vec<Sound> = heard.iter().map(|play| play.sound).collect();
+            assert!(heard.contains(&Sound::Hiss) && heard.contains(&Sound::Burnt), "{heard:?}");
         });
     }
 }

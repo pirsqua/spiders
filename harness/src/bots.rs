@@ -2,11 +2,13 @@
 //! and the sim can't tell them from one. They also play the fight behind the
 //! menu, so they shouldn't look too stupid.
 
-use sim::{AIM_STEPS, Buttons, Input, Phase, SolidView, SpiderView, Vec2, View};
+use sim::{AIM_STEPS, Buttons, Input, Phase, Pool, SolidView, SpiderView, Vec2, View};
 
 /// How far away somebody is who's worth a leap, in meters.
 const LEAP_FROM: f32 = 2.5;
 const LEAP_TO: f32 = 9.0;
+/// Lower than this above lava, it only thinks about getting away, in meters.
+const TOO_LOW: f32 = 0.8;
 
 /// Goes for the nearest other spider, with some randomness. The same seed and
 /// the same match always give the same inputs.
@@ -17,6 +19,8 @@ pub struct Bot {
     plan: Input,
     until: u32,
     attack: Attack,
+    /// It's in lava, or will be in a moment.
+    flees: bool,
 }
 
 /// A leap takes three steps. All numbers are frames of the match.
@@ -34,7 +38,8 @@ enum Attack {
 impl Bot {
     pub fn new(seed: u64) -> Self {
         let random = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-        Bot { random, plan: Input::default(), until: 0, attack: Attack::Later { from: 0 } }
+        let (plan, attack) = (Input::default(), Attack::Later { from: 0 });
+        Bot { random, plan, until: 0, attack, flees: false }
     }
 
     /// A random number below `end`.
@@ -50,8 +55,15 @@ impl Bot {
         let me = view.players[player].spider.map(|spider| &view.spiders[spider]);
         let other = nearest(view, player);
         let way = me.zip(other).map_or(Vec2::X, |(me, other)| other.at - me.at);
-        if view.frame >= self.until {
-            self.think(me, way, solids, view.frame);
+        let escape = me.and_then(|me| escape(me, &view.lava));
+        let fled = std::mem::replace(&mut self.flees, escape.is_some());
+        if self.flees && !fled {
+            // Whatever it was up to can wait. It lets go of its web first, because a
+            // new one needs a new press.
+            self.plan.buttons &= !Buttons::WEB;
+            self.until = view.frame + 1;
+        } else if view.frame >= self.until {
+            self.think(me, escape.unwrap_or(way), solids, view);
         }
         let mut input = self.plan;
         input.aim = match (me, other) {
@@ -66,16 +78,17 @@ impl Bot {
         input
     }
 
-    fn think(&mut self, me: Option<&SpiderView>, way: Vec2, solids: &[SolidView], now: u32) {
-        self.until = now + 8 + self.below(40);
+    fn think(&mut self, me: Option<&SpiderView>, way: Vec2, solids: &[SolidView], view: &View) {
+        let now = view.frame;
+        self.until = now + 8 + self.below(if self.flees { 12 } else { 40 });
         let mut buttons = if self.below(3) == 0 { Buttons::JUMP } else { 0 };
         // Far away, a web is the fastest way. But it lets go now and then, or it
         // could hang on one behind a wall for the rest of the match.
-        let is_far = way.length() > 5.0;
-        if (is_far && self.below(5) > 0) || self.below(4) == 0 {
+        let is_far = way.length() > 5.0 || self.flees;
+        if self.flees || (is_far && self.below(5) > 0) || self.below(4) == 0 {
             buttons |= Buttons::WEB;
         }
-        let found = me.filter(|_| is_far).and_then(|me| self.find_web(me, way, solids));
+        let found = me.filter(|_| is_far).and_then(|me| self.find_web(me, way, solids, &view.lava));
         let web = match found {
             Some((web, far)) => {
                 // A long web takes a moment to pull somebody in.
@@ -86,7 +99,7 @@ impl Bot {
             None => Vec2::new(way.x.signum() * self.below(10) as f32 / 10.0, 0.8),
         };
         let walk = Vec2::new(way.x.signum(), way.y.signum() * 0.5);
-        let walk = if self.below(6) == 0 { -walk } else { walk };
+        let walk = if self.below(6) == 0 && !self.flees { -walk } else { walk };
         self.plan = Input::new(walk, Input::steps(way, 0), Input::steps(web, 0), buttons);
     }
 
@@ -98,6 +111,7 @@ impl Bot {
         me: &SpiderView,
         way: Vec2,
         solids: &[SolidView],
+        lava: &[Pool],
     ) -> Option<(Vec2, f32)> {
         const LOOKS: u16 = 24;
         let towards = way / way.length().max(0.01);
@@ -113,6 +127,10 @@ impl Bot {
                 continue;
             }
             let there = me.at + look * (far - 0.8);
+            // Webs go through lava, and one that does pulls it right in.
+            if height_above(lava, there).is_some_and(|height| height < 1.0) {
+                continue;
+            }
             let helps = if sees(solids, there, me.at + way) { 0.6 } else { 0.0 };
             let score = look.dot(towards) * straight
                 + look.y * 0.3
@@ -173,6 +191,26 @@ impl Bot {
         let straight = Input::steps(way, self.plan.aim) + AIM_STEPS;
         (straight - reach as u16 / 4 + wave) % AIM_STEPS
     }
+}
+
+/// The way out, if it's in lava or will be in a moment.
+fn escape(me: &SpiderView, lava: &[Pool]) -> Option<Vec2> {
+    let is_low = |seconds: f32| {
+        let falls = if me.grip.is_some() { 0.0 } else { 13.0 * seconds * seconds };
+        let there = me.at + me.velocity * seconds - Vec2::Y * falls;
+        height_above(lava, there).is_some_and(|height| height < TOO_LOW)
+    };
+    // Up, and on to the side that it's going to already.
+    let way = Vec2::new(me.velocity.x.signum() * 4.0, 8.0);
+    [0.0, 0.15, 0.3, 0.45].into_iter().any(is_low).then_some(way)
+}
+
+/// How high this place is above the surface of the lava below it.
+fn height_above(lava: &[Pool], at: Vec2) -> Option<f32> {
+    let is_over = |pool: &&Pool| (at.x - pool.at.x).abs() < pool.size.x / 2.0;
+    let height = |pool: &Pool| at.y - pool.at.y - pool.size.y / 2.0;
+    let is_near = |height: &f32| *height > -10.0;
+    lava.iter().filter(is_over).map(height).filter(is_near).min_by(f32::total_cmp)
 }
 
 fn sees(solids: &[SolidView], from: Vec2, to: Vec2) -> bool {

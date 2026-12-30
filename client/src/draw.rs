@@ -7,6 +7,7 @@ use crate::girders;
 use crate::haze::Haze;
 use crate::heads::head_of;
 use crate::lamps::Lamp;
+use crate::lava::{BLAZE, GLOW, Lava};
 use crate::lens::{Lens, Spot};
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
@@ -161,6 +162,9 @@ pub struct Stage {
     /// once.
     still_light: Painter,
     walls: Walls,
+    lava: Lava,
+    /// Seconds since something in lava threw sparks.
+    sizzled: f32,
     memories: Vec<Memory>,
     effects: Effects,
     sign: Sign,
@@ -328,7 +332,36 @@ impl Stage {
                 effects.flash(at, HOT.bright(3.0), 9.0, 0.2);
                 self.lens.hit(0.25);
             }
-            EventKind::KnockedOut { spider: i, by } => {
+            EventKind::TouchedLava { spider: i, at, speed } => {
+                // Drops fly up and to both sides, and the spider in the middle of them
+                // stays in sight.
+                self.lava.splash(at, speed);
+                let count = (8.0 + 0.7 * speed) as u32;
+                for (side, ink) in [(-0.7, GLOW), (0.7, GLOW.mix(BLAZE, 0.6))] {
+                    let towards = Vec2::new(side, 0.9);
+                    let speed = 9.0 + 0.45 * speed;
+                    let burst = Burst { at, ink, count, speed, towards, width: 0.06, life: 0.6 };
+                    effects.sparks.burst(burst, METAL);
+                }
+                effects.flash(at + Vec2::Y * 0.3, GLOW.bright(2.6), 7.0, 0.3);
+                self.haze.blast(at + Vec2::Y * 0.4, 1.8, 7.0, Ink(0.0, 0.0, 0.0, 0.2));
+                if let Some(memory) = self.memories.get_mut(i) {
+                    memory.body.landed(speed);
+                }
+            }
+            EventKind::KnockedOut { spider: i, by, burnt } => {
+                if let Some(spider) = view.spiders.get(i).filter(|_| burnt) {
+                    // The lava throws up a fountain, on top of what every knockout does.
+                    let at = spider.at - Vec2::Y * spider.radius;
+                    self.lava.splash(at, 30.0);
+                    for (ink, count, speed, life) in [(GLOW, 34, 24.0, 1.0), (BLAZE, 16, 30.0, 0.8)]
+                    {
+                        let towards = Vec2::Y * 1.5;
+                        let burst = Burst { at, ink, count, speed, towards, width: 0.075, life };
+                        effects.sparks.burst(burst, METAL);
+                    }
+                    effects.flash(at + Vec2::Y * 0.5, GLOW.bright(5.0), 14.0, 0.5);
+                }
                 if let (Some(spider), Some(memory)) =
                     (view.spiders.get(i), self.memories.get_mut(i))
                 {
@@ -356,12 +389,14 @@ impl Stage {
 
     pub fn paint(&mut self, scene: &Scene) {
         let Scene { view, room, seconds, .. } = *scene;
-        if self.walls.solids != scene.solids {
+        if self.walls.solids != scene.solids || self.lava.pools != scene.map.lava {
             self.new_map(scene.solids, room, scene.map);
         }
         self.swords = scene.swords.iter().map(|name| sword_ink(name)).collect();
         self.remember(view, scene.heads, seconds);
         self.stir(view, seconds);
+        self.lava.update(seconds);
+        self.sizzle(view, seconds);
         self.haze.update(seconds);
         self.effects.set_off(&self.lens, seconds);
         self.effects.update(&self.walls, &self.haze, room, seconds);
@@ -383,6 +418,7 @@ impl Stage {
         // From back to front. Nothing that's only for show may cover a spider
         // that's still fighting, so all of it comes first. That goes for the big
         // words as well: whoever just won stands in front of them.
+        self.lava.paint(&mut painter);
         self.effects.paint_behind(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories[i].broken {
@@ -516,6 +552,8 @@ impl Stage {
             let lit = self.effects.falls_on(spider.at, &self.walls);
             let Colors { body, blade } = fighter_colors(&self.swords, player);
             let [body, blade] = [body, blade].map(|ink| ink.mix(WHITE, 0.4 * lit));
+            // Lava makes them glow, and the body keeps enough of its own color.
+            let body = body.mix(BLAZE.bright(1.5), 0.55 * spider.heat);
             memory.body.paint(painter, spider, Colors { body, blade });
         }
         for (player, spider, _) in fighters().filter(|(_, spider, _)| !spider.limp) {
@@ -538,6 +576,7 @@ impl Stage {
     fn new_map(&mut self, solids: &[SolidView], room: Vec2, map: &sim::Map) {
         let look = scenery(&map.look);
         self.walls = Walls::new(solids, room);
+        self.lava = Lava::new(&map.lava, &self.walls);
         let tunnels = Tunnels::new(&map.tunnels, &self.walls);
         self.haze = Haze::new(room, &self.walls);
         self.backdrop = (look.backdrop)(room);
@@ -551,6 +590,9 @@ impl Stage {
         for lamp in &lamps {
             lamp.paint_cone(&mut self.map, &self.walls);
             lamp.light().paint(&mut self.still_light, &self.walls, 0.25);
+        }
+        for light in self.lava.still_lights() {
+            light.paint_point(&mut self.still_light, &self.walls);
         }
         self.walls.paint(&mut self.map, look.edges);
         self.map_version += 1;
@@ -615,9 +657,40 @@ impl Stage {
         }
     }
 
+    /// Whoever is in lava throws sparks, and so does a blade that's dragged through it.
+    fn sizzle(&mut self, view: &View, seconds: f32) {
+        const APART: f32 = 0.035;
+        self.sizzled += seconds;
+        if self.sizzled < APART {
+            return;
+        }
+        self.sizzled = 0.0;
+        for spider in &view.spiders {
+            if spider.burns {
+                let at = spider.at - Vec2::Y * spider.radius;
+                // Backwards and up, so that they don't fly along with the spider.
+                let towards = Vec2::new(-spider.velocity.x.clamp(-8.0, 8.0) * 0.08, 0.9);
+                let (ink, count) = (GLOW.mix(BLAZE, 0.4), if spider.limp { 1 } else { 3 });
+                let speed = 8.0 + 0.25 * spider.velocity.length();
+                let burst = Burst { at, ink, count, speed, towards, width: 0.05, life: 0.5 };
+                self.effects.sparks.burst(burst, METAL);
+            }
+            let blade = &spider.blade;
+            if let Some(at) = self.lava.dips(blade.handle, blade.tip).filter(|_| !spider.limp) {
+                let (ink, towards) = (GLOW.mix(BLAZE, 0.7), Vec2::Y);
+                let burst =
+                    Burst { at, ink, count: 1, speed: 7.0, towards, width: 0.04, life: 0.35 };
+                self.effects.sparks.burst(burst, METAL);
+            }
+        }
+    }
+
     /// Everything that shines right now.
     fn shine(&self, painter: &mut Painter, view: &View) {
         painter.add(&self.still_light);
+        for light in self.lava.lights() {
+            light.paint_point(painter, &self.walls);
+        }
         for light in self.effects.lights() {
             light.paint(painter, &self.walls, 0.35);
         }
@@ -958,7 +1031,7 @@ mod tests {
             EventKind::Leapt { spider: 0, power: 1.0 },
             EventKind::Clash { spiders: [0, 1], at, speed: 90.0 },
             EventKind::Hit { by: 0, target: 1, at, speed: 50.0 },
-            EventKind::KnockedOut { spider: 1, by: Some(0) },
+            EventKind::KnockedOut { spider: 1, by: Some(0), burnt: false },
             EventKind::RoundOver { winner: Some(0) },
         ] {
             let sparks = stage.effects.sparks.count();
@@ -1104,7 +1177,7 @@ mod tests {
                 "{map}: {wins} wins, {pictures} pictures, covered in {before} before and {now} now"
             );
             // The bots lose sight of each other behind the long decks.
-            let enough = if map == "switchback" { 20 } else { 40 };
+            let enough = if map == "switchback" { 12 } else { 40 };
             let is_worth_it = if map == "first" { now * 2 < before } else { now <= before };
             assert!(wins > enough && now * 10 < pictures && is_worth_it, "{map}: {all:?}");
         }

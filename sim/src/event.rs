@@ -55,9 +55,18 @@ pub enum EventKind {
         at: Vec2,
         speed: f32,
     },
+    /// A spider fell or slid into lava. It only comes once, and not again while it
+    /// bobs up and down there.
+    TouchedLava {
+        spider: usize,
+        at: Vec2,
+        speed: f32,
+    },
     KnockedOut {
         spider: usize,
         by: Option<usize>,
+        /// It stayed in lava for too long.
+        burnt: bool,
     },
     /// Nobody wins when the last spiders go down together.
     RoundOver {

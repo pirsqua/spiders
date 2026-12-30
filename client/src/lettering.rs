@@ -6,6 +6,7 @@
 
 use crate::draw::sword_ink;
 use crate::heads::{HEADS, rounded};
+use crate::lava;
 use crate::paint::{Ink, chance, towards};
 use crate::screen::SIGN;
 use crate::sign::{self, HIGH, LEAN, lay_out, moved_out, vivid};
@@ -47,6 +48,8 @@ pub struct Sketch {
     /// The middle of each solid thing, then its size, and its angle in hundredths
     /// of a degree.
     solids: Vec<([i32; 4], i32)>,
+    /// The middle and the size of each pool.
+    lava: Vec<[i32; 4]>,
     has_floor: bool,
 }
 
@@ -59,6 +62,11 @@ impl Sketch {
         Sketch {
             room: [map.room.x, map.room.y].map(whole),
             solids: map.solids.iter().map(solid).collect(),
+            lava: map
+                .lava
+                .iter()
+                .map(|it| [it.at.x, it.at.y, it.size.x, it.size.y].map(whole))
+                .collect(),
             has_floor: map.floor == sim::Floor::Solid,
         }
     }
@@ -288,6 +296,7 @@ fn map_from_afar(size: UVec2, map: &Sketch) -> Image {
         vec![[(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(corner).into()]
     };
     let solids: Vec<Shape> = map.solids.iter().map(solid).collect();
+    let pools: Vec<Shape> = map.lava.iter().map(|pool| solid(&(*pool, 0))).collect();
     let bar = |from: Vec2, to: Vec2| -> Shape {
         vec![vec![from, Vec2::new(to.x, from.y), to, Vec2::new(from.x, to.y)]]
     };
@@ -303,6 +312,8 @@ fn map_from_afar(size: UVec2, map: &Sketch) -> Image {
     let mut sheet = Sheet::new(size);
     let air = [bar(Vec2::ZERO, all)];
     sheet.lay(&covered(size, &air), |up| Ink(0.030, 0.022, 0.075, 1.0).bright(0.5 + up));
+    // Its sides reach into the rocks, which come after it.
+    sheet.lay(&covered(size, &pools), |_| lava::GLOW.pure());
     sheet.lay(&covered(size, &grown(&solids, edge)), |_| Ink(1.0, 1.0, 1.0, 1.0));
     sheet.lay(&covered(size, &solids), |_| Ink(0.004, 0.003, 0.010, 1.0));
     sheet.lay(&covered(size, &walls), |_| Ink(1.0, 1.0, 1.0, 1.0));

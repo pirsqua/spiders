@@ -23,7 +23,7 @@ fn both(left: (usize, Input), right: (usize, Input)) -> [Input; 2] {
 
 fn knocked_out(events: &[EventKind]) -> Vec<(usize, Option<usize>)> {
     let out = |event: &EventKind| match event {
-        EventKind::KnockedOut { spider, by } => Some((*spider, *by)),
+        EventKind::KnockedOut { spider, by, .. } => Some((*spider, *by)),
         _ => None,
     };
     events.iter().filter_map(out).collect()

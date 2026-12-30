@@ -321,7 +321,7 @@ const COME_BACK: f32 = 0.35;
 /// How much of a sound goes out into the valley.
 fn echo(sound: Sound) -> f32 {
     match sound {
-        Sound::Knockout | Sound::FallsOut => 0.16,
+        Sound::Knockout | Sound::FallsOut | Sound::Burnt => 0.16,
         Sound::Firework => 0.30,
         Sound::Clash | Sound::Ring(_) | Sound::Hit => 0.10,
         Sound::Go | Sound::RoundWon | Sound::NobodyWins | Sound::MatchWon => 0.14,
@@ -335,6 +335,7 @@ fn stays_in_front(sound: Sound) -> bool {
         sound,
         Sound::Knockout
             | Sound::FallsOut
+            | Sound::Burnt
             | Sound::Hit
             | Sound::RoundWon
             | Sound::NobodyWins
@@ -445,7 +446,9 @@ impl Mixer {
                 continue;
             }
             let Play { sound, hard, twin, .. } = voice.play;
-            if voice.at < voice.step && matches!(sound, Sound::Knockout | Sound::FallsOut) {
+            if voice.at < voice.step
+                && matches!(sound, Sound::Knockout | Sound::FallsOut | Sound::Burnt)
+            {
                 self.room = decibels(self.feel.step_back.min(0.0));
             }
             let samples = self.bank.get(sound, hard, twin);

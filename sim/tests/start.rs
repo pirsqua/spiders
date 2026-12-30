@@ -109,3 +109,45 @@ fn everybody_starts_with_the_legs_on_something() {
         }
     }
 }
+
+/// Lava has to be held by something: rock at both sides and below, or the end of the
+/// room. And nobody may start right beside it.
+#[test]
+fn lava_lies_in_rock_and_away_from_everyone_who_starts() {
+    let data = live();
+    let mut pools = 0;
+    for (name, map) in &data.maps {
+        let sim = Sim::new(&config(name, 1, 1), &data).unwrap();
+        let solids = sim.solids();
+        let is_rock = |at: Vec2| {
+            at.abs().cmpgt(map.room / 2.0).any()
+                || solids.iter().any(|solid| {
+                    let from = at - solid.at;
+                    let up = Vec2::new(-solid.right.y, solid.right.x);
+                    let inside = Vec2::new(from.dot(solid.right), from.dot(up)).abs();
+                    inside.cmplt(solid.half_size + 0.01).all()
+                })
+        };
+        for pool in &map.lava {
+            pools += 1;
+            let (low, high) = (pool.at - pool.size / 2.0, pool.at + pool.size / 2.0);
+            for i in 0..=40 {
+                let share = i as f32 / 40.0;
+                let y = low.y + (high.y - low.y) * share;
+                let x = low.x + (high.x - low.x) * share;
+                for at in [Vec2::new(low.x, y), Vec2::new(high.x, y), Vec2::new(x, low.y)] {
+                    assert!(is_rock(at), "{name}: lava runs out at {at}");
+                }
+            }
+            let is_open = |x: f32| !is_rock(Vec2::new(x, high.y));
+            for spawn in &map.spawns {
+                let near = (0..400).map(|i| low.x + (high.x - low.x) * i as f32 / 400.0);
+                let near =
+                    near.filter(|x| is_open(*x)).map(|x| spawn.distance(Vec2::new(x, high.y)));
+                let near = near.fold(f32::MAX, f32::min);
+                assert!(near > 1.5, "{name}: {spawn} is only {near} m from lava");
+            }
+        }
+    }
+    assert_eq!(pools, 8);
+}

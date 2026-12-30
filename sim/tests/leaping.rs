@@ -85,7 +85,7 @@ fn a_leap_stabs_whoever_is_in_front() {
     };
     let before = run(&mut sim, 60, &hold(HOLD));
     let after = run(&mut sim, 30, &hold(0));
-    let out = EventKind::KnockedOut { spider: order[1], by: Some(order[0]) };
+    let out = EventKind::KnockedOut { spider: order[1], by: Some(order[0]), burnt: false };
     assert!(!before.contains(&out) && after.contains(&out), "{after:?}");
 }
 
@@ -105,7 +105,7 @@ fn the_snap_itself_stabs_at_any_distance() {
         let turning = run(&mut sim, 30, &inputs);
         inputs[order[0]] = input(REST, RIGHT, 0);
         let snapping = run(&mut sim, 10, &inputs);
-        let out = EventKind::KnockedOut { spider: order[1], by: Some(order[0]) };
+        let out = EventKind::KnockedOut { spider: order[1], by: Some(order[0]), burnt: false };
         let hit = turning.contains(&out) || snapping.contains(&out);
         assert!(hit, "nothing happened at {gap} meters");
     }

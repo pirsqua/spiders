@@ -28,6 +28,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - `DESIGN.md` section 13 says which features come when. More weapons and maps wait until netplay works.
 - The left stick aims webs and the right stick aims the weapon. A web never moves the weapon, and there's no switch for another layout.
 - Build only the current milestone. Leave room for later features the way `DESIGN.md` section 6 describes, and no further.
+- Lava is a pool in a map file (`[[lava]]`), and what it does is under `[lava]` in the feel file. Its sides and its bottom have to end in rock, and nobody may start beside it. Tests look for both.
 - Nothing in a map hides a spider, a web or a blade, not even for a moment. The owner asked for that.
 - Don't use names, sprites, sounds, level layouts or text from SpiderHeck or any other game.
 - After a milestone, report what works and what to look at. Whether the game feels good is the owner's call, so give them something to play before changing the feel in a big way.

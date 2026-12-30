@@ -3,6 +3,7 @@
 use crate::data::{Feel, GameData, Map, RoundRules};
 use crate::event::{Event, EventKind};
 use crate::input::{Buttons, Input};
+use crate::lava::{Burn, Lava};
 use crate::modes::{Mode, Outcome};
 use crate::rng::Rng;
 use crate::round::{Phase, Player};
@@ -58,6 +59,22 @@ pub(crate) struct State {
     pub world: World,
     pub players: Vec<Player>,
     pub spiders: Vec<Spider>,
+    /// One per spider on a map with lava, and none on others. It's saved and hashed
+    /// apart from the rest (`State::hash`).
+    #[serde(skip)]
+    pub burns: Vec<Burn>,
+}
+
+impl State {
+    /// Without lava it's the same number as before there was any, so old replays
+    /// still match.
+    fn hash(&self) -> u64 {
+        if self.burns.is_empty() {
+            hash::hash_of(self)
+        } else {
+            hash::hash_of(&(self, &self.burns))
+        }
+    }
 }
 
 /// A copy of a match at one moment. Loading it goes back to that moment.
@@ -70,13 +87,14 @@ impl Snapshot {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        postcard::to_allocvec(&self.0).expect("writing to memory never fails")
+        postcard::to_allocvec(&(&self.0, &self.0.burns)).expect("writing to memory never fails")
     }
 
     /// Only for bytes from the same version of the game.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SetupError> {
-        let state = postcard::from_bytes(bytes);
-        state.map(Snapshot).map_err(|error| SetupError(format!("not a usable snapshot: {error}")))
+        let (state, burns): (State, Vec<Burn>) = postcard::from_bytes(bytes)
+            .map_err(|error| SetupError(format!("not a usable snapshot: {error}")))?;
+        Ok(Snapshot(State { burns, ..state }))
     }
 }
 
@@ -85,6 +103,7 @@ impl Snapshot {
 #[derive(Clone)]
 pub(crate) struct Rules {
     pub map: Map,
+    pub lava: Lava,
     round: RoundRules,
     /// One per player.
     spiders: Vec<(Feel, WeaponKind)>,
@@ -123,6 +142,7 @@ impl Rules {
         });
         Ok(Rules {
             map: map.clone(),
+            lava: Lava::new(map, data),
             round: data.round.clone(),
             spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
             swords: swords.collect(),
@@ -151,6 +171,7 @@ impl Sim {
             world: World::new(&rules.map),
             players: alloc::vec![player; config.players.len()],
             spiders: Vec::new(),
+            burns: Vec::new(),
         };
         let mut sim = Sim {
             config: config.clone(),
@@ -176,6 +197,7 @@ impl Sim {
             self.step_physics(&mut events);
         }
         self.remove_escaped(&mut events);
+        self.burn(&mut events);
         self.decide_round(&mut events);
         self.keep_events(events);
     }
@@ -196,7 +218,7 @@ impl Sim {
     /// One number for the complete state. Two machines in the same match have
     /// to get the same number on every frame.
     pub fn hash(&self) -> u64 {
-        hash::hash_of(&self.state)
+        self.state.hash()
     }
 
     pub fn frame(&self) -> u32 {
@@ -269,6 +291,8 @@ impl Sim {
             player.spider = Some(state.spiders.len());
             state.spiders.push(spider);
         }
+        let burning = if self.rules.lava.is_empty() { 0 } else { state.spiders.len() };
+        state.burns = alloc::vec![Burn::cold(); burning];
         events.push(EventKind::RoundStarted { round: state.round });
     }
 
@@ -298,7 +322,7 @@ impl Sim {
             self.state.players[i].gone = input.holds(Buttons::LEFT);
             let Some(spider) = self.state.players[i].spider else { continue };
             if self.state.players[i].gone {
-                self.knock_out(spider, None, events);
+                self.knock_out(spider, None, false, events);
             }
             let State { spiders, world, .. } = &mut self.state;
             spiders[spider].start_frame(spider, input, world, events);
@@ -308,7 +332,7 @@ impl Sim {
     fn step_physics(&mut self, events: &mut Vec<EventKind>) {
         let State { spiders, world, phase, .. } = &mut self.state;
         for (i, spider) in spiders.iter_mut().enumerate() {
-            spider.push(i, world, events);
+            spider.push(i, world, &self.rules.lava, events);
         }
         let before = Before::new(world, spiders);
         world.step(&mut self.scratch);
@@ -320,16 +344,22 @@ impl Sim {
             let weapons::Hit { by, target, at, speed } = hit;
             events.push(EventKind::Hit { by, target, at, speed });
             if self.state.spiders[target].take_hit() {
-                self.knock_out(target, Some(by), events);
+                self.knock_out(target, Some(by), false, events);
             }
         }
     }
 
-    fn knock_out(&mut self, spider: usize, by: Option<usize>, events: &mut Vec<EventKind>) {
+    fn knock_out(
+        &mut self,
+        spider: usize,
+        by: Option<usize>,
+        burnt: bool,
+        events: &mut Vec<EventKind>,
+    ) {
         let State { spiders, world, .. } = &mut self.state;
         if !spiders[spider].limp {
             spiders[spider].go_limp(world);
-            events.push(EventKind::KnockedOut { spider, by });
+            events.push(EventKind::KnockedOut { spider, by, burnt });
         }
     }
 
@@ -340,7 +370,31 @@ impl Sim {
         for i in 0..self.state.spiders.len() {
             let at = self.state.spiders[i].position(&self.state.world);
             if self.state.world.is_outside(at) {
-                self.knock_out(i, None, events);
+                self.knock_out(i, None, false, events);
+            }
+        }
+    }
+
+    /// Whoever touches lava gets hotter, and is out when they're as hot as they can
+    /// get. That only counts during the fight, so nobody burns after they've won.
+    /// Everybody has their turn before the round is decided, so two who burn in the
+    /// same frame are out together.
+    fn burn(&mut self, events: &mut Vec<EventKind>) {
+        for i in 0..self.state.burns.len() {
+            let State { spiders, world, burns, .. } = &mut self.state;
+            let spider = &spiders[i];
+            if spider.limp {
+                continue;
+            }
+            let (at, radius) = (spider.position(world), spider.feel.body.radius);
+            let depth = self.rules.lava.depth(at, radius);
+            if self.rules.lava.burn(&mut burns[i], depth) {
+                let speed = math::length(spider.velocity(world));
+                let at = at + Vec2::Y * (depth - radius);
+                events.push(EventKind::TouchedLava { spider: i, at, speed });
+            }
+            if burns[i].is_out() && self.state.phase == Phase::Fight {
+                self.knock_out(i, None, true, events);
             }
         }
     }

@@ -77,6 +77,7 @@ fn is_same(a: &EventKind, b: &EventKind) -> bool {
         | EventKind::WebStuck { spider, .. }
         | EventKind::WebMissed { spider, .. }
         | EventKind::WebReleased { spider }
+        | EventKind::TouchedLava { spider, .. }
         | EventKind::KnockedOut { spider, .. } => (Some(spider), None),
         EventKind::Clash { spiders: [a, b], .. } => (Some(a), Some(b)),
         EventKind::Hit { by, target, .. } => (Some(by), Some(target)),
@@ -99,7 +100,7 @@ mod tests {
     }
 
     fn knocked_out(frame: u32, spider: usize) -> Event {
-        event(frame, EventKind::KnockedOut { spider, by: None })
+        event(frame, EventKind::KnockedOut { spider, by: None, burnt: false })
     }
 
     #[test]

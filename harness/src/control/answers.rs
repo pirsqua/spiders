@@ -7,11 +7,11 @@
 use super::{Answer, Kind, Table};
 use crate::picture::COLORS;
 use serde_json::{Map, Value, json};
-use sim::{Event, EventKind, Phase, SpiderView, Vec2, View};
+use sim::{Event, EventKind, Phase, Pool, SpiderView, Vec2, View};
 use std::collections::VecDeque;
 
 /// Everything that can happen in a match. `step` can wait for each of them.
-pub const EVENTS: [&str; 12] = [
+pub const EVENTS: [&str; 13] = [
     "round_started",
     "jumped",
     "leapt",
@@ -19,6 +19,7 @@ pub const EVENTS: [&str; 12] = [
     "web_stuck",
     "web_missed",
     "web_released",
+    "touched_lava",
     "clash",
     "hit",
     "knocked_out",
@@ -87,6 +88,10 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
     });
     let players: Vec<Value> = players.collect();
     add("players", json!(players));
+    if !view.lava.is_empty() {
+        let pool = |pool: &Pool| json!({ "at": pair(pool.at), "size": pair(pool.size) });
+        add("lava", view.lava.iter().map(pool).collect());
+    }
     answer
 }
 
@@ -104,6 +109,9 @@ fn state_of(spider: &SpiderView) -> Value {
         "blade": { "handle": pair(spider.blade.handle), "tip": pair(spider.blade.tip) },
         "charge": number(spider.blade.charge),
         "hits_left": spider.hits_left,
+        // From 0 to 1, and at 1 lava has knocked it out.
+        "heat": number(spider.heat),
+        "in_lava": spider.burns,
         "down": spider.limp,
     })
 }
@@ -182,8 +190,13 @@ fn event(event: &Event, view: &View) -> Value {
             let speed = number(speed);
             ("hit", json!({ "player": player, "by": by, "at": pair(at), "speed": speed }))
         }
-        EventKind::KnockedOut { spider, by } => {
-            ("knocked_out", json!({ "player": owner(spider), "by": by.and_then(owner) }))
+        EventKind::TouchedLava { spider, at, speed } => {
+            let speed = number(speed);
+            ("touched_lava", json!({ "player": owner(spider), "at": pair(at), "speed": speed }))
+        }
+        EventKind::KnockedOut { spider, by, burnt } => {
+            let by = by.and_then(owner);
+            ("knocked_out", json!({ "player": owner(spider), "by": by, "burnt": burnt }))
         }
         EventKind::RoundOver { winner } => ("round_over", json!({ "winner": winner })),
         EventKind::MatchOver { winner } => ("match_over", json!({ "winner": winner })),

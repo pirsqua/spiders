@@ -14,6 +14,7 @@ mod event;
 mod hash;
 mod input;
 mod joints;
+mod lava;
 mod math;
 mod modes;
 mod replay;
@@ -28,8 +29,8 @@ mod world;
 
 pub use data::{
     AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel, Floor,
-    GameData, JumpFeel, LastKnockoutFeel, Map, REGULAR_SWORD, RoundRules, Solid, SoundFeel,
-    SpiderType, Tunnel, WeaponKind, WeaponType, WebFeel,
+    GameData, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool, REGULAR_SWORD, RoundRules, Solid,
+    SoundFeel, SpiderType, Tunnel, WeaponKind, WeaponType, WebFeel,
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};

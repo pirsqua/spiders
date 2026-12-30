@@ -207,7 +207,7 @@ impl Playback {
             sim.state.players.iter().position(|player| player.spider == Some(spider))
         };
         for event in sim.events() {
-            if let EventKind::KnockedOut { spider, by } = event.kind
+            if let EventKind::KnockedOut { spider, by, .. } = event.kind
                 && let Some(player) = owner(spider)
             {
                 self.knockouts.push(Knockout { frame, player, by: by.and_then(owner) });

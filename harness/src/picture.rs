@@ -7,7 +7,7 @@
 //! from `state`. Someone who's down is only a ring with a cross.
 
 use crate::png::{self, Color};
-use sim::{Sim, SolidView, SpiderView, Vec2};
+use sim::{Pool, Sim, SolidView, SpiderView, Vec2};
 
 /// Name and color of each player's spider, the same as in the game.
 pub const COLORS: [(&str, Color); 8] = [
@@ -28,9 +28,17 @@ const MIDDLE: u8 = 2;
 const WALL: u8 = 3;
 const EDGE: u8 = 4;
 const WORDS: u8 = 5;
-const FIRST_PLAYER: u8 = 6;
-const PLAIN: [Color; 6] =
-    [[22, 18, 34], [34, 30, 50], [54, 48, 78], [92, 92, 108], [188, 188, 205], [255, 255, 255]];
+const LAVA: u8 = 6;
+const FIRST_PLAYER: u8 = 7;
+const PLAIN: [Color; 7] = [
+    [22, 18, 34],
+    [34, 30, 50],
+    [54, 48, 78],
+    [92, 92, 108],
+    [188, 188, 205],
+    [255, 255, 255],
+    [224, 60, 12],
+];
 
 /// Width and height of the biggest picture, in pixels.
 const MOST: Vec2 = Vec2::new(1520.0, 880.0);
@@ -58,6 +66,10 @@ impl Picture {
         let view = sim.view();
         let mut picture = Picture::empty(sim.room() + Vec2::splat(2.0 * AROUND));
         picture.draw_lines();
+        // The rocks come after it, because its sides reach into them.
+        for pool in &view.lava {
+            picture.draw_lava(pool);
+        }
         for solid in sim.solids() {
             picture.draw_wall(&solid);
         }
@@ -136,6 +148,10 @@ impl Picture {
             self.line(Vec2::new(at, -half.y), Vec2::new(at, half.y), thin, color);
             self.line(Vec2::new(-half.x, at), Vec2::new(half.x, at), thin, color);
         }
+    }
+
+    fn draw_lava(&mut self, pool: &Pool) {
+        self.fill(pool.at, pool.size.length() / 2.0, LAVA, |place| pool.depth(place) > 0.0);
     }
 
     fn draw_wall(&mut self, wall: &SolidView) {

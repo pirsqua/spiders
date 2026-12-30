@@ -17,7 +17,7 @@ floor = "solid"
 # Where spiders start. Every round shuffles these: on the bridge, at both walls, on
 # the islands above and on the islands below.
 spawns = [
-  [-10.14, 1.46], [10.14, 1.46], [-33.79, 1.04], [33.79, 1.04],
+  [-13.50, 1.88], [13.50, 1.88], [-33.79, 1.04], [33.79, 1.04],
   [-18.44, 13.52], [18.44, 13.52], [-18.72, -10.59], [18.72, -10.59],
 ]
 
@@ -222,3 +222,22 @@ angle = 22.95
 at = [-35.84, -23.44]
 size = [2.93, 5.25]
 angle = -22.95
+
+# Lava. The top of a pool is its surface, and its other sides end inside the rock. Two
+# lakes on the floor, below the two gaps, with the hill between them as a dry place.
+[[lava]]
+at = [22.20, -22.08]
+size = [32.40, 2.64]
+
+[[lava]]
+at = [-22.20, -22.08]
+size = [32.40, 2.64]
+
+# And two puddles in the dips of the bridge, one on each side of its middle.
+[[lava]]
+at = [8.40, 0.26]
+size = [8.40, 1.70]
+
+[[lava]]
+at = [-8.40, 0.26]
+size = [8.40, 1.70]

@@ -136,7 +136,7 @@ sim.load(&Snapshot)
 sim.hash() -> u64             // covers the complete state
 sim.view() -> View            // positions, webs, scores: plain numbers to draw
 sim.room(), sim.solids()      // the size and the boxes of the map
-sim.events() -> &[Event]      // web stuck, blade clash, knockout
+sim.events() -> &[Event]      // web stuck, blade clash, lava touched, knockout
 sim.reload(&GameData)         // new feel values, offline only
 
 Recorder, Replay, Playback    // section 8
@@ -227,6 +227,7 @@ reach      = 0.85     # how far the legs can grab, from the middle of the body
 - **Everything has a hash.** The hash of the data travels with online matches and replays. Comments and spaces don't change it, only values do.
 - **And so is the last knockout** in slow motion. `[last_knockout]` says when it comes, how long and how slow it is, how close the camera gets and how loud it is (section 10).
 - **So is the look of a map.** `look` picks the scenery, `good_for` is a line for the menu, and `[[tunnel]]` tells the drawing which parts of a platform are hollow. The holes themselves are simply where no box is, and that's all the sim knows. None of the three counts for the hash. A replay keeps the whole files, so it still shows a map the way it looked.
+- **Lava is part of a map.** `[[lava]]` in a map file is a pool, `[lava]` in the feel file says what it does, and both count for the hash. Files from before there was any have neither, and their hash and their matches are what they always were (see Lava below).
 - **Tests use their own frozen copy** of the feel file and the map, so tuning never breaks a test.
 - **The numbers can be measured.** `cargo test -p sim --test feel_numbers -- --nocapture` lets a spider jump, run, swing and fall with the current feel file and prints what comes out: how high, how fast, how long. Distances are in body widths, which makes them comparable with footage of other games.
 
@@ -301,6 +302,40 @@ The second big map has the same size, 130 by 74 bw, and another idea: three long
 **Nothing in them is hidden.** For a few hours the tunnels looked like solid rock until a spider came near. The owner doesn't want anything hidden, so now they're open for everybody to see, always, and the small map in the menu shows them, too. Inside there's old concrete instead of the view, darker than the air outside, and lamps under the ceiling throw the same cones of light as everywhere else (`tunnel.rs`).
 
 `client --map switchback` starts with it picked.
+
+### Lava
+
+Asked for on 30 December, in place of walls that creep in. In short: **a touch is survivable, staying isn't.**
+
+**What SpiderHeck does**, from one clip of an early version: lava doesn't kill at once. A fast spider touched it, slid on for about 0.3 seconds with sparks around it, hit a wall and climbed off. Webs go through lava and hold on to what's behind it. What happens to somebody who stays longer wasn't on film, so the rest is our own.
+
+**The rules** (`sim/src/lava.rs`), with their numbers under `[lava]` in the feel file:
+
+- A pool is a box in the map file. Its top is the surface, and its other sides have to end inside rock (`sim/tests/start.rs` checks that, and that nobody starts beside one).
+- **A spider floats on it.** What falls in dips under a little and comes up again. Nothing slows it along the surface, so a fast one skims across.
+- **Legs find no hold**, so there's no crawling and no jumping in there. The ways out are a web, speed, or the shore, where legs reach 0.15 m below the surface. Without that, a slope would be a trap.
+- **It gets hotter**, and after 0.4 seconds in lava it's out. Out of the lava it takes 2 seconds to get cold again, so a second touch right after the first is more dangerous. Nobody burns after the round is decided, and two who burn out in the same frame are a draw.
+- **Webs and blades pass through.** A web sticks to the rock below, and pulls its spider right in.
+- Pools never move, so there's nothing to save about them. How hot everybody is gets saved, hashed and rolled back, but only on a map with lava. That's why old replays still match.
+
+**Why 0.4 seconds:** bots that see lava coming, but need 0.25 to 0.65 seconds to do something about it, get away from about two touches in three. With 0.6 seconds nearly nobody ever burned, and with 0.3 about every twelfth knockout was the lava's.
+
+**Where it is.** Bots played six layouts for each map, 800 rounds with two players and 400 each with three and four, with all three swords. Both picks have the most lava. Fights and fairness stayed the same, and so did chases, as far as bots can tell: the Bridge had between 3.0 and 3.4 a minute in three runs with this layout.
+
+| Bots, average over 2, 3 and 4 players | Bridge before | Bridge with lava | Switchback before | Switchback with lava |
+|---|---|---|---|---|
+| Chases a minute | 3.4 | 3.0 | 4.3 | 4.5 |
+| Close fights a minute | 9.0 | 9.0 | 7.3 | 7.5 |
+| Touches of lava, per spider and minute | | 5.5 | | 3.2 |
+| Touches that somebody gets away from | | 70% | | 69% |
+| Knockouts by lava, of all knockouts | | 3% | | 4% |
+| Wins from each place to start, with 2 and 4 players | 41 to 54%, 20 to 31% | 45 to 55%, 22 to 28% | 43 to 59%, 20 to 30% | 44 to 58%, 18 to 31% |
+
+- **The Broken Bridge** has two lakes on the floor, below its two gaps, with the hill between them as a dry place. Two flat puddles lie in the dips of the bridge itself, so whoever holds the middle has lava on both sides. The two places to start on the bridge moved out to its ends.
+- **Switchback** has a pit in each deck, for whoever is in a hurry on the road, and a lake on the floor at the left. The corner where the lower tunnel ends has none, because lava there would make it a trap.
+- More than a third of all touches on the Bridge, and a third on Switchback, come within a second after a clash. So knocking somebody in is a real move.
+
+Bots, in tests and behind the menu, see lava coming and web away from it (`harness/src/bots.rs`). They never web to a rock that's under it.
 
 ### Three swords
 
@@ -509,7 +544,7 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 | `{"do":"pad","pad":0,"plugged_in":false}` | Pulls it out. With `true` it comes back, as the same one |
 | `{"do":"quit"}` | Ends the program |
 
-`until` knows `round_started`, `jumped`, `leapt`, `landed`, `web_stuck`, `web_missed`, `web_released`, `clash`, `hit`, `knocked_out`, `round_over` and `match_over`.
+`until` knows `round_started`, `jumped`, `leapt`, `landed`, `web_stuck`, `web_missed`, `web_released`, `touched_lava`, `clash`, `hit`, `knocked_out`, `round_over` and `match_over`.
 
 A pretend gamepad has the buttons `a`, `b`, `x`, `y`, `lb`, `rb`, `lt`, `rt`, `start`, `select`, `up`, `down`, `left` and `right`. It sends the same raw messages as the driver of a real one, so all of the menu, joining, pausing and playing is the real code. After each of these commands the game gets one picture to do something about it. In a match that a script began with `start` it plays nothing, because there `input` does.
 
@@ -682,6 +717,7 @@ The other files:
 - `effects.rs` has flashes, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
 - `walls.rs`, `lamps.rs`, `valley.rs` and `pass.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
 - `tunnel.rs` is what a tunnel looks like from the inside, and where its lamps hang.
+- `lava.rs` is the lava: a white-hot line where the danger is, darker below it, plates that float along, bubbles, and a little light in the air above. It lights up the rock around it, and nothing else in a map is as bright, so it can't be mistaken for the red sky behind the bridge. All of it is behind the spiders. Whoever touches it throws sparks and glows until they're cold again, so you can see that somebody is one touch from being out.
 - `lens.rs` is the camera. It breathes with the fight: about 15 meters wide when two spiders fight close together near a wall, and the whole room when they fly apart. **Everybody who stands is in the picture with their whole blade, always**, with 1 to 4 players and on any screen. Only the walls of the room may cut one off. Each edge of the picture follows the fight for itself, so when one spider flies off, the other sides stay calm. It looks half a second ahead of fast spiders, but not through walls, so that it opens before they get there. It keeps most of a blade's reach free on every side, because a picture that follows every swing would never rest. Every edge follows in two steps, so it starts and ends softly and never shoots past. After a knockout it stands still for half a second and then moves in on whoever is left. A round begins with a look at the whole room. Hard hits shake it, but never so far that a blade leaves the picture. All its numbers are under `[camera]` in the feel file.
 - `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. Those marks fade while a spider hangs right behind them. The words are wide capitals like on an old screen, a bit out of register, with a soft light around them. Every upright stroke is 4 steps of the grid wide, every flat one 4 high, and slanted ones come as close to that as the grid allows. The letters lean, but the line is level like the platforms. The words come and go in a quarter of a second of static. When somebody wins, the letters slam in one after the other instead, give way a little, and a gleam runs along the line. The words before a round stand below the crossbeam, where no blade reaches from any place to start. All letters of a win are down two thirds of a second after the first one shows up, and then they stand still, because they have to be easy to read. They have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one. And a spider shouldn't hide them either: right before the first letter falls, `draw.rs` looks where the winner and the blade will be during the next two seconds, once the camera has moved in and whoever was falling has landed. The words stand near the top, or in the lower part if that's where the winner is, and they stay there. Only after a match, when a winner can jump around for a long time, they may glide over once more, softly and not before two seconds of rest. Between bots, that brought the pictures where a winner stands in the words from 17 percent down to 3.
 
@@ -700,6 +736,7 @@ Everything is made in code when the game starts, from sines, noise and filters. 
 - **You can hear who it was.** Every seat has its own note for its webs, and the four notes make a chord. The longer a sword, the deeper it swings and rings. Things on the left come from the left, but never only from there.
 - **Everything with a note is in one key**, A minor, so many sounds at once are still in tune.
 - **Blades that stay locked** only scrape. A full clash 7 times a second would be a wall of noise.
+- **Lava** bubbles now and then, and you only hear it well when a spider is near it. A touch hisses, and a knockout in it is a breath of fire in place of the usual crack.
 - **The wind** fills the quiet moments, far below everything else. There's no music.
 - **The fight behind the menu** is a lot softer than a real one.
 
@@ -742,7 +779,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 ### The first full versus version
 
 - **Players:** 2 to 4, on one couch, online, or both at once. A match with one player is practice.
-- **Rules:** one hit knocks you out, the last one standing wins the round, and 5 rounds win the match. After about 30 seconds, deadly walls creep in so that nobody can hide.
+- **Rules:** one hit knocks you out, the last one standing wins the round, and 5 rounds win the match. Deadly walls that creep in were planned as well, but the owner isn't sold on them. Lava in some places of the maps came instead (section 5).
 - **Movement:** crawling, jumping and swinging as they are, plus the charged leap. For the leap you hold attack and the blade shrinks, then let go and it snaps out and launches you.
 - **Weapons:** the blade, a spear, a piercing pistol, a shotgun and a grenade. Everyone starts with a blade.
 - **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. A grenade sticks to a blade, and blasts set off other explosives.
@@ -752,7 +789,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 ### Right after it
 
 - **Modifiers**, each with a normal and a strong level. Most only change a number that's already in the feel file. A few need a small rule, like a shield that takes one hit.
-- **Versus settings and presets:** score to win, speed of the walls, which maps, which weapons.
+- **Versus settings and presets:** score to win, which maps, which weapons.
 - **Waves for 1 to 4 players:** three lives, three waves per map, an upgrade to pick in between. The first enemies are a flyer that charges with a blade, an armored ball that chases you, and a darting shooter. Hurting your friends can be switched off.
 - **More weapons and maps:** a bigger and a double blade, a mine, a rocket launcher, bouncing saws and a laser. Platforms that move, spin and break.
 - **Around the match:** a plain menu (that one is in), a practice room while you wait, a replay of the last knockout in slow motion, and settings for screen shake and flashes.

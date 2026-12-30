@@ -144,7 +144,7 @@ impl Again {
         let mut spiders = Vec::new();
         let Moment { view, events } = &moments[blow];
         for event in events {
-            let EventKind::KnockedOut { spider, by } = event.kind else { continue };
+            let EventKind::KnockedOut { spider, by, .. } = event.kind else { continue };
             let left = view.players.iter().any(|it| it.gone && it.spider == Some(spider));
             if !left {
                 spiders.push((spider, false));
@@ -580,7 +580,9 @@ mod tests {
                 }
             }
             println!("{at_blow} meters wide at the blow");
-            assert!(at_blow < data.camera.closest, "{at_blow}");
+            // A wide screen shows more to the sides at the same height.
+            let usual = at_blow / (aspect * 9.0 / 16.0).max(1.0);
+            assert!(usual < data.camera.closest, "{at_blow}");
         }
     }
 
@@ -689,7 +691,7 @@ mod tests {
         let mut over = None;
         for frame in 0..60 * 20 {
             for event in game.one_frame(&[Input::default(), jump(frame)]) {
-                if let EventKind::KnockedOut { spider, by } = event.kind {
+                if let EventKind::KnockedOut { spider, by, .. } = event.kind {
                     assert_eq!((spider, by), (1, None));
                     over = Some(event.frame);
                 }

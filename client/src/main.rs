@@ -20,6 +20,7 @@ mod haze;
 mod heads;
 mod hints;
 mod lamps;
+mod lava;
 mod lens;
 mod lettering;
 mod light;

@@ -655,6 +655,8 @@ mod tests {
             blade,
             hits_left: 1,
             limp: false,
+            heat: 0.0,
+            burns: false,
         };
         let half_size = Vec2::new(30.0, 1.0);
         let floor = SolidView { at: -Vec2::Y, half_size, right: Vec2::X };
@@ -704,6 +706,8 @@ mod tests {
                 blade,
                 hits_left: 1,
                 limp: false,
+                heat: 0.0,
+                burns: false,
             }
         };
         let solid = |at: Vec2, half_size: Vec2| SolidView { at, half_size, right: Vec2::X };
@@ -751,6 +755,8 @@ mod tests {
             blade,
             hits_left: 1,
             limp: false,
+            heat: 0.0,
+            burns: false,
         };
         let ceiling =
             SolidView { at: Vec2::Y * 1.47, half_size: Vec2::new(20.0, 1.0), right: Vec2::X };
@@ -778,6 +784,8 @@ mod tests {
             blade,
             hits_left: 1,
             limp: false,
+            heat: 0.0,
+            burns: false,
         };
         let walls = Walls::new(&[], Vec2::new(60.0, 20.0));
         let mut body = Body::new(&spider, 1);

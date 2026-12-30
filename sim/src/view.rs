@@ -1,7 +1,7 @@
 //! What there is to draw: plain numbers, copied out of the sim. Nothing here
 //! can change the match.
 
-use crate::data::Map;
+use crate::data::{Map, Pool};
 use crate::weapons::Weapon;
 use crate::{Phase, Sim, Vec2};
 use alloc::vec::Vec;
@@ -13,6 +13,8 @@ pub struct View {
     pub phase: Phase,
     pub players: Vec<PlayerView>,
     pub spiders: Vec<SpiderView>,
+    /// The pools of lava. They don't move.
+    pub lava: Vec<Pool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +45,10 @@ pub struct SpiderView {
     pub blade: BladeView,
     pub hits_left: u8,
     pub limp: bool,
+    /// How hot lava has made it, from 0 to 1. At 1 it's out.
+    pub heat: f32,
+    /// Whether it touches lava right now.
+    pub burns: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -67,7 +73,8 @@ impl Sim {
     pub fn view(&self) -> View {
         let state = &self.state;
         let world = &state.world;
-        let spiders = state.spiders.iter().map(|spider| {
+        let spiders = state.spiders.iter().enumerate().map(|(i, spider)| {
+            let burn = state.burns.get(i);
             let Weapon::Blade(blade) = &spider.weapon;
             let [handle, tip] = blade.ends(world, &spider.feel);
             SpiderView {
@@ -88,6 +95,8 @@ impl Sim {
                 },
                 hits_left: spider.hits_left,
                 limp: spider.limp,
+                heat: burn.map_or(0.0, |burn| burn.heat),
+                burns: burn.is_some_and(|burn| burn.touches()),
             }
         });
         let players = state.players.iter().map(|player| PlayerView {
@@ -101,6 +110,7 @@ impl Sim {
             phase: state.phase,
             players: players.collect(),
             spiders: spiders.collect(),
+            lava: self.rules.lava.pools().to_vec(),
         }
     }
 

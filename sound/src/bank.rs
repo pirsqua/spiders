@@ -81,10 +81,16 @@ pub enum Sound {
     MenuChoose,
     MenuBack,
     Join,
+    /// Somebody touches lava.
+    Hiss,
+    /// Somebody stayed in it.
+    Burnt,
+    /// Lava that's left alone.
+    Bubble,
 }
 
 impl Sound {
-    pub const ALL: [Sound; 25] = [
+    pub const ALL: [Sound; 28] = [
         Sound::WebSticks,
         Sound::WebMisses,
         Sound::WebLetsGo,
@@ -110,6 +116,10 @@ impl Sound {
         Sound::MenuChoose,
         Sound::MenuBack,
         Sound::Join,
+        // New ones go to the end, because the place decides about the noise.
+        Sound::Hiss,
+        Sound::Burnt,
+        Sound::Bubble,
     ];
 
     /// How loud it is next to the others at its hardest, in decibels, from the
@@ -139,6 +149,9 @@ impl Sound {
             Sound::MenuMove => feel.menu - 4.0,
             Sound::MenuChoose | Sound::MenuBack => feel.menu,
             Sound::Join => feel.join,
+            Sound::Hiss => feel.hiss,
+            Sound::Burnt => feel.burnt,
+            Sound::Bubble => feel.bubbles,
         }
     }
 
@@ -164,6 +177,9 @@ impl Sound {
                 | Sound::Scrape
                 | Sound::Hit
                 | Sound::Firework
+                | Sound::Hiss
+                | Sound::Burnt
+                | Sound::Bubble
         )
     }
 
@@ -195,6 +211,9 @@ impl Sound {
             Sound::MenuChoose => stab(&[(0.0, 19.0), (0.05, 24.0)], 0.16, 0.4),
             Sound::MenuBack => stab(&[(0.0, 19.0), (0.05, 12.0)], 0.16, 0.2),
             Sound::Join => stab(&[(0.0, 0.0), (0.06, 12.0), (0.12, 24.0)], 0.40, 0.6),
+            Sound::Hiss => hiss(noise),
+            Sound::Burnt => burnt(noise),
+            Sound::Bubble => bubble(noise),
         }
     }
 }
@@ -411,6 +430,58 @@ fn falls_out(mut noise: Noise) -> Vec<f32> {
         let thud = drive(deep.at(slide(150.0, 55.0, after, 0.04)).sin() * fade(after, 0.10), 2.5);
         let dust = dark.next(noise.value(), 500.0, 0.7).low * fade(after, 0.07);
         0.8 * tone + 0.35 * thud + 0.5 * dust
+    })
+}
+
+/// Something cold in something very hot: a short dull splash, and steam that gets
+/// thinner, with fat that spits in it.
+fn hiss(noise: Noise) -> Vec<f32> {
+    let mut steam_noise = noise.clone();
+    let mut spit = Crackle::new(noise);
+    let (mut steam, mut soft, mut deep) = (Filter::default(), Filter::default(), Turn::default());
+    render(0.62, |t| {
+        let air = steam_noise.value();
+        let steam = steam.next(air, slide(2600.0, 6800.0, t, 0.20), 0.7).high;
+        let steam = steam * swell(t, 0.012) * (0.75 * fade(t, 0.13) + 0.25 * fade(t, 0.30));
+        let splash = soft.next(air, slide(900.0, 240.0, t, 0.05), 1.2).low * fade(t, 0.05);
+        let gulp = deep.at(slide(230.0, 90.0, t, 0.05)).sin() * fade(t, 0.06);
+        let spits = spit.next(120.0 * fade(t, 0.25)) * swell(t, 0.03);
+        0.55 * steam + 1.1 * splash + 0.45 * gulp + 0.9 * spits
+    })
+}
+
+/// A knockout in lava: the same boom as every knockout, but nothing cracks. It goes up
+/// in one big breath of fire, and then it only hisses and spits.
+fn burnt(noise: Noise) -> Vec<f32> {
+    let mut fire_noise = noise.clone();
+    let mut spit = Crackle::new(noise);
+    let (mut fire, mut steam) = (Filter::default(), Filter::default());
+    let (mut deep, mut low) = (Turn::default(), Turn::default());
+    render(1.45, |t| {
+        let air = fire_noise.value();
+        let boom = drive(deep.at(slide(165.0, 40.0, t, 0.10)).sin() * fade(t, 0.32), 3.0);
+        let breath = swell(t, 0.05) * fade(t, 0.24);
+        let fire = fire.next(air, slide(700.0, 3600.0, t, 0.09).min(3400.0), 0.9).low * breath;
+        let turn = low.at(note(-5.0) * (0.6 + 0.4 * fade(t, 0.5)));
+        let growl = (1..=8).map(|n| (turn * n as f32).sin() / n as f32).sum::<f32>();
+        let growl = growl * swell(t, 0.02) * fade(t, 0.28);
+        let steam = steam.next(air, 5200.0, 0.7).high * swell(t, 0.12) * fade(t, 0.42);
+        let spits = spit.next(170.0 * fade(t, 0.5)) * swell(t, 0.10);
+        0.34 * boom + 2.6 * fire + 0.55 * growl + 0.60 * steam + 2.2 * spits
+    })
+}
+
+/// One thick bubble: it swells, bursts, and the hole closes with a low note that
+/// jumps up. Each twin is another size.
+fn bubble(mut noise: Noise) -> Vec<f32> {
+    let size = noise.share();
+    let (mut turn, mut dark) = (Turn::default(), Filter::default());
+    let low = 170.0 + 150.0 * (1.0 - size);
+    render(0.24, |t| {
+        let pitch = low * (1.0 + 1.5 * (t / 0.10).min(1.0).powi(2));
+        let tone = drive(turn.at(pitch).sin(), 2.0) * swell(t, 0.02) * fade(t, 0.045 + 0.02 * size);
+        let skin = dark.next(noise.value(), 700.0, 0.8).low * swell(t, 0.004) * fade(t, 0.02);
+        tone + 0.25 * skin
     })
 }
 

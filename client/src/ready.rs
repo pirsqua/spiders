@@ -100,6 +100,8 @@ mod tests {
             blade: BladeView { handle: Vec2::X, tip, width: 0.16, charge },
             hits_left: 1,
             limp: false,
+            heat: 0.0,
+            burns: false,
         }
     }
 

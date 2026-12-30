@@ -312,9 +312,10 @@ fn map_from_afar(size: UVec2, map: &Sketch) -> Image {
     let mut sheet = Sheet::new(size);
     let air = [bar(Vec2::ZERO, all)];
     sheet.lay(&covered(size, &air), |up| Ink(0.030, 0.022, 0.075, 1.0).bright(0.5 + up));
-    // Its sides reach into the rocks, which come after it.
-    sheet.lay(&covered(size, &pools), |_| lava::GLOW.pure());
     sheet.lay(&covered(size, &grown(&solids, edge)), |_| Ink(1.0, 1.0, 1.0, 1.0));
+    // Over the bright edges, so that a shallow puddle shows, too. Its sides reach into
+    // the rocks, which come after it.
+    sheet.lay(&covered(size, &grown(&pools, edge * 0.75)), |_| lava::GLOW.pure());
     sheet.lay(&covered(size, &solids), |_| Ink(0.004, 0.003, 0.010, 1.0));
     sheet.lay(&covered(size, &walls), |_| Ink(1.0, 1.0, 1.0, 1.0));
     sheet.image()

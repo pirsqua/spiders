@@ -887,21 +887,29 @@ mod tests {
         count
     }
 
-    /// Over 120 matches of a minute each, it was 17% before and 3% now, and 15% and
-    /// 5% with restless winners. A few of them are enough to notice when it breaks.
+    /// Over 124 matches of 40 seconds each, they would cover the winner in 18% of the
+    /// pictures if they always stood at the top, and they do in 4%. With restless
+    /// winners it's 19% and 5%. In 20 matches it can be 7%, by chance alone, and in 4
+    /// even 10%, so fewer than 20 don't say much.
     #[test]
     fn words_after_a_win_rarely_cover_the_winner() {
         for restless in [false, true] {
-            let mut all = [0; 4];
-            for (players, seed, aspect) in
+            let matches = (0..5u64).flat_map(|round| {
                 [(2, 1, 16.0 / 9.0), (3, 2, 1.6), (4, 3, 16.0 / 9.0), (2, 4, 21.0 / 9.0)]
-            {
-                let one = covered(players, seed, aspect, restless, 40);
-                all.iter_mut().zip(one).for_each(|(all, one)| *all += one);
+                    .map(|(players, seed, aspect)| (players, seed + 4 * round, aspect))
+            });
+            let matches: Vec<_> = matches
+                .map(|(players, seed, aspect)| {
+                    std::thread::spawn(move || covered(players, seed, aspect, restless, 40))
+                })
+                .collect();
+            let mut all = [0; 4];
+            for one in matches {
+                all.iter_mut().zip(one.join().unwrap()).for_each(|(all, one)| *all += one);
             }
             let [pictures, before, now, wins] = all;
             println!("{wins} wins, {pictures} pictures, covered in {before} before and {now} now");
-            assert!(wins > 8 && now * 10 < pictures && now * 2 < before, "{all:?}");
+            assert!(wins > 40 && now * 10 < pictures && now * 2 < before, "{all:?}");
         }
     }
 

@@ -1,6 +1,7 @@
 //! What there is to draw: plain numbers, copied out of the sim. Nothing here
 //! can change the match.
 
+use crate::data::Map;
 use crate::weapons::Weapon;
 use crate::{Phase, Sim, Vec2};
 use alloc::vec::Vec;
@@ -106,6 +107,12 @@ impl Sim {
     /// Width and height of the open space, centered on 0, 0.
     pub fn room(&self) -> Vec2 {
         self.rules.map.room
+    }
+
+    /// The map as its file describes it, for what the drawing wants to know and the
+    /// match doesn't.
+    pub fn map(&self) -> &Map {
+        &self.rules.map
     }
 
     /// The boxes of the map, outer walls included. They don't move.

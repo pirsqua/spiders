@@ -106,6 +106,29 @@ fn different_data_has_a_different_hash() {
 }
 
 #[test]
+fn how_a_map_looks_never_counts() {
+    let data = GameData::from_files(&real_files()).unwrap();
+    let more = "look = \"pass\"\nroom = [36.0, 20.0]";
+    let other = with_change("maps/first.toml", "room = [36.0, 20.0]", more).unwrap();
+    assert_eq!((other.maps["first"].look.as_str(), other.hash()), ("pass", data.hash()));
+
+    // A tunnel is open space already. Its line only tells the drawing.
+    let with_tunnel = |tunnel: &str| {
+        let mut files = real_files();
+        let map = files.iter_mut().find(|(name, _)| name == "maps/first.toml").unwrap();
+        map.1 += &format!("\n[[tunnel]]\n{tunnel}\n");
+        GameData::from_files(&files)
+    };
+    let other = with_tunnel("width = 3.0\nline = [[0.0, 1.0], [4.0, 1.0]]").unwrap();
+    assert_eq!((other.maps["first"].tunnels.len(), other.hash()), (1, data.hash()));
+    for wrong in
+        ["width = 0.0\nline = [[0.0, 1.0], [4.0, 1.0]]", "width = 3.0\nline = [[0.0, 1.0]]"]
+    {
+        assert!(with_tunnel(wrong).unwrap_err().message.contains("tunnel number 1"));
+    }
+}
+
+#[test]
 fn everyone_may_have_their_own_camera() {
     let data = GameData::from_files(&real_files()).unwrap();
     // It can't change a match, so an online match starts with any camera.

@@ -6,13 +6,9 @@ use sim::{SolidView, Vec2};
 use crate::paint::{Ink, Painter, chance, wander};
 
 /// The inside of a wall.
-const WALL: Ink = Ink::hex(0x020104);
+pub const WALL: Ink = Ink::hex(0x020104);
 /// Its edge: pale stone that takes on the color of the light near it.
 const EDGE: Ink = Ink::hex(0xf4ecff);
-/// The little it shines by itself, so that you always see where you can stand:
-/// what faces the sky is cool, and what faces the embers below is warm.
-const SKY_SIDE: Ink = Ink::hex(0xb9b4ff);
-const EMBER_SIDE: Ink = Ink::hex(0xd987b8);
 
 /// One side of a wall, as far as it's in the open.
 pub struct Edge {
@@ -77,8 +73,10 @@ impl Walls {
         walls
     }
 
-    /// Paints the map. It never moves, so this happens once.
-    pub fn paint(&self, painter: &mut Painter) {
+    /// Paints the map. It never moves, so this happens once. The edges also shine a
+    /// little by themselves, so that you always see where you can stand: one color for
+    /// what faces the sky, and one for what faces the ground.
+    pub fn paint(&self, painter: &mut Painter, [sky_side, ground_side]: [Ink; 2]) {
         painter.neon();
         for solid in &self.solids {
             painter.block(solid.at, solid.half_size, solid.right, WALL);
@@ -97,7 +95,7 @@ impl Walls {
                 let chip = if tooth > 0.90 { 0.045 } else { 0.0 };
                 (thick + chip).max(0.030) * self.thick
             };
-            let glow = EMBER_SIDE.mix(SKY_SIDE, 0.5 + 0.5 * edge.out.y);
+            let glow = ground_side.mix(sky_side, 0.5 + 0.5 * edge.out.y);
             let stroke = |ink: Ink| {
                 let point = move |i: u32| from.lerp(to, i as f32 / steps);
                 (0..=steps as u32).map(move |i| {
@@ -226,29 +224,19 @@ impl Walls {
         direction: Vec2,
         max: f32,
     ) -> (f32, Option<(&SolidView, Vec2)>) {
-        let (mut nearest, mut hit) = (max, None);
-        for solid in &self.solids {
-            let up = quarter_turn(solid.right);
-            let apart = from - solid.at;
-            let start = Vec2::new(apart.dot(solid.right), apart.dot(up));
-            let along = Vec2::new(direction.dot(solid.right), direction.dot(up));
-            // When the line enters and leaves the box, sideways and upwards.
-            let a = (-solid.half_size - start) / along;
-            let b = (solid.half_size - start) / along;
-            let enters = a.min(b);
-            let leaves = a.max(b).min_element();
-            let far = enters.max_element().max(0.0);
-            if leaves > far && far < nearest {
-                nearest = far;
-                let side = if enters.x > enters.y {
-                    -solid.right * along.x.signum()
-                } else {
-                    -up * along.y.signum()
-                };
-                hit = Some((solid, side));
-            }
-        }
-        (nearest, hit)
+        first_side(self.solids.iter(), from, direction, max)
+    }
+
+    /// The boxes that are at most this far away. A lamp looks in hundreds of
+    /// directions, and most of a big map is out of its reach.
+    pub fn around(&self, at: Vec2, reach: f32) -> Vec<&SolidView> {
+        let is_near = |solid: &&SolidView| surface(solid, at).0.distance(at) < reach;
+        self.solids.iter().filter(is_near).collect()
+    }
+
+    /// Like `distance`, among a few boxes.
+    pub fn distance_among(solids: &[&SolidView], from: Vec2, direction: Vec2, max: f32) -> f32 {
+        first_side(solids.iter().copied(), from, direction, max).0
     }
 
     /// A point on the way from one place to another, just before the first wall.
@@ -257,6 +245,39 @@ impl Walls {
         let direction = (to - from) / length.max(1.0e-4);
         from + direction * (self.distance(from, direction, length) - 0.06).clamp(0.0, length)
     }
+}
+
+/// How far it is to the first of these boxes in a direction, at most `max`, with the
+/// box that's in the way and the side of it that gets hit.
+fn first_side<'a>(
+    solids: impl Iterator<Item = &'a SolidView>,
+    from: Vec2,
+    direction: Vec2,
+    max: f32,
+) -> (f32, Option<(&'a SolidView, Vec2)>) {
+    let (mut nearest, mut hit) = (max, None);
+    for solid in solids {
+        let up = quarter_turn(solid.right);
+        let apart = from - solid.at;
+        let start = Vec2::new(apart.dot(solid.right), apart.dot(up));
+        let along = Vec2::new(direction.dot(solid.right), direction.dot(up));
+        // When the line enters and leaves the box, sideways and upwards.
+        let a = (-solid.half_size - start) / along;
+        let b = (solid.half_size - start) / along;
+        let enters = a.min(b);
+        let leaves = a.max(b).min_element();
+        let far = enters.max_element().max(0.0);
+        if leaves > far && far < nearest {
+            nearest = far;
+            let side = if enters.x > enters.y {
+                -solid.right * along.x.signum()
+            } else {
+                -up * along.y.signum()
+            };
+            hit = Some((solid, side));
+        }
+    }
+    (nearest, hit)
 }
 
 /// The part of a line that's seen, when at most one of its ends is hidden.

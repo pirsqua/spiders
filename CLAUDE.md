@@ -24,7 +24,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 
 ## Scope
 
-- Don't add weapons, enemies, maps, modes or modifiers until the owner asks for them. The big map, `bridge`, was asked for, and so were the short and the extra long sword. Versus is the only mode for now, and a new one is a new file in `sim/src/modes`.
+- Don't add weapons, enemies, maps, modes or modifiers until the owner asks for them. The two big maps, `bridge` and `switchback`, were asked for, and so were the short and the extra long sword. Versus is the only mode for now, and a new one is a new file in `sim/src/modes`.
 - `DESIGN.md` section 13 says which features come when. More weapons and maps wait until netplay works.
 - The left stick aims webs and the right stick aims the weapon. A web never moves the weapon, and there's no switch for another layout.
 - Build only the current milestone. Leave room for later features the way `DESIGN.md` section 6 describes, and no further.

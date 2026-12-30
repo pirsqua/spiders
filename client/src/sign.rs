@@ -605,6 +605,9 @@ pub struct Score {
     pub standing: bool,
 }
 
+/// So far from its middle, a spider needs the marks out of its way.
+const SPIDER: f32 = 0.8;
+
 /// How much room each player has in the score, in percent of the window's
 /// height. If their name stands below it, that needs more.
 pub fn score_width(needed: u32, has_names: bool) -> f32 {
@@ -615,7 +618,7 @@ pub fn score_width(needed: u32, has_names: bool) -> f32 {
 /// For each player, one mark for every round it takes to win: a tall one for
 /// each win, and a low one for each that's still missing. The difference is in
 /// the shape too, so you can read it without looking for long. Someone who's
-/// down turns dark.
+/// down turns dark. The marks give way to a spider right behind them.
 pub fn paint_score(
     painter: &mut Painter,
     top: Vec2,
@@ -623,6 +626,7 @@ pub fn paint_score(
     scores: &[Score],
     needed: u32,
     has_names: bool,
+    spiders: &[Vec2],
 ) {
     let unit = size.y / 720.0;
     let (step, tall, low) = (12.0, 15.0, 4.0);
@@ -630,6 +634,11 @@ pub fn paint_score(
     // Everyone's marks are in the middle of their part.
     let left = -wide * scores.len() as f32 / 2.0 + (wide - step * needed as f32) / 2.0;
     for (i, score) in scores.iter().enumerate() {
+        let half = Vec2::new(step * needed as f32 / 2.0, tall / 2.0);
+        let middle = Vec2::new(left + wide * i as f32 + half.x, half.y - 24.0);
+        let gap = |at: &Vec2| (((*at - top) / unit - middle).abs() - half).max(Vec2::ZERO).length();
+        let free = spiders.iter().map(gap).fold(f32::INFINITY, f32::min);
+        let there = ((free - SPIDER / unit) / 16.0).clamp(0.12, 1.0);
         let mut mark = |n: u32, high: f32, margin: f32, ink: Ink| {
             let foot = Vec2::new(left + wide * i as f32 + step * n as f32, -24.0);
             let corner = |x: f32, y: f32| top + (foot + Vec2::new(x + y * 0.3, y)) * unit;
@@ -642,12 +651,12 @@ pub fn paint_score(
         let power = if score.standing { 1.35 } else { 0.28 };
         for n in 0..needed {
             let high = if n < score.wins { tall } else { low };
-            mark(n, high, 2.0, BLACK);
+            mark(n, high, 2.0, BLACK.faded(there));
         }
         for n in 0..needed {
             let (high, ink) =
                 if n < score.wins { (tall, score.ink) } else { (low, score.ink.bright(0.45)) };
-            mark(n, high, 0.0, ink.bright(power));
+            mark(n, high, 0.0, ink.bright(power).faded(there));
         }
     }
 }
@@ -657,6 +666,24 @@ mod tests {
     use super::*;
 
     const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!.-?:,'/+_<>";
+
+    #[test]
+    fn the_score_gives_way_to_a_spider() {
+        let ink = Ink(1.0, 0.5, 0.0, 1.0);
+        let scores = [0, 1].map(|wins| Score { ink, wins, standing: true });
+        // How much each player's marks still hide, with a spider there.
+        let covers = |spider: Vec2| {
+            let mut painter = Painter::default();
+            let size = Vec2::new(80.0, 45.0);
+            paint_score(&mut painter, Vec2::Y * 22.5, size, &scores, 5, false, &[spider]);
+            let half = painter.colors.len() / 2;
+            [painter.colors[0][3], painter.colors[half][3]]
+        };
+        let middle = score_width(5, false) * 0.45 / 2.0;
+        assert_eq!(covers(Vec2::new(-middle, 15.0)), [1.0, 1.0], "far below it");
+        assert!(covers(Vec2::new(-middle, 21.5))[0] < 0.2, "right behind it");
+        assert_eq!(covers(Vec2::new(-middle, 21.5))[1], 1.0, "the other one's stay");
+    }
 
     #[test]
     fn a_sign_comes_and_goes() {

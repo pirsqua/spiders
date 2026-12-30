@@ -198,6 +198,7 @@ TOML, because it's plain text, allows comments and reads much like a Python conf
 data/
   feel.toml            every number that affects how the game feels
   maps/bridge.toml     the big map that matches start on: shapes, floor, places to start
+  maps/switchback.toml the other big one, with two hidden tunnels
   maps/first.toml      the small one from before
   weapons/blade.toml   name, how it's held, picture and sound names
   spiders/basic.toml   name, colors, and any differences from feel.toml
@@ -225,6 +226,7 @@ reach      = 0.85     # how far the legs can grab, from the middle of the body
 - **So is the loudness.** `[sound]` says how loud each kind of sound is, and works just like `[camera]`.
 - **Reloads are recorded.** A replay stores the new values and the frame they arrived on, so a tuning session replays correctly.
 - **Everything has a hash.** The hash of the data travels with online matches and replays. Comments and spaces don't change it, only values do.
+- **So is the look of a map.** `look` picks the scenery, `good_for` is a line for the menu, and `[[tunnel]]` tells the drawing which parts of a platform are hollow. The holes themselves are simply where no box is, and that's all the sim knows. None of the three counts for the hash. A replay keeps the whole files, so it still shows a map the way it looked.
 - **Tests use their own frozen copy** of the feel file and the map, so tuning never breaks a test.
 - **The numbers can be measured.** `cargo test -p sim --test feel_numbers -- --nocapture` lets a spider jump, run, swing and fall with the current feel file and prints what comes out: how high, how fast, how long. Distances are in body widths, which makes them comparable with footage of other games.
 
@@ -281,6 +283,31 @@ Level and feel hang together: a web needs 14 bw to get fast, a fall needs 5, and
 - **The floor is a setting of the map.** `floor = "open"` takes it away, and whoever falls out is knocked out, like in SpiderHeck. For bots that added nothing, and 15% of the rounds of two ended by accident, so it's `"solid"` for now.
 - `client --map first` starts with the small map picked, and `{"do":"start","map":"first"}` does it for a script.
 
+### Switchback
+
+The second big map has the same size, 130 by 74 bw, and another idea: three long decks, each open at the other end, so the way through goes back and forth like a mountain road. That's good for chases, and it leaves two corners at the far right that nobody visits. So two "secret" tunnels lead there, out of the corner at the top through the upper deck, and through the lower deck into the corner at the bottom. Their two ends in between face each other, so one can drop straight from the first tunnel into the second.
+
+**How the tunnels were chosen.** Bots played 27 variants of seven kinds: straight, bent, steep, short, long, one, two. Every shortcut costs some chases, because whoever runs has another way out. This one gets used the most for what it costs, and nobody wins by hiding in it. Each tunnel is 5 bw wide. A long sword fits lengthwise, but nobody can swing all the way around in there.
+
+| Bots, average over 2, 3 and 4 players | |
+|---|---|
+| Chases a minute | 4.3 |
+| Close fights a minute | 7.2 |
+| Trips through a tunnel, per spider and minute | 2.1 |
+| Half of the time faster than | 32 bw/s |
+| Wins from each place to start, with 2 and 4 players | 48 to 54%, 20 to 30% |
+| Wins of someone who sits in a tunnel and waits, with 2 and 4 players | 51% (top) and 41% (bottom), 28% and 30% |
+
+**"Secret" is only a picture.** For the sim a tunnel is always open, and the ways in can always be seen. In between, it looks like solid rock until a spider comes near, and then the rock clears for everybody (`veil.rs`):
+
+- It clears when a living spider or the place where its web sticks is within 4.5 m of the rock, or will be within 0.3 seconds. A tenth of a second later it's gone, faster than any spider or blade gets there. It closes again when nobody has been near for 0.8 seconds.
+- Only the match decides that, never what a player on this computer is aiming at. So online everybody sees it clear at the same moment, apart from the few frames that the connections differ by.
+- The rock lies on top of dust and paint in the tunnel, but beneath every spider, blade and web. So nobody is ever hidden, not even for a frame.
+- While it's closed, nothing gives it away: no light falls out, no edge inside is drawn, and the ring that shows where the next web would stick stops where the rock begins.
+- The small map in the menu shows the tunnels closed, too.
+
+`client --map switchback` starts with it picked.
+
 ### Three swords
 
 Asked for on 29 December: one a quarter shorter and three times as fast in blue, the regular one in green, and one a quarter longer in red. They are in `data/feel.toml` under `[sword.short]` and `[sword.long]`, as changes to `[blade]`, so all feel values stay in one file. A spider file says which one it holds (`sword = "long"`), and `spiders/short.toml` and `spiders/long.toml` are the basic spider with those. The sim only sees the values. `Sim::swords` names each player's sword for the drawing.
@@ -289,7 +316,7 @@ Asked for on 29 December: one a quarter shorter and three times as fast in blue,
 - **The long one costs weight, not speed.** Bots tested it on the big map (`spiders/notes/swords` in the project files). At full speed it wins 67% against the regular one, and slower turning alone hardly helps: a third of the speed still wins 55%. A thinner blade, a weaker leap, a slower charge or softer hits each leave it at 62 to 67%. Three times as heavy and with `strength` 60 instead of 105, it wins 48 to 52%: the weight makes a half turn take 0.58 s, it pulls its spider around, and it gives way in a clash. Bots mostly point a sword and close in, so reach counts for more than speed.
 - **The short one is fast on purpose.** At three times the speed it wins 63% for bots, because their thumbs keep up with it. People's don't, so it starts there. Turning that fast takes `strength` 647, which also bats other blades away.
 - **Colors:** the blade, its light and the ends of the legs are the sword's color, and the body is the player's.
-- **Every sword works on every map**, so there's no rule about it to learn. The long sword reaches 7.6 m, and on the small map two places to start were only 8.6 m apart. They moved, and now it's 9.5 m. `sim/tests/start.rs` checks every mix on both maps. The long one isn't stronger in the small room: against the regular one, the game's own bots win 45% with it there and 47% on the big map (about 380 rounds each).
+- **Every sword works on every map**, so there's no rule about it to learn. The long sword reaches 7.6 m, and on the small map two places to start were only 8.6 m apart. They moved, and now it's 9.5 m. `sim/tests/start.rs` checks every mix on every map. The long one isn't stronger in the small room: against the regular one, the game's own bots win 45% with it there and 47% on the big map (about 380 rounds each).
 - **Old replays** still play: their files have no swords, and every spider in them holds the regular one.
 
 ### Where the camera's numbers come from
@@ -625,6 +652,8 @@ Where both films look the same, something covers a spider or it has the color of
 
 The fight takes place in a valley full of dead machines at dusk: a giant radio dish that still leans over to listen, a mast that has snapped, smaller dishes on the hills, and one that lies half buried in the ground. All of it grows with the room. The islands hang on old girders (`girders.rs`). They're only a picture: nobody can stand on them, no web sticks to them, and they stay darker than any edge that counts.
 
+Switchback has a mountain pass at night behind it instead: northern lights over the peaks, a cable car, a fir forest, and an old road that goes back and forth up the mountain with tiny lamps along it. Its platforms hang on ropes, not on girders. Teal and lamplight there, dusk and machines on the bridge, so nobody mixes them up. `scenery.rs` says which map gets which.
+
 How a picture comes together, all in `client/src`:
 
 1. `draw.rs` holds everything that's only there to look at, and decides what each event sets off. `screen.rs` hands the result to Bevy.
@@ -642,11 +671,12 @@ The other files:
 - `blade.rs` has the blade: a white-hot bar, its glow, its grip, and the fan behind a fast swing. The edge is the outline of a heap of flakes that stream towards the tip: big ones with sharp notches between them, small teeth on top, and both sides different. Each flake gets torn anew 9 to 15 times a second at a moment of its own, so the edge crackles and never jumps as a whole. There's no line around the white: it goes straight into its color, which is strongest right there and gone after a quarter of a meter. That color lies on top of other blades, so two of them close together never become one. **The white is wider than what hits**: 0.29 m (`CORE`) against 0.13 m (`[blade] width` in `feel.toml`), so 8 cm more on each side. The fan starts to show at 5 radians per second, and its old end fades away and frays a little.
 - `sparks.rs` has the sparks: how they fly, bounce, cool down and shine. There are never more than 480 at once, and the oldest ones go first.
 - `effects.rs` has flashes, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
-- `walls.rs`, `lamps.rs` and `valley.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
+- `walls.rs`, `lamps.rs`, `valley.rs` and `pass.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
+- `veil.rs` is the rock that hides a tunnel, and the lamps inside.
 - `lens.rs` is the camera. It breathes with the fight: about 15 meters wide when two spiders fight close together near a wall, and the whole room when they fly apart. **Everybody who stands is in the picture with their whole blade, always**, with 1 to 4 players and on any screen. Only the walls of the room may cut one off. Each edge of the picture follows the fight for itself, so when one spider flies off, the other sides stay calm. It looks half a second ahead of fast spiders, but not through walls, so that it opens before they get there. It keeps most of a blade's reach free on every side, because a picture that follows every swing would never rest. Every edge follows in two steps, so it starts and ends softly and never shoots past. After a knockout it stands still for half a second and then moves in on whoever is left. A round begins with a look at the whole room. Hard hits shake it, but never so far that a blade leaves the picture. All its numbers are under `[camera]` in the feel file.
-- `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. The words are wide capitals like on an old screen, a bit out of register, with a soft light around them. Every upright stroke is 4 steps of the grid wide, every flat one 4 high, and slanted ones come as close to that as the grid allows. The letters lean, but the line is level like the platforms. The words come and go in a quarter of a second of static. When somebody wins, the letters slam in one after the other instead, give way a little, and a gleam runs along the line. The words before a round stand below the crossbeam, where no blade reaches from any place to start. All letters of a win are down two thirds of a second after the first one shows up, and then they stand still, because they have to be easy to read. They have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one. And a spider shouldn't hide them either: right before the first letter falls, `draw.rs` looks where the winner and the blade will be during the next two seconds, once the camera has moved in and whoever was falling has landed. The words stand near the top, or in the lower part if that's where the winner is, and they stay there. Only after a match, when a winner can jump around for a long time, they may glide over once more, softly and not before two seconds of rest. Between bots, that brought the pictures where a winner stands in the words from 17 percent down to 3.
+- `sign.rs` is the lettering, with every letter drawn as a shape in code, and the marks that count wins. Those marks fade while a spider hangs right behind them. The words are wide capitals like on an old screen, a bit out of register, with a soft light around them. Every upright stroke is 4 steps of the grid wide, every flat one 4 high, and slanted ones come as close to that as the grid allows. The letters lean, but the line is level like the platforms. The words come and go in a quarter of a second of static. When somebody wins, the letters slam in one after the other instead, give way a little, and a gleam runs along the line. The words before a round stand below the crossbeam, where no blade reaches from any place to start. All letters of a win are down two thirds of a second after the first one shows up, and then they stand still, because they have to be easy to read. They have the two colors of whoever they're about. The big words stand behind the spiders, so they never hide one. And a spider shouldn't hide them either: right before the first letter falls, `draw.rs` looks where the winner and the blade will be during the next two seconds, once the camera has moved in and whoever was falling has landed. The words stand near the top, or in the lower part if that's where the winner is, and they stay there. Only after a match, when a winner can jump around for a long time, they may glide over once more, softly and not before two seconds of rest. Between bots, that brought the pictures where a winner stands in the words from 17 percent down to 3.
 
-Painting one picture takes about 1 ms on average with four spiders fighting on a small test machine, and one in a hundred takes up to 3 ms. In the busiest moments, with hundreds of sparks, it's a list of about 17,000 corners. Handing it to Bevy adds 0.3 ms or a bit more. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.
+Painting one picture takes about 1 ms on average on the small map, 2 on the bridge and 3 on Switchback, with four spiders fighting on a small test machine, and one in a hundred takes up to 3.5 ms. In the busiest moments, with hundreds of sparks, it's a list of about 17,000 corners. Handing it to Bevy adds 0.3 ms or a bit more. That's before the graphics card does its part, which I could only run in software so far, so the Steam Deck still has to prove that it keeps up.
 
 Two rules keep it honest online. A knocked-out spider first only goes limp, and it bursts when the knockout is final, because until then it can still turn out not to have happened. And nothing in this list may be read by the sim.
 

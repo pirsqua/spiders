@@ -142,6 +142,15 @@ impl Painter {
         self.now_lit = [1.0, out.map_or(9.0, |out| out.y.atan2(out.x))];
     }
 
+    /// Everything that another one painted, on top.
+    pub fn add(&mut self, other: &Painter) {
+        let first = self.corners.len() as u32;
+        self.corners.extend(&other.corners);
+        self.colors.extend(&other.colors);
+        self.lit.extend(&other.lit);
+        self.triangles.extend(other.triangles.iter().map(|corner| first + corner));
+    }
+
     fn corner(&mut self, at: Vec2, ink: Ink) {
         self.corners.push([at.x, at.y, 0.0]);
         self.colors.push([ink.0, ink.1, ink.2, ink.3]);

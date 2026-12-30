@@ -298,6 +298,10 @@ pub struct Map {
     /// The same for a map: only for the menu, and not for the hash.
     #[serde(default, skip_serializing)]
     pub good_for: String,
+    /// What's behind the fight and which colors the lamps have, by a name that the
+    /// drawing knows. The sim never looks at it, and it doesn't count for the hash.
+    #[serde(default, skip_serializing)]
+    pub look: String,
     /// Width and height of the open space, centered on 0, 0.
     pub room: Vec2,
     #[serde(default)]
@@ -305,6 +309,20 @@ pub struct Map {
     pub spawns: Vec<Vec2>,
     #[serde(default, rename = "solid")]
     pub solids: Vec<Solid>,
+    /// Ways through the rock that look closed until somebody comes near. To the sim
+    /// they're just open space between solids, so this is only for the drawing, too.
+    #[serde(default, skip_serializing, rename = "tunnel")]
+    pub tunnels: Vec<Tunnel>,
+}
+
+/// A way through the rock, as the line along its middle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tunnel {
+    /// From wall to wall, in meters.
+    pub width: f32,
+    /// Its two ends are where it opens.
+    pub line: Vec<Vec2>,
 }
 
 /// What's at the bottom of the room.
@@ -568,6 +586,13 @@ fn read_map(file: &str, text: &str) -> Result<Map, DataError> {
     for (i, solid) in map.solids.iter().enumerate() {
         if !positive(solid.size) || !solid.at.is_finite() || !solid.angle.is_finite() {
             let message = format!("solid number {} needs a place and a size above 0", i + 1);
+            return Err(DataError::new(file, message));
+        }
+    }
+    for (i, tunnel) in map.tunnels.iter().enumerate() {
+        let is_line = tunnel.line.len() >= 2 && tunnel.line.iter().all(|at| at.is_finite());
+        if !is_line || !tunnel.width.is_finite() || tunnel.width <= 0.0 {
+            let message = format!("tunnel number {} needs a width and at least two points", i + 1);
             return Err(DataError::new(file, message));
         }
     }

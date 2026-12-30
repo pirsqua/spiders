@@ -89,7 +89,9 @@ mod tests {
             let room = Vec2::new(20.0, 20.0);
             let floor = Default::default();
             let (spawns, solids) = (Vec::new(), Vec::new());
-            let map = Map { name: "test".into(), good_for: "".into(), room, floor, spawns, solids };
+            let (name, good_for, look) = ("test".into(), "".into(), "".into());
+            let tunnels = Vec::new();
+            let map = Map { name, good_for, look, room, floor, spawns, solids, tunnels };
             let mut world = World::new(&map);
             let body = if held { RigidBodyBuilder::fixed() } else { RigidBodyBuilder::dynamic() };
             let body = world.bodies.insert(body);

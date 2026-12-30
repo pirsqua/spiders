@@ -11,10 +11,12 @@ use crate::lens::{Lens, Spot};
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
+use crate::scenery::{Scenery, scenery};
 use crate::sign::{self, Entrance, Score, Sign, paint_score};
 use crate::sparks::{Burst, METAL};
 use crate::spider::{Body, Colors};
-use crate::valley::Valley;
+use crate::valley::Backdrop;
+use crate::veil::Veils;
 use crate::walls::Walls;
 use sim::{CameraFeel, Event, EventKind, Phase, SolidView, SpiderView, Vec2, View};
 
@@ -112,6 +114,8 @@ pub struct Scene<'a> {
     pub view: &'a View,
     pub solids: &'a [SolidView],
     pub room: Vec2,
+    /// What its file says about how it looks.
+    pub map: &'a sim::Map,
     /// Where the players on this screen would shoot a web right now.
     pub next_webs: &'a [Option<Vec2>],
     /// The heads that players picked, as places in `HEADS`.
@@ -144,14 +148,17 @@ pub struct Stage {
     pub lamps: Painter,
     /// The map, painted once.
     pub map: Painter,
-    pub valley: Valley,
-    /// Goes up when `map` and `valley` are new.
+    pub backdrop: Backdrop,
+    /// Goes up when `map` and `backdrop` are new.
     pub map_version: u32,
     pub haze: Haze,
     pub lens: Lens,
-    /// Under the platforms. They never move.
-    lamps_on_map: Vec<Lamp>,
+    /// The light of the lamps under the platforms. They never move, so it's worked out
+    /// once.
+    still_light: Painter,
     walls: Walls,
+    /// The tunnels that look closed.
+    veils: Veils,
     memories: Vec<Memory>,
     effects: Effects,
     sign: Sign,
@@ -177,6 +184,8 @@ impl Stage {
         for _ in 0..30 {
             self.remember(view, &[], 1.0 / 60.0);
         }
+        // Long enough for a tunnel to close, and to clear.
+        (0..180).for_each(|_| self.veils.update(view, 1.0 / 60.0));
         for (memory, spider) in self.memories.iter_mut().zip(&view.spiders) {
             memory.broken = spider.limp;
         }
@@ -335,10 +344,11 @@ impl Stage {
     pub fn paint(&mut self, scene: &Scene) {
         let Scene { view, room, seconds, .. } = *scene;
         if self.walls.solids != scene.solids {
-            self.new_map(scene.solids, room);
+            self.new_map(scene.solids, room, scene.map);
         }
         self.swords = scene.swords.iter().map(|name| sword_ink(name)).collect();
         self.remember(view, scene.heads, seconds);
+        self.veils.update(view, seconds);
         self.stir(view, seconds);
         self.haze.update(seconds);
         self.effects.set_off(&self.lens, seconds);
@@ -348,7 +358,7 @@ impl Stage {
 
         let mut lamps = std::mem::take(&mut self.lamps);
         lamps.clear();
-        self.shine(&mut lamps, view);
+        self.shine(&mut lamps, view, scenery(&scene.map.look));
         self.lamps = lamps;
 
         let mut painter = std::mem::take(&mut self.painter);
@@ -357,6 +367,10 @@ impl Stage {
         // that's still fighting, so all of it comes first. That goes for the big
         // words as well: whoever just won stands in front of them.
         self.effects.paint_behind(&mut painter);
+        // The rock covers dust and paint in a closed tunnel. Light that falls on the
+        // platforms around it falls on it, too, so all of that comes later.
+        self.veils.paint_lamps(&mut painter, scenery(&scene.map.look));
+        self.veils.paint(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories[i].broken {
                 let colors = fighter_colors(&self.swords, owner(view, i));
@@ -503,22 +517,33 @@ impl Stage {
             if spider.web.is_none() {
                 let distance = self.walls.distance(spider.at, direction, spider.web_range);
                 let end = spider.at + direction * distance;
-                paint_next_web(painter, spider, end, distance < spider.web_range, ink);
+                // Into a closed tunnel, the thread ends where you see rock.
+                let (end, hits) = match self.veils.until_hidden(spider.at, end) {
+                    Some(end) => (end, false),
+                    None => (end, distance < spider.web_range),
+                };
+                paint_next_web(painter, spider, end, hits, ink);
             }
         }
     }
 
-    fn new_map(&mut self, solids: &[SolidView], room: Vec2) {
+    fn new_map(&mut self, solids: &[SolidView], room: Vec2, map: &sim::Map) {
+        let look = scenery(&map.look);
         self.walls = Walls::new(solids, room);
+        self.veils = Veils::new(&map.tunnels, &self.walls);
         self.haze = Haze::new(room, &self.walls);
-        self.valley = Valley::new(room);
-        self.lamps_on_map = Lamp::under_platforms(&self.walls, room);
+        self.backdrop = (look.backdrop)(room);
+        let lamps = Lamp::under_platforms(&self.walls, &self.veils, room, look.lamps);
         self.map.clear();
-        girders::paint(&girders::hang(&self.walls, room), &mut self.map);
-        for lamp in &self.lamps_on_map {
+        let ties = girders::hang(&self.walls, &self.veils, room);
+        girders::paint(&ties, look.hangs_on, &mut self.map);
+        self.still_light.clear();
+        for lamp in &lamps {
             lamp.paint_cone(&mut self.map, &self.walls);
+            lamp.light().paint(&mut self.still_light, &self.walls, 0.25);
         }
-        self.walls.paint(&mut self.map);
+        self.veils.paint_inside(&mut self.map, look);
+        self.walls.paint(&mut self.map, look.edges);
         self.map_version += 1;
     }
 
@@ -582,9 +607,10 @@ impl Stage {
     }
 
     /// Everything that shines right now.
-    fn shine(&self, painter: &mut Painter, view: &View) {
-        for lamp in &self.lamps_on_map {
-            lamp.light().paint(painter, &self.walls, 0.25);
+    fn shine(&self, painter: &mut Painter, view: &View, look: &Scenery) {
+        painter.add(&self.still_light);
+        for light in self.veils.lights(look) {
+            light.paint_point(painter, &self.walls);
         }
         for light in self.effects.lights() {
             light.paint(painter, &self.walls, 0.35);
@@ -701,7 +727,9 @@ impl Stage {
             })
             .collect();
         let (top, size) = top(&self.lens);
-        paint_score(painter, top, size, &scores, scene.needed, scene.has_names);
+        let standing = scene.view.spiders.iter().filter(|spider| !spider.limp);
+        let spiders: Vec<Vec2> = standing.map(|spider| spider.at).collect();
+        paint_score(painter, top, size, &scores, scene.needed, scene.has_names, &spiders);
     }
 }
 
@@ -828,6 +856,41 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// How long it takes to work out one picture, without the graphics card.
+    /// `cargo test --release -p client picture_times -- --ignored --nocapture` prints it.
+    #[test]
+    #[ignore]
+    fn picture_times() {
+        let data = DataFolder::find().unwrap().read().unwrap();
+        for map in data.maps.keys() {
+            let config = MatchConfig { map: map.clone(), ..Picks::default().config(4, 3) };
+            let mut sim = Sim::new(&config, &data).unwrap();
+            let (room, solids) = (sim.room(), sim.solids());
+            let mut bots: Vec<Bot> = (0..4).map(Bot::new).collect();
+            let mut stage = Stage::default();
+            let mut times = Vec::new();
+            for _ in 0..60 * 20 {
+                let view = sim.view();
+                let bots = bots.iter_mut().enumerate();
+                let inputs: Vec<_> = bots.map(|(i, bot)| bot.next(&view, &solids, i)).collect();
+                sim.step(&inputs);
+                let view = sim.view();
+                stage.react(sim.events(), &view);
+                let start = std::time::Instant::now();
+                stage.paint(&scene(&view, &solids, room, sim.map(), "", 16.0 / 9.0, &data));
+                times.push(start.elapsed().as_secs_f32() * 1000.0);
+            }
+            times.sort_by(f32::total_cmp);
+            let share = |share: f32| times[(times.len() as f32 * share) as usize];
+            println!(
+                "{map}, {} solids: {:.1} ms, and 1 in 100 takes {:.1}",
+                solids.len(),
+                share(0.5),
+                share(0.99)
+            );
         }
     }
 
@@ -965,7 +1028,7 @@ mod tests {
                 _ => ("", None),
             };
             let was_new = stage.sign.is_new(words);
-            stage.announce(&scene(&view, &solids, room, words, aspect, &data));
+            stage.announce(&scene(&view, &solids, room, sim.map(), words, aspect, &data));
             count[3] += was_new as u32;
             let spider = winner.and_then(|winner| view.players[winner].spider);
             let Some(spider) = spider.map(|i| &view.spiders[i]) else { continue };
@@ -988,9 +1051,13 @@ mod tests {
     /// the words at all, about 4% at the top, so there's less to win by moving them.
     #[test]
     fn words_after_a_win_rarely_cover_the_winner() {
-        for (map, restless) in
-            [("first", false), ("first", true), ("bridge", false), ("bridge", true)]
-        {
+        for (map, restless) in [
+            ("first", false),
+            ("first", true),
+            ("bridge", false),
+            ("bridge", true),
+            ("switchback", false),
+        ] {
             let matches = (0..5u64).flat_map(|round| {
                 [(2, 1, 16.0 / 9.0), (3, 2, 1.6), (4, 3, 16.0 / 9.0), (2, 4, 21.0 / 9.0)]
                     .map(|(players, seed, aspect)| (players, seed + 4 * round, aspect))
@@ -1008,8 +1075,10 @@ mod tests {
             println!(
                 "{map}: {wins} wins, {pictures} pictures, covered in {before} before and {now} now"
             );
+            // The bots lose sight of each other behind the long decks.
+            let enough = if map == "switchback" { 20 } else { 40 };
             let is_worth_it = if map == "first" { now * 2 < before } else { now <= before };
-            assert!(wins > 40 && now * 10 < pictures && is_worth_it, "{map}: {all:?}");
+            assert!(wins > enough && now * 10 < pictures && is_worth_it, "{map}: {all:?}");
         }
     }
 
@@ -1045,7 +1114,15 @@ mod tests {
                         for picture in 0..150 {
                             stage.remember(&view, &[], 1.0 / 60.0);
                             stage.look(&view, room, aspect, 1.0 / 60.0, &data.camera);
-                            stage.announce(&scene(&view, &solids, room, words, aspect, &data));
+                            stage.announce(&scene(
+                                &view,
+                                &solids,
+                                room,
+                                sim.map(),
+                                words,
+                                aspect,
+                                &data,
+                            ));
                             let Some(down) = stage.sign.stands_at() else { continue };
                             assert_eq!(down, place, "seat {seat} at {at} in picture {picture}");
                             assert!(
@@ -1063,6 +1140,7 @@ mod tests {
         view: &'a View,
         solids: &'a [SolidView],
         room: Vec2,
+        map: &'a sim::Map,
         words: &'a str,
         aspect: f32,
         data: &'a sim::GameData,
@@ -1071,6 +1149,7 @@ mod tests {
             view,
             solids,
             room,
+            map,
             next_webs: &[],
             heads: &[],
             swords: &[],

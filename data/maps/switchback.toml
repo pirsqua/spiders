@@ -1,0 +1,452 @@
+# The second big map: three long decks, each open at the other end, so the way through
+# goes back and forth like a mountain road. Two tunnels cut through the rock at the
+# right: out of the corner at the top, through the upper deck, and through the lower one
+# into the corner at the bottom. The two ways in between face each other.
+#
+# Every deck is made of boxes that overlap. "room" is the open space inside, centered on
+# 0, 0. x goes right and y goes up, in meters. A spider is 0.6 wide, so this is 130 by 74
+# spiders, as big as the Broken Bridge.
+
+name = "Switchback"
+good_for = "big, definitely no tunnels"   # what the menu says about it
+look = "pass"                    # what's behind it (client/src/scenery.rs)
+room = [78.00, 44.40]
+floor = "solid"                  # or "open": then falling out is a knockout
+
+# Where spiders start. Every round shuffles these.
+spawns = [
+  [27.60, 13.71], [0.02, 13.88], [-29.98, 0.95], [-3.58, 0.98],
+  [27.60, -21.69], [2.42, -9.26], [-24.64, 14.91], [-25.22, -11.94],
+]
+
+# The tunnels are gaps between the solids below, and spiders go through them like
+# through any other gap. These lines only tell the drawing where they are, so that it
+# can fill them with rock until somebody comes near (client/src/veil.rs).
+# A width, and the line along the middle from one way in to the other, in meters.
+[[tunnel]]
+width = 3.00
+line = [
+  [34.92, 12.60], [34.56, 11.04], [32.76, 10.08], [18.12, 10.02],
+  [15.96, 8.64], [15.60, 7.44],
+]
+
+[[tunnel]]
+width = 3.00
+line = [
+  [34.92, -15.60], [34.56, -13.92], [32.76, -12.84], [18.12, -12.78],
+  [15.96, -11.40], [15.60, -10.32],
+]
+
+# The upper deck, with a tunnel in it. The way in at the right end is on top, and it
+# comes out below, right above the way into the other one.
+[[solid]]
+at = [29.96, 12.41]
+size = [4.77, 1.43]
+angle = -1.64
+
+[[solid]]
+at = [15.33, 11.14]
+size = [4.41, 1.60]
+angle = 29.36
+
+[[solid]]
+at = [11.14, 10.29]
+size = [1.44, 6.02]
+angle = 41.63
+
+[[solid]]
+at = [23.45, 11.84]
+size = [18.03, 0.57]
+angle = 0.46
+
+[[solid]]
+at = [10.83, 9.07]
+size = [3.60, 3.32]
+angle = -1.09
+
+[[solid]]
+at = [8.09, 10.28]
+size = [3.92, 4.48]
+angle = -23.43
+
+[[solid]]
+at = [21.02, 12.31]
+size = [13.20, 1.41]
+angle = 1.56
+
+[[solid]]
+at = [-4.66, 11.32]
+size = [6.41, 3.10]
+angle = 10.78
+
+[[solid]]
+at = [25.19, 12.29]
+size = [14.43, 1.43]
+angle = 0.46
+
+[[solid]]
+at = [-1.06, 10.06]
+size = [12.96, 1.87]
+angle = -1.06
+
+[[solid]]
+at = [4.88, 10.78]
+size = [18.08, 1.99]
+angle = -8.13
+
+[[solid]]
+at = [12.95, 12.15]
+size = [36.00, 1.36]
+angle = 0.46
+
+[[solid]]
+at = [6.24, 11.53]
+size = [16.21, 3.22]
+angle = -2.12
+
+[[solid]]
+at = [4.92, 10.94]
+size = [17.70, 3.88]
+angle = -1.06
+
+[[solid]]
+at = [20.11, 7.87]
+size = [3.00, 1.28]
+angle = -1.09
+
+[[solid]]
+at = [21.67, 7.94]
+size = [6.14, 1.22]
+angle = 0.45
+
+[[solid]]
+at = [26.38, 7.91]
+size = [9.61, 0.95]
+angle = 2.86
+
+[[solid]]
+at = [36.36, 7.49]
+size = [10.29, 0.95]
+angle = -7.37
+
+[[solid]]
+at = [40.14, 10.36]
+size = [3.92, 6.72]
+angle = 11.31
+
+[[solid]]
+at = [36.90, 8.19]
+size = [36.00, 0.95]
+angle = 0.45
+
+[[solid]]
+at = [41.56, 14.34]
+size = [19.30, 1.80]
+angle = 42.27
+
+[[solid]]
+at = [44.93, 7.09]
+size = [18.44, 5.60]
+angle = -23.96
+
+# The deck in the middle, which is open at the other end.
+[[solid]]
+at = [1.91, -3.03]
+size = [0.06, 0.06]
+angle = -13.30
+
+[[solid]]
+at = [10.65, -0.30]
+size = [0.07, 3.97]
+angle = 7.91
+
+[[solid]]
+at = [1.27, -1.43]
+size = [1.07, 3.31]
+angle = 3.64
+
+[[solid]]
+at = [6.62, -0.86]
+size = [8.12, 3.30]
+angle = 6.34
+
+[[solid]]
+at = [6.35, -0.79]
+size = [8.72, 3.28]
+angle = 7.91
+
+[[solid]]
+at = [4.83, -0.81]
+size = [11.74, 2.93]
+angle = 7.85
+
+[[solid]]
+at = [-18.77, -1.42]
+size = [10.73, 3.70]
+angle = 3.64
+
+[[solid]]
+at = [-17.91, -1.30]
+size = [12.01, 3.68]
+angle = 2.86
+
+[[solid]]
+at = [-5.17, -1.12]
+size = [13.81, 3.32]
+angle = -2.49
+
+[[solid]]
+at = [-38.69, -3.46]
+size = [25.81, 1.87]
+angle = 12.88
+
+[[solid]]
+at = [-38.10, 0.45]
+size = [27.00, 1.83]
+angle = -13.30
+
+[[solid]]
+at = [-6.78, -1.18]
+size = [14.83, 3.41]
+angle = -1.72
+
+[[solid]]
+at = [-32.28, -1.32]
+size = [18.81, 3.63]
+angle = -2.49
+
+[[solid]]
+at = [-33.77, -1.26]
+size = [19.85, 3.63]
+angle = -3.05
+
+[[solid]]
+at = [-15.64, -1.22]
+size = [36.00, 2.37]
+angle = -1.91
+
+[[solid]]
+at = [-19.71, -1.26]
+size = [36.00, 3.01]
+
+# The lower deck and its tunnel, from the middle to the corner below.
+[[solid]]
+at = [32.39, -15.29]
+size = [0.06, 0.06]
+angle = -37.87
+
+[[solid]]
+at = [15.31, -13.93]
+size = [4.41, 1.68]
+angle = -29.36
+
+[[solid]]
+at = [11.45, -13.03]
+size = [1.37, 5.51]
+angle = -37.87
+
+[[solid]]
+at = [23.43, -14.63]
+size = [18.05, 0.62]
+angle = -0.46
+
+[[solid]]
+at = [27.57, -15.11]
+size = [9.58, 1.21]
+angle = 1.43
+
+[[solid]]
+at = [4.75, -12.55]
+size = [18.04, 0.69]
+angle = 5.71
+
+[[solid]]
+at = [23.42, -14.71]
+size = [18.03, 0.78]
+angle = -0.46
+
+[[solid]]
+at = [12.80, -12.90]
+size = [7.34, 2.35]
+angle = -29.36
+
+[[solid]]
+at = [8.11, -12.78]
+size = [3.89, 4.48]
+angle = -23.43
+
+[[solid]]
+at = [15.91, -14.98]
+size = [13.80, 1.48]
+angle = -1.00
+
+[[solid]]
+at = [-3.45, -11.72]
+size = [9.65, 3.05]
+angle = 5.71
+
+[[solid]]
+at = [6.82, -12.02]
+size = [11.41, 4.16]
+angle = -2.29
+
+[[solid]]
+at = [3.24, -12.71]
+size = [20.97, 2.55]
+angle = -1.53
+
+[[solid]]
+at = [21.92, -10.57]
+size = [6.60, 1.26]
+angle = 1.72
+
+[[solid]]
+at = [30.58, -10.65]
+size = [10.80, 1.37]
+angle = -1.27
+
+[[solid]]
+at = [43.01, -8.78]
+size = [18.82, 0.81]
+angle = 13.74
+
+[[solid]]
+at = [39.99, -13.18]
+size = [3.88, 6.99]
+angle = -8.34
+
+[[solid]]
+at = [42.71, -18.56]
+size = [24.04, 1.19]
+angle = -42.27
+
+[[solid]]
+at = [36.17, -10.79]
+size = [35.14, 1.26]
+angle = -0.45
+
+[[solid]]
+at = [44.99, -9.94]
+size = [18.48, 5.96]
+angle = 23.96
+
+# Something to swing from at the open end of each deck.
+[[solid]]
+at = [-22.04, 12.72]
+size = [2.36, 3.06]
+angle = 32.91
+
+[[solid]]
+at = [-25.26, 12.49]
+size = [6.25, 3.17]
+angle = -2.14
+
+[[solid]]
+at = [-24.36, 12.90]
+size = [8.10, 2.69]
+angle = 7.77
+
+[[solid]]
+at = [-25.01, 12.80]
+size = [7.43, 3.16]
+angle = 3.27
+
+[[solid]]
+at = [24.52, -1.55]
+size = [2.95, 2.84]
+angle = -26.57
+
+[[solid]]
+at = [28.53, -0.94]
+size = [3.51, 3.10]
+angle = -7.85
+
+[[solid]]
+at = [25.56, -1.05]
+size = [3.40, 3.34]
+angle = 8.37
+
+[[solid]]
+at = [25.51, -1.38]
+size = [5.61, 2.43]
+angle = -8.53
+
+[[solid]]
+at = [27.39, -1.49]
+size = [4.99, 3.18]
+angle = 9.69
+
+[[solid]]
+at = [26.54, -1.04]
+size = [7.23, 2.63]
+
+[[solid]]
+at = [-30.56, -13.51]
+size = [0.09, 3.96]
+angle = -7.85
+
+[[solid]]
+at = [-22.87, -14.05]
+size = [4.19, 2.70]
+angle = 13.24
+
+[[solid]]
+at = [-27.43, -13.80]
+size = [6.32, 3.13]
+angle = -8.97
+
+[[solid]]
+at = [-27.50, -13.94]
+size = [6.14, 3.24]
+angle = -5.49
+
+[[solid]]
+at = [-25.38, -13.78]
+size = [9.60, 2.64]
+angle = 2.60
+
+# Round corners, and a low hill on the floor.
+[[solid]]
+at = [-34.62, -26.34]
+size = [4.37, 9.60]
+angle = -15.95
+
+[[solid]]
+at = [-35.90, -31.45]
+size = [18.45, 18.11]
+angle = -31.66
+
+[[solid]]
+at = [-3.07, -30.60]
+size = [9.02, 18.86]
+angle = -2.29
+
+[[solid]]
+at = [-14.56, -31.91]
+size = [18.43, 18.81]
+angle = 10.39
+
+[[solid]]
+at = [10.38, -31.81]
+size = [20.01, 18.23]
+angle = -8.28
+
+[[solid]]
+at = [-34.65, 26.46]
+size = [4.92, 9.60]
+angle = 12.68
+
+[[solid]]
+at = [-35.79, 32.72]
+size = [21.76, 18.05]
+angle = 37.23
+
+[[solid]]
+at = [33.66, 32.36]
+size = [19.29, 18.54]
+angle = -22.62
+
+[[solid]]
+at = [37.12, 30.50]
+size = [36.00, 18.15]
+angle = -11.31

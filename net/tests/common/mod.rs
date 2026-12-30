@@ -68,6 +68,7 @@ pub fn sword_data() -> GameData {
         ("weapons/blade.toml", include_str!("../../../data/weapons/blade.toml")),
         ("maps/first.toml", include_str!("../../../data/maps/first.toml")),
         ("maps/bridge.toml", include_str!("../../../data/maps/bridge.toml")),
+        ("maps/switchback.toml", include_str!("../../../data/maps/switchback.toml")),
     ])
     .unwrap()
 }

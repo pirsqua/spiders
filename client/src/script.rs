@@ -232,11 +232,13 @@ impl OnScreen<'_> {
         let (view, solids, room) = (shown.view(), shown.sim().solids(), shown.sim().room());
         let needed = shown.sim().wins_needed();
         let swords = shown.sim().swords().to_vec();
+        let map = shown.sim().map().clone();
         let (words, whose) = message(session);
         session.stage.paint(&Scene {
             view: &view,
             solids: &solids,
             room,
+            map: &map,
             next_webs: &[],
             heads: &[],
             swords: &swords,

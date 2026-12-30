@@ -3,11 +3,10 @@
 
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
+use crate::veil::Veils;
 use crate::walls::Walls;
 use sim::Vec2;
 
-const BLUE: Ink = Ink::hex(0x3a56ff);
-const VIOLET: Ink = Ink::hex(0xa03cff);
 /// How far a cone gets, in meters, and how wide it opens to each side.
 const REACH: f32 = 9.5;
 const OPEN: f32 = 0.66;
@@ -23,8 +22,9 @@ pub struct Lamp {
 
 impl Lamp {
     /// One lamp for a short platform and two for a long one. Slopes and the
-    /// outer walls have none.
-    pub fn under_platforms(walls: &Walls, room: Vec2) -> Vec<Lamp> {
+    /// outer walls have none, and a tunnel has its own. `inks` are for a short platform
+    /// and for a long one.
+    pub fn under_platforms(walls: &Walls, veils: &Veils, room: Vec2, inks: [Ink; 2]) -> Vec<Lamp> {
         let mut lamps = Vec::new();
         for solid in &walls.solids {
             let inside = solid.at.abs().cmplt(room / 2.0).all();
@@ -35,15 +35,16 @@ impl Lamp {
             // They lean away from the middle of the room, or of a long platform.
             let two: &[f32] = &[-0.62, 0.62];
             let one: &[f32] = if solid.at.x < 0.0 { &[0.30] } else { &[-0.30] };
-            let (places, ink) = if long > 7.0 { (two, VIOLET) } else { (one, BLUE) };
+            let (places, ink) = if long > 7.0 { (two, inks[1]) } else { (one, inks[0]) };
             for place in places {
                 let up = Vec2::new(-solid.right.y, solid.right.x);
                 let below = solid.right * place * solid.half_size.x - up * solid.half_size.y;
                 let at = solid.at + below;
                 // Some boxes stick in the floor, or in the next box of their island.
                 let front = at - up * 0.1;
-                let is_free =
-                    front.abs().cmplt(room / 2.0).all() && walls.surface_around(front).is_none();
+                let is_free = front.abs().cmplt(room / 2.0).all()
+                    && walls.surface_around(front).is_none()
+                    && !veils.holds(front);
                 if is_free {
                     let lean = 0.32 * place.signum();
                     lamps.push(Lamp { at, angle: lean - 1.571, ink });
@@ -98,7 +99,12 @@ mod tests {
             solid(Vec2::new(0.0, 11.0), Vec2::new(18.0, 1.0), Vec2::X),
         ];
         let room = Vec2::new(36.0, 20.0);
-        let lamps = Lamp::under_platforms(&Walls::new(&solids, room), room);
+        let lamps = Lamp::under_platforms(
+            &Walls::new(&solids, room),
+            &Veils::default(),
+            room,
+            [Ink::default(); 2],
+        );
         let places: Vec<Vec2> = lamps.iter().map(|lamp| lamp.at).collect();
         assert_eq!(places.len(), 3, "{places:?}");
         assert!(places[..2].iter().all(|at| at.y == -0.35));

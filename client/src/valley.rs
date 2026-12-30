@@ -33,84 +33,81 @@ const GROUND: [Ink; 2] = [Ink::hex(0x0d101e), Ink::hex(0x25130f)];
 /// screen, like a star in the real sky.
 pub const DEPTH: [f32; 3] = [0.20, 0.10, 0.04];
 
+/// What's behind a fight, whatever it is.
 #[derive(Default)]
-pub struct Valley {
+pub struct Backdrop {
     /// From far to near.
     pub layers: [Painter; 3],
 }
 
-impl Valley {
-    pub fn new(room: Vec2) -> Self {
-        let mut valley = Valley::default();
-        let half = room / 2.0;
-        let at = |x: f32, y: f32| Vec2::new(x, y) * half;
-        // It was drawn for a room of 20 meters. In a higher one, all of it grows.
-        let grow = half.y / 10.0;
-        let [far, middle, near] = &mut valley.layers;
-
-        paint_sky(far, half);
-        ridge(
-            far,
-            half,
-            &[(-1.3, -0.36), (-0.62, -0.50), (0.05, -0.42), (0.60, -0.52), (1.3, -0.30)],
-        );
-        let small = |x: f32, y: f32, size: f32, lean: f32| Dish {
-            at: at(x, y),
-            size: size * half.y,
-            lean,
-            foot: at(x, -0.55),
-            inks: [FAR, FAR_INSIDE],
-        };
-        small(0.13, -0.18, 0.21, 0.55).paint(far);
-        small(0.40, -0.26, 0.13, 0.75).paint(far);
-        small(-0.28, -0.30, 0.10, 0.60).paint(far);
-
-        // The giant on the left still listens, and the mast on the right is broken.
-        let giant = Dish {
-            at: at(-0.60, 0.10),
-            size: 0.78 * half.y,
-            lean: -0.62,
-            foot: at(-0.66, -0.9),
-            inks: [MIDDLE, MIDDLE_INSIDE],
-        };
-        giant.paint(middle);
-        let snapped = mast(middle, at(0.70, -0.95), at(0.64, 0.62), at(0.90, 0.24), grow);
-        cable(middle, giant.focus(), snapped, 0.34 * half.y, grow);
-        cable(middle, snapped, at(1.25, 0.80), 0.22 * half.y, grow);
-
-        // One lies in the ground, half buried.
-        let fallen = Dish {
-            at: at(0.94, -0.72),
-            size: 0.60 * half.y,
-            lean: 0.95,
-            foot: at(1.05, -1.2),
-            inks: [NEAR, NEAR_INSIDE],
-        };
-        fallen.paint(near);
-        ground(near, half);
-        // The colors above are the ones that should end up on the screen.
-        for painter in &mut valley.layers {
-            for color in &mut painter.colors {
-                let Ink(red, green, blue, cover) =
-                    Ink(color[0], color[1], color[2], color[3]).pure();
-                *color = [red, green, blue, cover];
-            }
-        }
-        valley
+/// The colors in this file are the ones that should end up on the screen. This turns
+/// them into the light that does it.
+pub fn pure(painter: &mut Painter) {
+    for color in &mut painter.colors {
+        let Ink(red, green, blue, cover) = Ink(color[0], color[1], color[2], color[3]).pure();
+        *color = [red, green, blue, cover];
     }
 }
 
-/// The sky, with stars where it's dark. The embers are strongest right of the
-/// middle, where the valley opens.
-fn paint_sky(painter: &mut Painter, half: Vec2) {
+pub fn paint(room: Vec2) -> Backdrop {
+    let mut valley = Backdrop::default();
+    let half = room / 2.0;
+    let at = |x: f32, y: f32| Vec2::new(x, y) * half;
+    // It was drawn for a room of 20 meters. In a higher one, all of it grows.
+    let grow = half.y / 10.0;
+    let [far, middle, near] = &mut valley.layers;
+
+    paint_sky(far, half, &SKY, FAR);
+    ridge(far, half, &[(-1.3, -0.36), (-0.62, -0.50), (0.05, -0.42), (0.60, -0.52), (1.3, -0.30)]);
+    let small = |x: f32, y: f32, size: f32, lean: f32| Dish {
+        at: at(x, y),
+        size: size * half.y,
+        lean,
+        foot: at(x, -0.55),
+        inks: [FAR, FAR_INSIDE],
+    };
+    small(0.13, -0.18, 0.21, 0.55).paint(far);
+    small(0.40, -0.26, 0.13, 0.75).paint(far);
+    small(-0.28, -0.30, 0.10, 0.60).paint(far);
+
+    // The giant on the left still listens, and the mast on the right is broken.
+    let giant = Dish {
+        at: at(-0.60, 0.10),
+        size: 0.78 * half.y,
+        lean: -0.62,
+        foot: at(-0.66, -0.9),
+        inks: [MIDDLE, MIDDLE_INSIDE],
+    };
+    giant.paint(middle);
+    let snapped = mast(middle, at(0.70, -0.95), at(0.64, 0.62), at(0.90, 0.24), grow);
+    cable(middle, giant.focus(), snapped, 0.34 * half.y, grow);
+    cable(middle, snapped, at(1.25, 0.80), 0.22 * half.y, grow);
+
+    // One lies in the ground, half buried.
+    let fallen = Dish {
+        at: at(0.94, -0.72),
+        size: 0.60 * half.y,
+        lean: 0.95,
+        foot: at(1.05, -1.2),
+        inks: [NEAR, NEAR_INSIDE],
+    };
+    fallen.paint(near);
+    ground(near, half);
+    valley.layers.iter_mut().for_each(pure);
+    valley
+}
+
+/// The sky, with stars where it's dark. The bright part is strongest right of the
+/// middle, and to the sides it turns into `aside`.
+pub fn paint_sky(painter: &mut Painter, half: Vec2, sky: &[(f32, Ink)], aside_ink: Ink) {
     let (wide, high) = (half.x * 1.35, half.y * 1.30);
     let color = |x: f32, y: f32| {
-        let above = SKY.iter().position(|(from, _)| *from > y).unwrap_or(SKY.len() - 1).max(1);
-        let ((low, one), (top, other)) = (SKY[above - 1], SKY[above]);
+        let above = sky.iter().position(|(from, _)| *from > y).unwrap_or(sky.len() - 1).max(1);
+        let ((low, one), (top, other)) = (sky[above - 1], sky[above]);
         let ink = one.mix(other, ((y - low) / (top - low)).clamp(0.0, 1.0));
         // To the sides the warm part cools down.
         let aside = ((x - 0.12).abs() * 0.9).min(1.0).powi(2) * ((0.35 - y) / 0.9).clamp(0.0, 1.0);
-        ink.mix(FAR, 0.75 * aside)
+        ink.mix(aside_ink, 0.75 * aside)
     };
     const COLUMNS: i32 = 24;
     const ROWS: i32 = 40;

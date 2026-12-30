@@ -139,10 +139,12 @@ pub fn show(
     let needed = if session.is_show() { 0 } else { shown.sim().wins_needed() };
     let has_names = shown.has_names();
     let swords = shown.sim().swords().to_vec();
+    let map = shown.sim().map().clone();
     session.stage.paint(&Scene {
         view: &view,
         solids: &solids,
         room,
+        map: &map,
         next_webs: &next_webs,
         heads: &heads,
         swords: &swords,
@@ -210,7 +212,7 @@ pub fn show(
     if screen.map_version != stage.map_version {
         screen.map_version = stage.map_version;
         fill(&screen.map, &stage.map);
-        for (mesh, painter) in screen.valley.iter().zip(&stage.valley.layers) {
+        for (mesh, painter) in screen.valley.iter().zip(&stage.backdrop.layers) {
             fill(mesh, painter);
         }
         let mut air = Painter::default();

@@ -1044,7 +1044,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 6 + 3 + 4 + 15 + 2 + 3 + 5 + 40 + 8 + 2 + 1 + 3 + 2);
+        assert_eq!(items, 6 + 3 + 4 + 15 + 2 + 3 + 5 + 40 + 8 + 2 + 1 + 4 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of

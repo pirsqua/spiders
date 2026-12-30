@@ -147,12 +147,14 @@ mod tests {
     }
 
     #[test]
-    fn there_are_three_swords_and_two_maps() {
+    fn there_are_three_swords_and_three_maps() {
         let choices = Choices::new(&data());
         let swords: Vec<&str> = choices.swords.iter().map(|sword| sword.name.as_str()).collect();
         assert_eq!(swords, ["Short", "Regular", "Extra long"]);
         assert!(choices.swords.iter().all(|sword| !sword.good_at.is_empty()));
         assert!(choices.maps.iter().all(|map| !map.good_for.is_empty() && map.most_players >= 4));
+        let maps: Vec<&str> = choices.maps.iter().map(|map| map.id.as_str()).collect();
+        assert_eq!(maps, ["bridge", "first", "switchback"]);
         assert_eq!(choices.map_number(MAP), Some(0));
         let next = |id, by| choices.next_sword(id, by).unwrap().id.as_str();
         assert_eq!(

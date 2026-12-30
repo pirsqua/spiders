@@ -56,11 +56,12 @@ impl Light {
             }
         }
         angles.sort_by(f32::total_cmp);
+        let solids = walls.around(at, self.reach);
         rays.clear();
         rays.extend(angles.iter().map(|angle| {
             let direction = towards(*angle);
             // A little further, so that light also reaches the wall itself.
-            direction * walls.distance(at, direction, self.reach)
+            direction * Walls::distance_among(&solids, at, direction, self.reach)
         }));
     }
 }

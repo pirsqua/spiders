@@ -173,11 +173,31 @@ pub fn choose_map(name: String) {
     MAP.get_or_init(|| name);
 }
 
-/// The only setup there is so far. Online, the one who opens the match picks it.
+/// The names after `--swords`, for the whole evening.
+static SWORDS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Gives the players on this computer these swords, in seat order, from now on:
+/// "short,regular,long". Only the first call counts.
+pub fn choose_swords(names: &str) {
+    SWORDS.get_or_init(|| names.split(',').map(|name| name.trim().to_string()).collect());
+}
+
+/// The sword of a seat on this computer: from `--swords`, or else by seat.
+pub fn sword_of(seat: usize) -> String {
+    let chosen = SWORDS.get().filter(|names| !names.is_empty());
+    let names: Vec<String> = match chosen {
+        Some(names) => names.clone(),
+        None => harness::data::SEAT_SWORDS.iter().map(|name| name.to_string()).collect(),
+    };
+    names[seat % names.len()].clone()
+}
+
+/// The only setup there is so far. Online, the one who opens the match picks the
+/// map, and every computer brings the swords of its own players.
 pub fn versus(players: usize, seed: u64) -> MatchConfig {
-    let player = PlayerSetup { spider: "basic".into() };
+    let player = |seat| PlayerSetup { spider: harness::data::spider_with(&sword_of(seat)) };
     let map = MAP.get().map_or(harness::data::MAP, String::as_str).into();
-    MatchConfig { seed, mode: Mode::Versus, map, players: vec![player; players] }
+    MatchConfig { seed, mode: Mode::Versus, map, players: (0..players).map(player).collect() }
 }
 
 /// A picture between two frames. `share` goes from 0, the first one, to 1.

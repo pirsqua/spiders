@@ -188,6 +188,11 @@ pub struct SpiderType {
     pub name: String,
     /// The weapon it starts with, by file name.
     pub weapon: String,
+    /// Which sword from the feel file it holds: "regular", or the name of a
+    /// `[sword.NAME]` section. Its values are in `feel` already, so this is only
+    /// for the drawing and doesn't count for the hash.
+    #[serde(skip)]
+    pub sword: String,
     pub body_color: String,
     pub eye_color: String,
     /// The feel file with this spider's own changes on top.
@@ -280,7 +285,7 @@ impl GameData {
             .iter()
             .find(|(path, _)| path.as_ref() == "feel.toml")
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
-        let (feel, round, camera) = read_feel_file(feel_file.1.as_ref())?;
+        let (feel, swords, round, camera) = read_feel_file(feel_file.1.as_ref())?;
 
         let mut data = GameData {
             round,
@@ -297,7 +302,7 @@ impl GameData {
             let name = name.to_string();
             match folder {
                 "spiders" => {
-                    data.spiders.insert(name, read_spider(path, text, &feel)?);
+                    data.spiders.insert(name, read_spider(path, text, &feel, &swords)?);
                 }
                 "weapons" => {
                     data.weapons.insert(name, read(path, text)?);
@@ -335,8 +340,12 @@ fn read<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, DataError> {
     })
 }
 
-/// The feel file, still as a table so that spiders can put changes on top.
-fn read_feel_file(text: &str) -> Result<(Table, RoundRules, CameraFeel), DataError> {
+/// The sword that a spider holds when its file names none.
+pub const REGULAR_SWORD: &str = "regular";
+
+/// The feel file, still as a table so that spiders can put changes on top. And
+/// the other swords, each as changes to `[blade]`, by name.
+fn read_feel_file(text: &str) -> Result<(Table, Table, RoundRules, CameraFeel), DataError> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct FeelFile {
@@ -349,11 +358,15 @@ fn read_feel_file(text: &str) -> Result<(Table, RoundRules, CameraFeel), DataErr
         round: RoundRules,
         #[serde(default)]
         camera: CameraFeel,
+        // Older feel files have none.
+        #[serde(default)]
+        sword: Table,
     }
     const FILE: &str = "feel.toml";
     // Reading it straight from the text first gives errors with line numbers.
-    let FeelFile { body, crawl, jump, air, web, blade, round, camera } = read(FILE, text)?;
-    check_feel(FILE, &Feel { body, crawl, jump, air, web, blade })?;
+    let FeelFile { body, crawl, jump, air, web, blade, round, camera, sword } = read(FILE, text)?;
+    let feel = Feel { body, crawl, jump, air, web, blade };
+    check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
         return Err(DataError::new(FILE, "[round] wins_needed must be at least 1"));
     }
@@ -365,26 +378,34 @@ fn read_feel_file(text: &str) -> Result<(Table, RoundRules, CameraFeel), DataErr
     // A spider can't have its own rules or its own camera.
     table.remove("round");
     table.remove("camera");
-    Ok((table, round, camera))
+    table.remove("sword");
+    // Every sword has to work, also when no spider holds it yet.
+    for name in sword.keys() {
+        if name == REGULAR_SWORD {
+            let message =
+                format!("[sword.{REGULAR_SWORD}] is [blade], so it can't have its own section");
+            return Err(DataError::new(FILE, message));
+        }
+        let mut changes = Table::new();
+        changes.insert("blade".into(), sword[name].clone());
+        let feel = changed(FILE, &table, &changes, &format!("[sword.{name}]"))?;
+        check_feel(&format!("{FILE}, [sword.{name}]"), &feel)?;
+    }
+    Ok((table, sword, round, camera))
 }
 
-fn read_spider(file: &str, text: &str, base: &Table) -> Result<SpiderType, DataError> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct SpiderFile {
-        name: String,
-        weapon: String,
-        body_color: String,
-        eye_color: String,
-        #[serde(default)]
-        feel: Table,
-    }
-    let spider: SpiderFile = read(file, text)?;
+/// `base` with the sections in `changes` on top. Each change has to name a
+/// value that's there already, so that a typo is an error.
+fn changed(file: &str, base: &Table, changes: &Table, what: &str) -> Result<Feel, DataError> {
+    let merged = merged(file, base, changes)?;
+    merged.try_into().map_err(|error: toml::de::Error| {
+        DataError::new(file, format!("{what} {}", error.message()))
+    })
+}
 
-    // Match modifiers will go through this same function later: a list of
-    // changes on top of what's already there.
+fn merged(file: &str, base: &Table, changes: &Table) -> Result<Table, DataError> {
     let mut merged = base.clone();
-    for (section, changes) in &spider.feel {
+    for (section, changes) in changes {
         let target = merged.get_mut(section).and_then(|value| value.as_table_mut());
         let (Some(target), Some(changes)) = (target, changes.as_table()) else {
             return Err(DataError::new(file, format!("feel.toml has no section [{section}]")));
@@ -396,13 +417,47 @@ fn read_spider(file: &str, text: &str, base: &Table) -> Result<SpiderType, DataE
             }
         }
     }
-    let feel: Feel = merged.try_into().map_err(|error: toml::de::Error| {
-        DataError::new(file, format!("[feel] {}", error.message()))
-    })?;
+    Ok(merged)
+}
+
+fn read_spider(
+    file: &str,
+    text: &str,
+    base: &Table,
+    swords: &Table,
+) -> Result<SpiderType, DataError> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SpiderFile {
+        name: String,
+        weapon: String,
+        #[serde(default)]
+        sword: Option<String>,
+        body_color: String,
+        eye_color: String,
+        #[serde(default)]
+        feel: Table,
+    }
+    let spider: SpiderFile = read(file, text)?;
+    let sword = spider.sword.clone().unwrap_or_else(|| REGULAR_SWORD.into());
+
+    // First the sword, then whatever is this spider's own. Match modifiers will
+    // go through this same function later: a list of changes on top of what's
+    // already there.
+    let mut base = base.clone();
+    if sword != REGULAR_SWORD {
+        let Some(changes) = swords.get(&sword) else {
+            return Err(DataError::new(file, format!("feel.toml has no [sword.{sword}]")));
+        };
+        let mut on_top = Table::new();
+        on_top.insert("blade".into(), changes.clone());
+        base = merged(file, &base, &on_top)?;
+    }
+    let feel = changed(file, &base, &spider.feel, "[feel]")?;
     check_feel(file, &feel)?;
 
     let SpiderFile { name, weapon, body_color, eye_color, .. } = spider;
-    Ok(SpiderType { name, weapon, body_color, eye_color, feel })
+    Ok(SpiderType { name, weapon, sword, body_color, eye_color, feel })
 }
 
 fn read_map(file: &str, text: &str) -> Result<Map, DataError> {

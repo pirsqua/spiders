@@ -53,6 +53,23 @@ pub fn colors(player: usize) -> Colors {
     Colors { body: PLAYERS[i].1, blade: BLADES[i] }
 }
 
+/// The color of each kind of sword, by its name in the feel file. The blade, its
+/// light and the ends of the legs show which sword somebody holds, and the body
+/// shows who it is.
+pub const SWORDS: [(&str, Ink); 3] =
+    [("short", Ink::hex(0x2f62ff)), ("regular", Ink::hex(0x1eff6a)), ("long", Ink::hex(0xff2430))];
+
+pub fn sword_ink(name: &str) -> Ink {
+    let found = SWORDS.iter().find(|(sword, _)| *sword == name);
+    found.map_or(SWORDS[1].1, |(_, ink)| *ink)
+}
+
+/// A fighter's colors: the body is the player's, the rest is the sword's.
+fn fighter_colors(swords: &[Ink], player: usize) -> Colors {
+    let blade = swords.get(player).copied().unwrap_or(SWORDS[1].1);
+    Colors { body: colors(player).body, blade }
+}
+
 /// How long a fresh web trembles, in seconds. Then it's as straight as a ruler,
 /// before its pull gets really strong (`whip_time` in the feel file).
 const TREMBLE: f32 = 0.24;
@@ -99,6 +116,8 @@ pub struct Scene<'a> {
     pub next_webs: &'a [Option<Vec2>],
     /// The heads that players picked, as places in `HEADS`.
     pub heads: &'a [usize],
+    /// The sword of each player, by its name in the feel file, like `Sim::swords`.
+    pub swords: &'a [String],
     /// Big words on the screen, and their color.
     pub words: (&'a str, Colors),
     /// Rounds that win the match.
@@ -138,6 +157,8 @@ pub struct Stage {
     sign: Sign,
     /// For how many seconds somebody has been where the words are.
     covered_for: f32,
+    /// The color of each player's sword.
+    swords: Vec<Ink>,
 }
 
 impl Stage {
@@ -186,7 +207,8 @@ impl Stage {
 
     fn react_to(&mut self, event: EventKind, view: &View) {
         let effects = &mut self.effects;
-        let colors_of = |spider: usize| colors(owner(view, spider));
+        let swords = self.swords.clone();
+        let colors_of = |spider: usize| fighter_colors(&swords, owner(view, spider));
         // A little dust from where the feet push off.
         let dust = |spider: &SpiderView, ink: Ink, count: u32, speed: f32| {
             let (at, out) = spider.grip.unwrap_or((spider.at, Vec2::Y));
@@ -310,6 +332,7 @@ impl Stage {
         if self.walls.solids != scene.solids {
             self.new_map(scene.solids, room);
         }
+        self.swords = scene.swords.iter().map(|name| sword_ink(name)).collect();
         self.remember(view, scene.heads, seconds);
         self.stir(view, seconds);
         self.haze.update(seconds);
@@ -331,7 +354,8 @@ impl Stage {
         self.effects.paint_behind(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories[i].broken {
-                self.memories[i].body.paint_down(&mut painter, spider, colors(owner(view, i)));
+                let colors = fighter_colors(&self.swords, owner(view, i));
+                self.memories[i].body.paint_down(&mut painter, spider, colors);
             }
         }
         self.effects.paint(&mut painter);
@@ -450,7 +474,7 @@ impl Stage {
         }
         // Everything soft first, so that nobody's glow lies on somebody else.
         for (player, spider, memory) in fighters() {
-            let colors = colors(player);
+            let colors = fighter_colors(&self.swords, player);
             memory.body.paint_glow(painter, spider, colors, memory.power);
             self.paint_web(painter, spider, memory, colors);
             memory.charge.paint_arrows(painter, spider, colors.blade);
@@ -458,7 +482,7 @@ impl Stage {
         for (player, spider, memory) in fighters() {
             // Whoever sees a flash lights up with it, but keeps their color.
             let lit = self.effects.falls_on(spider.at, &self.walls);
-            let Colors { body, blade } = colors(player);
+            let Colors { body, blade } = fighter_colors(&self.swords, player);
             let [body, blade] = [body, blade].map(|ink| ink.mix(WHITE, 0.4 * lit));
             memory.body.paint(painter, spider, Colors { body, blade });
         }
@@ -562,7 +586,7 @@ impl Stage {
         }
         self.effects.sparks.shine(painter);
         for (i, spider) in view.spiders.iter().enumerate() {
-            let colors = colors(owner(view, i));
+            let colors = fighter_colors(&self.swords, owner(view, i));
             let body = colors.body;
             if spider.limp {
                 Light { at: spider.at, ink: body.bright(0.10), reach: 2.5 }.paint(
@@ -1044,6 +1068,7 @@ mod tests {
             room,
             next_webs: &[],
             heads: &[],
+            swords: &[],
             words: (words, colors(0)),
             needed: 5,
             has_names: false,

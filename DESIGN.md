@@ -279,6 +279,17 @@ Level and feel hang together: a web needs 14 bw to get fast, a fall needs 5, and
 - **The floor is a setting of the map.** `floor = "open"` takes it away, and whoever falls out is knocked out, like in SpiderHeck. For bots that added nothing, and 15% of the rounds of two ended by accident, so it's `"solid"` for now.
 - `client --map first` plays on the small map, and `{"do":"start","map":"first"}` does it for a script.
 
+### Three swords
+
+Asked for on 29 December: one a quarter shorter and three times as fast in blue, the regular one in green, and one a quarter longer in red. They are in `data/feel.toml` under `[sword.short]` and `[sword.long]`, as changes to `[blade]`, so all feel values stay in one file. A spider file says which one it holds (`sword = "long"`), and `spiders/short.toml` and `spiders/long.toml` are the basic spider with those. The sim only sees the values. `Sim::swords` names each player's sword for the drawing.
+
+- **Who gets which:** by seat on each computer, regular, long, short, long, so two players get the pair that bots find fair. `client --swords short,regular` chooses for the players on that computer, and online every computer brings its own. `{"do":"start","swords":["short","long"]}` does it for a script; there, seats without a name get the regular one. There's no menu for it yet.
+- **The long one costs weight, not speed.** Bots tested it on the big map (`spiders/notes/swords` in the project files). At full speed it wins 67% against the regular one, and slower turning alone hardly helps: a third of the speed still wins 55%. A thinner blade, a weaker leap, a slower charge or softer hits each leave it at 62 to 67%. Three times as heavy and with `strength` 60 instead of 105, it wins 48 to 52%: the weight makes a half turn take 0.58 s, it pulls its spider around, and it gives way in a clash. Bots mostly point a sword and close in, so reach counts for more than speed.
+- **The short one is fast on purpose.** At three times the speed it wins 63% for bots, because their thumbs keep up with it. People's don't, so it starts there. Turning that fast takes `strength` 647, which also bats other blades away.
+- **Colors:** the blade, its light and the ends of the legs are the sword's color, and the body is the player's.
+- **The small map** has places to start only 8.6 m apart, and the long sword reaches 7.6 m, so it's meant for the big one. `sim/tests/start.rs` checks every mix on the big map.
+- **Old replays** still play: their files have no swords, and every spider in them holds the regular one.
+
 ### Where the camera's numbers come from
 
 On 29 December 2026 I measured SpiderHeck's camera, too: 5.5 seconds of a duel, picture by picture, and a few moments of a match between four. Its picture is as high as the two fighters are apart, plus about 18 bw above and below, and it's never more than a tenth of a second behind that. That's why it seems to breathe with the fight.
@@ -457,7 +468,7 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 
 | Command | Does |
 |---|---|
-| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"first","feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the big map and the values from the files |
+| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"first","swords":["short","long"],"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the big map, the regular sword and the values from the files |
 | `{"do":"step","frames":10}` | Plays exactly that many frames, 1 if it doesn't say |
 | `{"do":"step","until":"knocked_out","frames":3600}` | Plays until something happens, but not longer than this. With `"player":2` it has to happen to that player. `event` in the answer says what it was, or `null` |
 | `{"do":"input","player":0,"input":{"move":[1,0],"aim":[0,1],"web":[1,1],"hold":["jump","web","use"]}}` | Holds this until the next one. What's left out is at rest |

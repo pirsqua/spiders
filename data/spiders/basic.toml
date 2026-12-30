@@ -1,4 +1,4 @@
-# The only spider for now. A later one can change any value from feel.toml for
+# The regular sword, in green. A spider can change any value from feel.toml for
 # itself, for example a heavier body with a shorter web:
 #
 #   [feel.body]

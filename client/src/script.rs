@@ -231,6 +231,7 @@ impl OnScreen<'_> {
         let shown = session.shown();
         let (view, solids, room) = (shown.view(), shown.sim().solids(), shown.sim().room());
         let needed = shown.sim().wins_needed();
+        let swords = shown.sim().swords().to_vec();
         let (words, whose) = message(session);
         session.stage.paint(&Scene {
             view: &view,
@@ -238,6 +239,7 @@ impl OnScreen<'_> {
             room,
             next_webs: &[],
             heads: &[],
+            swords: &swords,
             words: (&words, sign_colors(whose)),
             needed,
             has_names: false,

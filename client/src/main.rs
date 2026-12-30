@@ -167,6 +167,9 @@ impl Session {
 ///
 /// `--replay file` shows a replay.
 ///
+/// `--swords short,regular,long` gives the players on this computer these
+/// swords, in seat order. Without it, seats get regular, long, short, long.
+///
 /// `--control` takes commands from a script through standard input and answers
 /// through standard output (see `script.rs`). Nothing else turns that on.
 #[derive(Resource, Default)]
@@ -387,6 +390,7 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
             "--join" => options.join = Some(words.next().unwrap_or_default()),
             "--name" => options.name = words.next(),
             "--map" => game::choose_map(words.next().unwrap_or_default()),
+            "--swords" => game::choose_swords(&words.next().unwrap_or_default()),
             "--replay" => options.replay = Some(words.next().unwrap_or_default()),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());

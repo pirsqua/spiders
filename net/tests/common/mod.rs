@@ -47,6 +47,25 @@ pub fn me(name: &str, players: usize) -> Me {
     Me { name: name.into(), build: BUILD.into(), players: vec![player; players] }
 }
 
+/// Someone whose players hold these spiders, so these swords.
+pub fn me_with(name: &str, spiders: &[&str]) -> Me {
+    let players = spiders.iter().map(|spider| PlayerSetup { spider: spider.to_string() }).collect();
+    Me { name: name.into(), build: BUILD.into(), players }
+}
+
+/// The real feel file and all three swords, on the small map.
+pub fn sword_data() -> GameData {
+    GameData::from_files(&[
+        ("feel.toml", include_str!("../../../data/feel.toml")),
+        ("spiders/basic.toml", include_str!("../../../data/spiders/basic.toml")),
+        ("spiders/short.toml", include_str!("../../../data/spiders/short.toml")),
+        ("spiders/long.toml", include_str!("../../../data/spiders/long.toml")),
+        ("weapons/blade.toml", include_str!("../../../data/weapons/blade.toml")),
+        ("maps/first.toml", include_str!("../../../data/maps/first.toml")),
+    ])
+    .unwrap()
+}
+
 pub fn table(seats: usize) -> Table {
     Table { seed: 5, mode: Mode::Versus, map: "first".into(), seats }
 }
@@ -73,6 +92,8 @@ pub struct Machine {
     pub departures: Vec<Departure>,
     /// Writes down the match, once it runs.
     recorder: Option<Recorder>,
+    /// What it plays with, for the replay.
+    pub data: GameData,
 }
 
 impl Machine {
@@ -93,6 +114,7 @@ impl Machine {
             events: Vec::new(),
             departures: Vec::new(),
             recorder: None,
+            data: data(),
         }
     }
 
@@ -122,7 +144,7 @@ impl Machine {
             let config = session.sim().config();
             let names = vec![String::new(); config.players.len()];
             let about = About { origin: Origin::here(), began: 0, names };
-            Recorder::new(about, config, &data()).unwrap()
+            Recorder::new(about, config, &self.data).unwrap()
         });
         for event in news {
             if let EventKind::MatchOver { winner } = event.kind {
@@ -171,10 +193,16 @@ impl Party {
     }
 
     pub fn open(&mut self, players: usize, seats: usize, settings: Settings) {
-        let me = me("Opener", players);
+        self.open_as(me("Opener", players), data(), seats, settings);
+    }
+
+    pub fn open_as(&mut self, me: Me, data: GameData, seats: usize, settings: Settings) {
+        let players = me.players.len();
         let transport = Box::new(self.network.connect(address(0)));
-        let game = OnlineGame::open(transport, data(), me, table(seats), settings);
-        self.machines.push(Machine::new(game, 0, players));
+        let game = OnlineGame::open(transport, data.clone(), me, table(seats), settings);
+        let mut machine = Machine::new(game, 0, players);
+        machine.data = data;
+        self.machines.push(machine);
     }
 
     pub fn join(&mut self, me: Me, data: GameData, settings: Settings) {
@@ -190,8 +218,9 @@ impl Party {
         settings: Settings,
     ) {
         let (number, players) = (self.machines.len(), me.players.len());
-        let game = OnlineGame::join(transport, data, me, address(0), settings);
+        let game = OnlineGame::join(transport, data.clone(), me, address(0), settings);
         let mut machine = Machine::new(game, number, players);
+        machine.data = data;
         machine.last_picture = self.now;
         machine.next_picture = self.now;
         self.machines.push(machine);

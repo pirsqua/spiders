@@ -32,6 +32,7 @@ pub use lines::{Line, Lines, Next};
 pub use pad::{Pad, PadButton};
 
 use crate::bots::Bot;
+use crate::data::spider_with;
 use answers::Log;
 use command::{Command, Start, Until};
 use serde_json::{Map, Value, json};
@@ -239,13 +240,12 @@ impl Control {
     }
 
     fn start(&mut self, start: &Start, table: &mut impl Table) -> Result<(), String> {
-        let player = PlayerSetup { spider: "basic".into() };
-        let config = MatchConfig {
-            seed: start.seed,
-            mode: Mode::Versus,
-            map: start.map.clone(),
-            players: vec![player; start.players],
-        };
+        let sword = |seat: usize| start.swords.get(seat).map_or(sim::REGULAR_SWORD, String::as_str);
+        let players = (0..start.players)
+            .map(|seat| PlayerSetup { spider: spider_with(sword(seat)) })
+            .collect();
+        let config =
+            MatchConfig { seed: start.seed, mode: Mode::Versus, map: start.map.clone(), players };
         let mut seats = vec![Seat::Held(command::still()); start.players];
         for number in &start.bots {
             let seat = seats.get_mut(*number).ok_or_else(|| no_player(*number))?;

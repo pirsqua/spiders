@@ -84,6 +84,24 @@ charge_length = 0.35  # how much of the blade is left when it's fully charged
 snap_time     = 0.05  # seconds for it to snap out again
 leap          = 14.0  # speed that a full charge gives, where the blade points
 
+# The other two swords. Each one is [blade] with these values changed, and a
+# spider file says which one it holds (spiders/short.toml, spiders/long.toml).
+# Short is blue, [blade] is the regular one and green, long is red.
+#
+# Bots found both of these about fair against the regular one on the big map,
+# except where noted (spiders/notes/swords in the project files, Dec 30).
+[sword.short]
+length     = 3.6      # a quarter shorter
+turn_speed = 42.0     # three times as fast, also turn_snap and strength: a
+turn_snap  = 72.0     # half turn takes 0.08 s instead of 0.27. Bots win 63%
+strength   = 647.0    # with it, but people's thumbs are slower than theirs
+
+[sword.long]
+length     = 6.0      # a quarter longer
+weight     = 0.1      # three times as heavy: it turns slower by itself (a half
+                      # turn takes 0.58 s) and pulls its spider around more
+strength   = 60.0     # and it gives way in a clash. Bots win 48 to 52%
+
 [round]
 wins_needed = 5       # rounds to win the match
 start_delay = 1.0     # seconds before anyone can move

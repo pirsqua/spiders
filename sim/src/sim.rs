@@ -88,6 +88,8 @@ pub(crate) struct Rules {
     round: RoundRules,
     /// One per player.
     spiders: Vec<(Feel, WeaponKind)>,
+    /// The name of each player's sword, only for the drawing.
+    swords: Vec<String>,
 }
 
 impl Rules {
@@ -116,10 +118,14 @@ impl Rules {
             })?;
             Ok((spider.feel.clone(), weapon.kind))
         };
+        let swords = config.players.iter().map(|player| {
+            data.spiders.get(&player.spider).map_or_else(String::new, |spider| spider.sword.clone())
+        });
         Ok(Rules {
             map: map.clone(),
             round: data.round.clone(),
             spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
+            swords: swords.collect(),
         })
     }
 }
@@ -199,6 +205,12 @@ impl Sim {
 
     pub fn config(&self) -> &MatchConfig {
         &self.config
+    }
+
+    /// Which sword each player holds, by its name in the feel file, like
+    /// "regular". It's only for the drawing: the values are in the match already.
+    pub fn swords(&self) -> &[String] {
+        &self.rules.swords
     }
 
     /// Rounds that win the match.

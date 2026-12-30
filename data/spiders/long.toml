@@ -1,0 +1,8 @@
+# The extra long sword, in red. Its values are in feel.toml under [sword.long].
+# Everything else is as in basic.toml, which holds the regular one.
+
+name = "Basic"
+weapon = "blade"
+sword = "long"
+body_color = "#2b2d42"
+eye_color = "#f7f7ff"

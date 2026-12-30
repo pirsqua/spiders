@@ -138,12 +138,14 @@ pub fn show(
     // Nobody counts the fight behind the menu.
     let needed = if session.is_show() { 0 } else { shown.sim().wins_needed() };
     let has_names = shown.has_names();
+    let swords = shown.sim().swords().to_vec();
     session.stage.paint(&Scene {
         view: &view,
         solids: &solids,
         room,
         next_webs: &next_webs,
         heads: &heads,
+        swords: &swords,
         words: (&words, sign_colors(whose)),
         needed,
         has_names,

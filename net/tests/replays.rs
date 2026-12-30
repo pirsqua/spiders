@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{BAD, GOOD, Party, ms};
+use common::{BAD, FAIR, GOOD, Party, me_with, ms, sword_data};
 use net::Settings;
 use sim::{Difference, EventKind, Playback, Replay};
 use std::time::Duration;
@@ -77,4 +77,35 @@ fn a_replay_shows_who_drifted_away() {
         matches!(differences[..], [None, Some(Difference { same: 300, .. }), None]),
         "{differences:?}"
     );
+}
+
+/// Three machines, each with its own swords: everyone plays the same match, and
+/// every replay knows who held which sword.
+#[test]
+fn mixed_swords_stay_in_sync() {
+    let mut party = Party::new(4, FAIR);
+    let data = sword_data();
+    let settings = Settings::default;
+    party.open_as(me_with("Opener", &["short"]), data.clone(), 4, settings());
+    party.join(me_with("Guest 1", &["long", "basic"]), data.clone(), settings());
+    party.join(me_with("Guest 2", &["long"]), data, settings());
+    party.run_until("everyone is in the lobby", |party| party.in_lobby() == 3);
+    party.machines[0].game.start();
+    party.run(Duration::from_secs(12));
+    assert!(party.assert_in_sync(&[0, 1, 2]) > 300);
+    let replays: Vec<Replay> = party.machines.iter_mut().map(|it| it.take_replay()).collect();
+    assert!(assert_same(&replays) > 300);
+    let order = replays[0].config().players.clone();
+    for replay in replays {
+        // The seats are in the order that the opener let them in.
+        assert_eq!(replay.config().players, order);
+        let mut spiders: Vec<_> = order.iter().map(|player| player.spider.as_str()).collect();
+        let mut playback = Playback::new(replay).unwrap();
+        let swords: Vec<_> =
+            spiders.iter().map(|it| if *it == "basic" { "regular" } else { it }).collect();
+        assert_eq!(playback.sim().swords(), swords);
+        spiders.sort();
+        assert_eq!(spiders, ["basic", "long", "long", "short"]);
+        assert_eq!(playback.verify(), Ok(()));
+    }
 }

@@ -173,3 +173,46 @@ fn sticks_are_rounded_the_same_way_in_every_direction() {
     let full = Input::new(Vec2::new(5.0, 0.0), 0, 0, Buttons::WEB);
     assert_eq!((full.move_x, full.move_y, full.buttons), (127, 0, Buttons::WEB));
 }
+
+#[test]
+fn each_sword_is_the_blade_with_its_own_changes() {
+    let data = GameData::from_files(&real_files()).unwrap();
+    let blade = |spider: &str| data.spiders[spider].feel.blade.clone();
+    let (regular, short, long) = (blade("basic"), blade("short"), blade("long"));
+    assert_eq!(data.spiders["basic"].sword, "regular");
+    assert_eq!(data.spiders["short"].sword, "short");
+    assert_eq!(data.spiders["long"].sword, "long");
+    assert!(short.length < regular.length && regular.length < long.length);
+    assert!(short.turn_speed > regular.turn_speed && long.weight > regular.weight);
+    // Everything that isn't named stays as it is.
+    assert_eq!(short.leap, regular.leap);
+    assert_eq!(long.turn_speed, regular.turn_speed);
+    // The rest of the spider too.
+    assert_eq!(data.spiders["long"].feel.web, data.spiders["basic"].feel.web);
+}
+
+#[test]
+fn a_mistake_in_a_sword_is_found() {
+    let error =
+        with_change("feel.toml", "[sword.long]\nlength", "[sword.long]\nlenght").unwrap_err();
+    assert!(error.message.contains("lenght") && error.message.contains("blade"), "{error}");
+    let error = with_change("feel.toml", "weight     = 0.1 ", "weight     = 0.0 ").unwrap_err();
+    assert!(error.file.contains("sword.long"), "{error}");
+    let error =
+        with_change("spiders/long.toml", "sword = \"long\"", "sword = \"lng\"").unwrap_err();
+    assert_eq!(error.file, "spiders/long.toml");
+    assert!(error.message.contains("lng"), "{error}");
+}
+
+#[test]
+fn a_feel_file_without_swords_still_works() {
+    let mut files = real_files();
+    files.retain(|(name, _)| !matches!(name.as_str(), "spiders/short.toml" | "spiders/long.toml"));
+    let feel = &mut files.iter_mut().find(|(name, _)| name == "feel.toml").unwrap().1;
+    let start = feel.find("[sword.short]").unwrap();
+    let end = feel.find("[round]").unwrap();
+    feel.replace_range(start..end, "");
+    let data = GameData::from_files(&files).unwrap();
+    let with = GameData::from_files(&real_files()).unwrap();
+    assert_eq!(data.spiders["basic"].feel, with.spiders["basic"].feel);
+}

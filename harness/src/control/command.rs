@@ -72,6 +72,9 @@ pub struct Start {
     pub bots: Vec<usize>,
     /// Other values than in the feel file, for this match only.
     pub feel: Vec<Change>,
+    /// The sword of each seat, like "short", "regular" or "long". Seats that
+    /// aren't in the list get the regular one.
+    pub swords: Vec<String>,
 }
 
 /// Something to wait for.
@@ -147,7 +150,20 @@ fn read_start(fields: &mut Fields) -> Result<Start, String> {
             }
         }
     }
-    Ok(Start { players, seed, map, bots, feel })
+    let mut swords = Vec::new();
+    for sword in fields.list("swords")? {
+        let wrong = || {
+            "\"swords\" is a list of names, like [\"short\", \"regular\", \"long\"].".to_string()
+        };
+        swords.push(sword.as_str().ok_or_else(wrong)?.to_string());
+    }
+    if swords.len() > players {
+        return Err(format!(
+            "\"swords\" has {} names, but there are {players} players.",
+            swords.len()
+        ));
+    }
+    Ok(Start { players, seed, map, bots, feel, swords })
 }
 
 fn read_step(fields: &mut Fields) -> Result<Command, String> {
@@ -321,7 +337,14 @@ mod tests {
 
     #[test]
     fn commands_have_usual_values() {
-        let start = Start { players: 2, seed: 1, map: MAP.into(), bots: vec![], feel: Vec::new() };
+        let start = Start {
+            players: 2,
+            seed: 1,
+            map: MAP.into(),
+            bots: vec![],
+            feel: Vec::new(),
+            swords: Vec::new(),
+        };
         assert_eq!(read(r#"{"do":"start"}"#), Ok(Command::Start(start)));
         assert_eq!(read(r#"{"do":"step"}"#), Ok(Command::Step { frames: 1, until: None }));
         let until = Some(Until { event: "landed".into(), player: Some(1) });

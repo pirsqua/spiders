@@ -670,39 +670,47 @@ mod tests {
         assert!(!again.moments.last().unwrap().view.spiders[1 - loser].limp);
     }
 
-    /// No map has an open floor for now, but the rules know it.
+    /// Somebody who falls is alone in the picture, off the map or into lava. No map has
+    /// an open floor for now, but the rules know it.
     #[test]
     fn a_fall_is_about_whoever_falls() {
-        let mut data = data_with_small_map();
-        data.round.wins_needed = 1;
-        let map = data.maps.get_mut("first").unwrap();
-        map.floor = sim::Floor::Open;
-        map.solids.truncate(4);
-        map.spawns = vec![Vec2::new(-13.8, 3.1), Vec2::new(13.8, 3.1)];
-        let setup = Picks::default().config(2, 1);
-        let mut game = Game::new(data, &MatchConfig { map: "first".into(), ..setup }).unwrap();
-        // One stays on the shelf, and the other one jumps off it.
-        let inwards = -127 * game.sim().view().spiders[1].at.x.signum() as i8;
-        let jump = |frame: u32| Input {
-            move_x: inwards,
-            buttons: if frame.is_multiple_of(2) { Buttons::JUMP } else { 0 },
-            ..Input::default()
-        };
-        let mut over = None;
-        for frame in 0..60 * 20 {
-            for event in game.one_frame(&[Input::default(), jump(frame)]) {
-                if let EventKind::KnockedOut { spider, by, .. } = event.kind {
-                    assert_eq!((spider, by), (1, None));
-                    over = Some(event.frame);
+        for into_lava in [false, true] {
+            let mut data = data_with_small_map();
+            data.round.wins_needed = 1;
+            let map = data.maps.get_mut("first").unwrap();
+            map.solids.truncate(4);
+            map.spawns = vec![Vec2::new(-13.8, 3.1), Vec2::new(13.8, 3.1)];
+            if into_lava {
+                let (at, size) = (Vec2::new(0.0, -map.room.y / 2.0), Vec2::new(map.room.x, 4.0));
+                map.lava = vec![sim::Pool { at, size }];
+            } else {
+                map.floor = sim::Floor::Open;
+            }
+            let setup = Picks::default().config(2, 1);
+            let mut game = Game::new(data, &MatchConfig { map: "first".into(), ..setup }).unwrap();
+            // One stays on the shelf, and the other one jumps off it.
+            let inwards = -127 * game.sim().view().spiders[1].at.x.signum() as i8;
+            let jump = |frame: u32| Input {
+                move_x: inwards,
+                buttons: if frame.is_multiple_of(2) { Buttons::JUMP } else { 0 },
+                ..Input::default()
+            };
+            let mut over = None;
+            for frame in 0..60 * 20 {
+                for event in game.one_frame(&[Input::default(), jump(frame)]) {
+                    if let EventKind::KnockedOut { spider, by, burnt } = event.kind {
+                        assert_eq!((spider, by, burnt), (1, None, into_lava));
+                        over = Some(event.frame);
+                    }
+                }
+                if over.is_some_and(|over| game.sim().frame() > over + 60) {
+                    break;
                 }
             }
-            if over.is_some_and(|over| game.sim().frame() > over + 60) {
-                break;
-            }
+            let again = Again::here(&game, over.unwrap(), &LastKnockoutFeel::default()).unwrap();
+            assert_eq!(again.spiders, [(1, false)]);
+            assert_eq!(again.spots().len(), 1);
         }
-        let again = Again::here(&game, over.unwrap(), &LastKnockoutFeel::default()).unwrap();
-        assert_eq!(again.spiders, [(1, false)]);
-        assert_eq!(again.spots().len(), 1);
     }
 
     #[test]

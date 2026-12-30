@@ -164,6 +164,25 @@ fn everyone_may_have_their_own_loudness() {
 }
 
 #[test]
+fn everyone_may_have_their_own_last_knockout() {
+    let data = GameData::from_files(&real_files()).unwrap();
+    let other = with_change("feel.toml", "closeup    = ", "closeup = 2").unwrap();
+    assert_ne!(other.last_knockout.closeup, data.last_knockout.closeup);
+    assert_eq!(other.hash(), data.hash());
+    // The file says the same as the values for older files, which have none.
+    assert_eq!(data.last_knockout, sim::LastKnockoutFeel::default());
+    let mut files = real_files();
+    let text = &mut files.iter_mut().find(|(name, _)| name == "feel.toml").unwrap().1;
+    text.truncate(text.find("[last_knockout]").unwrap());
+    let older = GameData::from_files(&files).unwrap();
+    assert_eq!((older.hash(), older.last_knockout), (data.hash(), data.last_knockout));
+
+    let error = with_change("feel.toml", "closeup ", "closepu ").unwrap_err();
+    assert!(error.line.is_some() && error.message.contains("closepu"), "{error}");
+    assert!(with_change("feel.toml", "closeup    = ", "closeup = -").is_err());
+}
+
+#[test]
 fn a_match_needs_a_map_spiders_and_room() {
     let data = data(MAP, "");
     let error = |config| Sim::new(&config, &data).err().expect("should be refused").0;

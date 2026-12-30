@@ -31,6 +31,7 @@ const TRAIL: f32 = 0.052;
 const SWING: [f32; 2] = [5.0, 9.0];
 
 /// Where the blade was a moment ago.
+#[derive(Clone)]
 struct Past {
     age: f32,
     handle: Vec2,
@@ -38,6 +39,7 @@ struct Past {
 }
 
 /// What the drawing remembers about one blade.
+#[derive(Clone)]
 pub struct Blade {
     past: VecDeque<Past>,
     time: f32,

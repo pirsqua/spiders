@@ -11,13 +11,14 @@ pub const WALL: Ink = Ink::hex(0x020104);
 const EDGE: Ink = Ink::hex(0xf4ecff);
 
 /// One side of a wall, as far as it's in the open.
+#[derive(Clone)]
 pub struct Edge {
     pub ends: [Vec2; 2],
     /// Points away from the wall.
     pub out: Vec2,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Walls {
     pub solids: Vec<SolidView>,
     pub edges: Vec<Edge>,

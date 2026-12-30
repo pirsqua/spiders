@@ -4,6 +4,7 @@
 //! in the `sim` crate.
 
 mod address;
+mod again;
 mod blade;
 mod clarity;
 mod controls;
@@ -52,6 +53,7 @@ mod walls;
 mod watch;
 mod watch_screen;
 
+use again::Ending;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -87,6 +89,8 @@ struct Session {
     game: Game,
     /// Seconds since that match was decided.
     over_for: f32,
+    /// What comes after somebody has won, here or online.
+    ending: Option<Ending>,
     /// They play whenever people don't.
     bots: Vec<Bot>,
     menu: Menu,
@@ -129,8 +133,14 @@ struct Session {
 }
 
 impl Session {
-    /// The match that's on the screen.
+    /// What's on the screen: the match, or how it ended in slow motion.
     fn shown(&self) -> Shown<'_> {
+        let shown = self.match_shown();
+        again::showing(self).map_or(shown, |again| Shown::Again(again, shown.sim()))
+    }
+
+    /// The match that's on the screen, or behind the slow motion.
+    fn match_shown(&self) -> Shown<'_> {
         if let Some(watching) = &self.watching {
             return Shown::Replay(watching);
         }
@@ -150,7 +160,7 @@ impl Session {
     /// Whether there's only the fight behind the menu, which nobody plays.
     fn is_show(&self) -> bool {
         let is_match = matches!(self.menu.screen(), Screen::Closed | Screen::Paused);
-        !is_match && !matches!(self.shown(), Shown::Online(..))
+        !is_match && !matches!(self.match_shown(), Shown::Online(..))
     }
 
     /// Another match comes onto the screen, and nothing from the last one stays.
@@ -160,6 +170,7 @@ impl Session {
         // The new map has to get another number, or the old one stays visible.
         self.stage.map_version = last_map;
         self.stage_is_new = true;
+        self.ending = None;
         // They think in frames of the match that they were made for.
         self.bots.clear();
         self.speaker.forget();
@@ -168,9 +179,9 @@ impl Session {
     /// Shows what just happened, and lets you hear it.
     fn react(&mut self, events: &[sim::Event], view: &sim::View) {
         self.stage.react(events, view);
-        let sim = self.shown().sim();
+        let shown = self.shown();
         // Sounds go by the last frame. A picture is somewhere between two.
-        let (now, swords) = (sim.view(), sim.swords().to_vec());
+        let (now, swords) = (shown.frame(), shown.sim().swords().to_vec());
         let lens = &self.stage.lens;
         let ears = Ears { middle: lens.center.x, half: lens.size().x / 2.0 };
         self.speaker.hear(events, &now, &swords, ears);
@@ -397,6 +408,7 @@ fn start(options: &Options) -> Result<Session, String> {
     let mut session = Session {
         game,
         over_for: 0.0,
+        ending: None,
         bots: Vec::new(),
         menu,
         screen_for: f32::INFINITY,
@@ -558,7 +570,7 @@ fn shortcuts(
         if keys.just_pressed(KeyCode::KeyR) {
             restart(session, session.game.players());
         }
-    } else if keys.just_pressed(KeyCode::KeyP) {
+    } else if keys.just_pressed(KeyCode::KeyP) && again::showing(session).is_none() {
         if session.is_local_match() {
             couch::pause(session);
         } else if *session.menu.screen() == Screen::Paused {
@@ -683,8 +695,13 @@ fn play(
         Screen::Paused => return seats.look_away(),
         _ => seats.let_go(),
     }
+    // Whatever skips the slow motion isn't a jump as well.
+    let is_again = again::showing(session).is_some();
+    if is_again {
+        seats.let_go();
+    }
 
-    let shown = session.shown();
+    let shown = session.match_shown();
     let (view, first) = (shown.view(), shown.first_here());
     let is_online = matches!(shown, Shown::Online(..));
     let (camera, place) = *camera;
@@ -704,8 +721,9 @@ fn play(
         let solids = session.shown().sim().solids();
         let all = bot_inputs(&mut session.bots, &view, &solids, session.seed);
         all.into_iter().skip(first).take(players_here).collect()
-    } else if session.menu.is_open() {
-        // Someone thinks about leaving. Their spider keeps its weapon up.
+    } else if session.menu.is_open() || is_again {
+        // Someone thinks about leaving, or watches how it ended. Their spider keeps
+        // its weapon up.
         let still = |input: &sim::Input| sim::Input { aim: input.aim, ..default() };
         session.inputs.iter().map(still).collect()
     } else {
@@ -718,7 +736,8 @@ fn play(
     if let Some(online) = &mut session.online {
         events = online.update(time.delta(), &inputs);
     }
-    if !is_online {
+    // The match here waits for that long. Online, the others may need our inputs.
+    if !is_online && !is_again {
         let one_frame = session.game.paused && keys.just_pressed(KeyCode::Period);
         if one_frame {
             events.extend(session.game.one_frame(&inputs));
@@ -734,7 +753,7 @@ fn play(
     session.inputs = inputs;
 
     // From the lobby to the match or back, everything is somewhere else.
-    let is_online = matches!(session.shown(), Shown::Online(..));
+    let is_online = matches!(session.match_shown(), Shown::Online(..));
     if is_online != session.stage_is_online {
         session.stage_is_online = is_online;
         session.clear_stage();
@@ -746,12 +765,16 @@ fn play(
     if std::mem::take(&mut session.stage_is_new) {
         events.retain(|event| matches!(event.kind, sim::EventKind::RoundStarted { .. }));
     }
+    // Nobody counts the fight behind the menu.
+    if !nobody_plays {
+        let view = session.match_shown().view();
+        if let Some(script) = &mut session.script {
+            script.note(&events, &view);
+        }
+    }
+    let events = again::follow(session, events, clock.seconds);
     let view = session.shown().view();
     session.react(&events, &view);
-    // Nobody counts the fight behind the menu.
-    if let Some(script) = session.script.as_mut().filter(|_| !nobody_plays) {
-        script.note(&events, &view);
-    }
 }
 
 /// What the bots do. There's one for every player, also for those who sit
@@ -873,7 +896,7 @@ fn write_labels(
 fn more_details(shown: Shown) -> String {
     match shown {
         Shown::Here(game) if game.slow_motion => "\nslow motion".into(),
-        Shown::Here(_) | Shown::Replay(_) => String::new(),
+        Shown::Here(_) | Shown::Replay(_) | Shown::Again(..) => String::new(),
         Shown::Online(online, session) => {
             let same = online.hash.map(|(at, hash)| format!("\nframe {at} had {hash:016x}"));
             let longest = session.longest_rollback();

@@ -1,6 +1,7 @@
 //! The match on this computer: runs the sim at its own fixed speed, whatever
 //! the screen does. An online one is in `online.rs`.
 
+use crate::again::Tail;
 use crate::recording::Recording;
 use sim::{BladeView, SpiderView};
 use sim::{Event, GameData, Input, MatchConfig, Phase, SetupError, Sim, Snapshot, View};
@@ -21,6 +22,8 @@ pub struct Game {
     pub slow_motion: bool,
     /// Writes this match down. Nobody does that for the fight behind the menu.
     pub recording: Option<Recording>,
+    /// The last seconds, to see how the match ended once more.
+    pub tail: Tail,
     /// A script began this match and plays all of it (see `script.rs`).
     pub by_script: bool,
 }
@@ -39,6 +42,7 @@ impl Game {
             paused: false,
             slow_motion: false,
             recording: None,
+            tail: Tail::default(),
             by_script: false,
         })
     }
@@ -62,6 +66,7 @@ impl Game {
             recording.reload(&data);
         }
         self.data = data;
+        self.tail.forget();
         Ok(())
     }
 
@@ -97,6 +102,7 @@ impl Game {
     /// it ends.
     pub fn load(&mut self, snapshot: &Snapshot) {
         self.recording = None;
+        self.tail.forget();
         self.sim.load(snapshot);
         self.now = self.sim.view();
         self.before = self.now.clone();
@@ -110,6 +116,7 @@ impl Game {
         for (input, tap) in inputs.iter_mut().zip(&mut self.taps) {
             input.buttons |= std::mem::take(tap);
         }
+        self.tail.add(&self.sim, &inputs);
         self.sim.step(&inputs);
         if let Some(recording) = &mut self.recording {
             recording.add(&inputs, self.sim.hash(), self.sim.events());

@@ -71,6 +71,8 @@ pub struct Online {
     over: Option<String>,
     /// Time since the match was won.
     since_result: Option<Duration>,
+    /// How long after that everyone meets in the lobby again.
+    result_shown: Duration,
     /// The last round whose winner is certain.
     decided_round: Option<u32>,
     news: Option<(String, Duration)>,
@@ -102,6 +104,7 @@ impl Online {
             own_addresses: Vec::new(),
             over: None,
             since_result: None,
+            result_shown: RESULT_SHOWN,
             decided_round: None,
             news: None,
             hash: None,
@@ -227,6 +230,17 @@ impl Online {
         {
             recording.follow(session, news);
         }
+    }
+
+    /// What this match is played with, on every computer.
+    pub fn data(&self) -> &GameData {
+        &self.data
+    }
+
+    /// Shows the result for so many seconds more, if it isn't longer anyway.
+    pub fn stay_for(&mut self, seconds: f32) {
+        let shown = self.since_result.unwrap_or_default();
+        self.result_shown = self.result_shown.max(shown + Duration::from_secs_f32(seconds));
     }
 
     pub fn recording(&mut self) -> Option<&mut Recording> {
@@ -367,7 +381,7 @@ impl Online {
         let ended = self.game.as_ref().map(OnlineGame::stage);
         let drifted = matches!(ended, Some(Stage::Ended(EndReason::Drifted(_))));
         !drifted
-            && (shown > RESULT_SHOWN
+            && (shown > self.result_shown
                 || skip && shown > RESULT_AT_LEAST
                 || matches!(ended, Some(Stage::Ended(_))))
     }
@@ -414,7 +428,7 @@ impl Online {
     /// Seconds until everyone meets in the lobby again.
     pub fn seconds_to_lobby(&self) -> u64 {
         let shown = self.since_result.unwrap_or_default();
-        RESULT_SHOWN.saturating_sub(shown).as_secs() + 1
+        self.result_shown.saturating_sub(shown).as_secs() + 1
     }
 
     /// Something that just happened, like someone leaving.

@@ -34,7 +34,7 @@ const GROUND: [Ink; 2] = [Ink::hex(0x0d101e), Ink::hex(0x25130f)];
 pub const DEPTH: [f32; 3] = [0.20, 0.10, 0.04];
 
 /// What's behind a fight, whatever it is.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Backdrop {
     /// From far to near.
     pub layers: [Painter; 3],

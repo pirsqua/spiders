@@ -66,7 +66,7 @@ pub fn show(
     let people_play = match shown {
         Shown::Here(game) => !game.by_script && (is_paused || !session.menu.is_open()),
         Shown::Online(..) => true,
-        Shown::Replay(_) => false,
+        Shown::Replay(_) | Shown::Again(..) => false,
     };
     let shows = people_play && !options.demo && strength > 0.0;
     let lens = &session.stage.lens;

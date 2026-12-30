@@ -12,7 +12,7 @@ use crate::picks::Picks;
 use crate::pretend::{Driver, PretendPads};
 use crate::remembered::Remembered;
 use crate::speaker::Speaker;
-use crate::{Options, Session, add_rules, start};
+use crate::{Options, Session, add_rules, again, start};
 use bevy::clipboard::Clipboard;
 use bevy::ecs::system::SystemState;
 use bevy::input::InputPlugin;
@@ -271,6 +271,129 @@ fn an_evening_on_one_couch() {
     assert!(couch.frame() < before);
     couch.tap(1, PadButton::B);
     assert_eq!(*couch.screen(), Screen::Replays);
+}
+
+/// Bots play with these gamepads until somebody has won the match.
+fn play_to_the_end(couch: &mut Computer, seeds: [u64; 2]) {
+    let mut bots = seeds.map(Bot::new);
+    for _ in 0..60 * 120 {
+        for (player, bot) in bots.iter_mut().enumerate() {
+            couch.let_bot_play(bot, player, player);
+        }
+        if matches!(couch.session().game.phase(), Phase::MatchOver { .. }) {
+            return;
+        }
+    }
+    panic!("nobody has won");
+}
+
+/// Whether the last knockout is on the screen in slow motion.
+fn shows_it_again(computer: &Computer) -> bool {
+    again::showing(computer.session()).is_some()
+}
+
+/// Goes on until that begins.
+fn wait_for_it(computer: &mut Computer) {
+    let after = computer.session().game.data().last_knockout.after;
+    for _ in 0..(after * 60.0) as u32 + 30 {
+        if shows_it_again(computer) {
+            return;
+        }
+        computer.picture();
+    }
+    panic!("it never came");
+}
+
+#[test]
+fn the_last_knockout_comes_once_more_and_any_button_skips_it() {
+    let mut couch = Computer::new("again");
+    couch.session_mut().speaker = Speaker::for_test();
+    (0..3).for_each(|number| couch.plug_in(number));
+    couch.begin_here(&[0, 1]);
+    play_to_the_end(&mut couch, [1, 2]);
+    assert!(!shows_it_again(&couch), "first comes the win");
+    // Somebody still has a button down, and somebody else is still jumping around.
+    couch.hold(0, Some(Pad { hold: vec![PadButton::RB], ..Pad::default() }));
+    couch.plug_in(1);
+    couch.session_mut().speaker.told();
+    wait_for_it(&mut couch);
+    let sound = couch.session().game.data().last_knockout.sound;
+    assert!(couch.session_mut().speaker.told().contains(&Order::Slow(Some(sound))));
+    couch.tap(1, PadButton::RT);
+    let (frame, hash) = (couch.frame(), couch.session().shown().sim().hash());
+    couch.wait(1.0);
+    assert!(shows_it_again(&couch), "neither of those skips it");
+    // The match behind it waits, and nothing in it has changed.
+    assert_eq!((couch.frame(), couch.session().shown().sim().hash()), (frame, hash));
+
+    // Start skips it, and that's all it does. A second press at once doesn't count.
+    couch.tap(1, PadButton::Start);
+    couch.tap(1, PadButton::Start);
+    assert!(!shows_it_again(&couch));
+    assert!(couch.session_mut().speaker.told().contains(&Order::Slow(None)));
+    couch.wait(0.5);
+    assert!(matches!(couch.session().game.phase(), Phase::MatchOver { .. }));
+    couch.wait(6.0);
+    assert!(!shows_it_again(&couch), "it comes only once");
+    couch.tap(1, PadButton::Start);
+    assert!(couch.frame() < 10, "and now it's the next match");
+
+    // After that one, nobody touches anything.
+    play_to_the_end(&mut couch, [3, 4]);
+    (0..2).for_each(|number| couch.plug_in(number));
+    wait_for_it(&mut couch);
+    let mut pictures = 0;
+    while shows_it_again(&couch) {
+        couch.picture();
+        pictures += 1;
+    }
+    let seconds = pictures as f32 / 60.0;
+    assert!((2.0..6.5).contains(&seconds), "{seconds} seconds");
+    couch.wait(0.5);
+    // One of the fight's buttons skips it as well, only not right away.
+    couch.tap(0, PadButton::Start);
+    play_to_the_end(&mut couch, [5, 6]);
+    (0..2).for_each(|number| couch.plug_in(number));
+    wait_for_it(&mut couch);
+    couch.wait(0.5);
+    couch.tap(2, PadButton::RB);
+    assert!(!shows_it_again(&couch));
+    couch.wait(0.5);
+    // And whoever is in a hurry begins the next match before it comes at all.
+    couch.tap(0, PadButton::Start);
+    play_to_the_end(&mut couch, [7, 8]);
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.wait(1.5);
+    couch.tap(0, PadButton::Start);
+    assert!(couch.frame() < 10);
+    couch.wait(4.0);
+    assert!(!shows_it_again(&couch));
+}
+
+#[test]
+fn a_round_that_is_not_the_last_one_does_not_come_again() {
+    let mut couch = Computer::new("rounds");
+    couch.change_feel("wins_needed = 1", "wins_needed = 2");
+    couch.change_feel("end_delay   = 2.0", "end_delay   = 5.0");
+    couch.wait(0.5);
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.begin_here(&[0, 1]);
+    let mut bots = [Bot::new(1), Bot::new(2)];
+    let mut rounds = 0;
+    for _ in 0..60 * 240 {
+        for (player, bot) in bots.iter_mut().enumerate() {
+            couch.let_bot_play(bot, player, player);
+        }
+        assert!(!shows_it_again(&couch));
+        match couch.session().game.phase() {
+            Phase::RoundOver { .. } => rounds = couch.session().shown().view().round,
+            Phase::MatchOver { .. } => break,
+            _ => {}
+        }
+    }
+    assert!(rounds > 0);
+    (0..2).for_each(|number| couch.plug_in(number));
+    wait_for_it(&mut couch);
 }
 
 /// The sword in everybody's hands, and the map, in the match on the screen.
@@ -560,6 +683,23 @@ fn an_evening_between_two_homes() {
             break;
         }
     }
+    // Both see how it ended. Ann has seen enough and goes ahead, and Bo sees the rest.
+    until(&mut both, "both see it again", |both| both.iter().all(shows_it_again));
+    let hashes = both.each_ref().map(|it| it.session().online.as_ref().unwrap().hash);
+    assert_eq!(hashes[0], hashes[1]);
+    both[0].tap(0, PadButton::Start);
+    assert!(!shows_it_again(&both[0]) && shows_it_again(&both[1]));
+    both[0].wait(0.5);
+    both[0].tap(0, PadButton::Start);
+    assert!(matches!(both[0].screen(), Screen::Lobby(_)));
+    let mut pictures = 0;
+    while shows_it_again(&both[1]) {
+        both.iter_mut().for_each(Computer::picture);
+        std::thread::sleep(Duration::from_millis(1));
+        pictures += 1;
+    }
+    assert!(pictures > 60, "Bo saw only {pictures} pictures more");
+    assert_eq!(*both[1].screen(), Screen::Closed, "and then the result");
     until(&mut both, "both are in the lobby again", |both| {
         let in_lobby = |it: &Computer| matches!(it.screen(), Screen::Lobby(_));
         both.iter().all(in_lobby) && both[0].session().online.as_ref().unwrap().can_start()

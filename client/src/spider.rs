@@ -96,6 +96,7 @@ struct Foot {
 }
 
 /// What the drawing remembers about one spider.
+#[derive(Clone)]
 pub struct Body {
     /// Its place in `HEADS`.
     pub head: usize,

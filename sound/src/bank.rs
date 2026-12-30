@@ -582,6 +582,30 @@ mod tests {
     }
 
     #[test]
+    fn slow_motion_is_softer_and_lower_and_the_menu_stays() {
+        // How often the wave crosses the middle in the first tenth of a second, and
+        // how loud it is.
+        let play = |sound: Sound, slow: Option<f32>| {
+            let mut mixer = Mixer::new(Arc::new(Bank::new()));
+            mixer.obey(Order::Tune(SoundFeel { wind: -60.0, ..SoundFeel::default() }));
+            mixer.obey(Order::Slow(slow));
+            mixer.obey(Order::Play(Play::new(sound)));
+            let made: Vec<f32> = (0..9600).map(|_| mixer.both()[0]).collect();
+            let crossings = made.windows(2).filter(|two| two[0] * two[1] < 0.0).count();
+            (loudest(&made), crossings)
+        };
+        for sound in [Sound::Ring(Sword::Regular), Sound::WebSticks] {
+            let ((loud, high), (soft, low)) = (play(sound, None), play(sound, Some(-8.0)));
+            assert!(
+                soft < loud * 0.6 && low * 4 < high * 3,
+                "{sound:?}: {loud} {soft} {high} {low}"
+            );
+        }
+        assert_eq!(play(Sound::Knockout, Some(-60.0)).0, 0.0);
+        assert_eq!(play(Sound::MenuMove, Some(-8.0)), play(Sound::MenuMove, None));
+    }
+
+    #[test]
     fn the_wind_is_there_but_far_below_everything() {
         let mut mixer = Mixer::new(Arc::new(Bank::new()));
         let wind: Vec<f32> = (0..48_000 * 20).map(|_| mixer.both()[0]).collect();

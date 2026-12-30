@@ -162,6 +162,14 @@ impl Timeline {
         self.copies.get(&frame)
     }
 
+    /// The latest copy that isn't from after this frame, or the oldest one there is.
+    /// Only of a frame that's final.
+    pub fn final_copy(&self, frame: u32) -> Option<&Snapshot> {
+        let mut earlier = self.copies.range(..=frame.min(self.final_frame));
+        let oldest = || self.copies.range(..=self.final_frame).next();
+        earlier.next_back().or_else(oldest).map(|(_, copy)| copy)
+    }
+
     /// The inputs of the final frames from this one on.
     pub fn inputs_since(&self, frame: u32) -> Vec<Vec<Input>> {
         self.inputs.range(frame..self.final_frame.max(frame)).map(|(_, it)| it.clone()).collect()

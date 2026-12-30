@@ -156,3 +156,18 @@ join        = -12.0   # somebody takes a seat
 wind        = -34.0   # the valley, all the time. -60 turns it off
 step_back   =  -9.0   # how far everything else steps back for a knockout
 behind_menu = -14.0   # how much softer the fight behind the menu is
+
+# When somebody has won the match, the last knockout comes once more, in slow
+# motion and closer. Any button skips it. Like the camera, it's only a picture, so
+# everyone can have their own values here, online too. It never takes longer than
+# eight seconds.
+[last_knockout]
+after      = 3.0      # seconds that the win gets to itself first
+before     = 0.8      # seconds of the fight before the blow. 0 turns all of it off
+rest       = 0.4      # and after the blow
+speed      = 0.45     # how fast time passes in it. 1 is normal
+blow       = 0.12     # and how fast right at the blow
+closeup    = 9.0      # it never shows less than this from left to right
+around     = 1.0      # room to leave around the spiders and their blades
+sound      = -8.0     # how much softer it is than the fight, in decibels. Everything
+                      # sounds lower as well. -60 is silence

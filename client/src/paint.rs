@@ -97,6 +97,7 @@ impl Ink {
     }
 }
 
+#[derive(Clone)]
 pub struct Painter {
     pub corners: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 4]>,

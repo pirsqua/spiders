@@ -4,7 +4,7 @@
 //! Nothing here can stop a match. Without a loudspeaker the game is just silent,
 //! and when one is plugged in later, it's found within a few seconds.
 
-use crate::{Clock, FILM_SOUND, Options, Session};
+use crate::{Clock, FILM_SOUND, Options, Session, again};
 use bevy::prelude::*;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
@@ -47,13 +47,15 @@ pub struct Speaker {
     feel: Option<SoundFeel>,
     step: Option<u8>,
     is_behind: bool,
+    slow: Option<f32>,
     is_calm: bool,
 }
 
 impl Speaker {
     fn new(way: Way) -> Self {
         let (feel, step) = (None, None);
-        Speaker { way, director: Director::default(), feel, step, is_behind: false, is_calm: true }
+        let director = Director::default();
+        Speaker { way, director, feel, step, is_behind: false, slow: None, is_calm: true }
     }
 
     pub fn silent() -> Self {
@@ -116,7 +118,7 @@ impl Speaker {
         }
     }
 
-    fn set(&mut self, feel: SoundFeel, step: u8, is_behind: bool) {
+    fn set(&mut self, feel: SoundFeel, step: u8, is_behind: bool, slow: Option<f32>) {
         if self.feel.replace(feel) != Some(feel) {
             self.say(Order::Tune(feel));
         }
@@ -125,6 +127,9 @@ impl Speaker {
         }
         if std::mem::replace(&mut self.is_behind, is_behind) != is_behind {
             self.say(Order::Behind(is_behind));
+        }
+        if std::mem::replace(&mut self.slow, slow) != slow {
+            self.say(Order::Slow(slow));
         }
     }
 
@@ -164,8 +169,9 @@ pub fn listen(mut session: ResMut<Session>, options: Res<Options>, clock: Res<Cl
     let session = &mut *session;
     let (feel, step) = (session.game.data().sound, session.menu.volume);
     let (is_show, stands_still) = (session.is_show(), session.shown().speed() == 0.0);
+    let slow = again::showing(session).map(|_| session.game.data().last_knockout.sound);
     let speaker = &mut session.speaker;
-    speaker.set(feel, step, is_show);
+    speaker.set(feel, step, is_show, slow);
     if stands_still {
         speaker.calm();
     }

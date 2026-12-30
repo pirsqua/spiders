@@ -271,7 +271,7 @@ pub struct Entrance {
 }
 
 /// Words that come out of static or slam in, stand there, and break up again.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Sign {
     words: String,
     colors: Option<Colors>,

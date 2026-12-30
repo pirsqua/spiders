@@ -5,6 +5,7 @@ use crate::controls::Seats;
 use crate::hints::{self, Hint};
 use crate::look::{EDGE, STRIP, spawn_hints};
 use crate::menu::Screen;
+use crate::shown::Shown;
 use crate::{Options, Session};
 use bevy::prelude::*;
 use sim::Phase;
@@ -45,8 +46,7 @@ pub fn show(
     // During a pause everything stays where it is.
     let hints = match session.menu.screen() {
         Screen::Paused => last.clone(),
-        _ if options.demo => Vec::new(),
-        _ => describe(&session, &seats, &tools),
+        _ => describe(&session, &seats, &tools, options.demo),
     };
     let lines = if tools.len() > 2 { 2.0 } else { 1.0 };
     let high = LINE * lines;
@@ -74,15 +74,19 @@ pub fn show(
     }
 }
 
-fn describe(session: &Session, seats: &Seats, tools: &[hints::Tool]) -> Vec<Hint> {
+fn describe(session: &Session, seats: &Seats, tools: &[hints::Tool], is_demo: bool) -> Vec<Hint> {
     if session.menu.is_open() || session.game.by_script {
         return Vec::new();
     }
     let shown = session.shown();
+    if let Shown::Again(..) = shown {
+        return shown.what_next(session.tool);
+    }
     let view = shown.view();
     match view.phase {
         Phase::MatchOver { .. } => shown.what_next(session.tool),
-        _ if session.is_local_match() => {
+        // Nobody learns the buttons there.
+        _ if session.is_local_match() && !is_demo => {
             hints::in_match(seats, tools, view.players.len(), view.round == 1)
         }
         _ => Vec::new(),

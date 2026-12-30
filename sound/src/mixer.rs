@@ -67,7 +67,14 @@ pub enum Order {
     Volume(f32),
     /// Whether the fight is only there behind the menu.
     Behind(bool),
+    /// Whether what comes from now on is in slow motion, and how loud that is, in
+    /// decibels.
+    Slow(Option<f32>),
 }
+
+/// How many half steps lower everything is in slow motion. That also makes it
+/// longer, like a tape that runs slowly.
+const SLOW: f32 = -7.0;
 
 struct Voice {
     play: Play,
@@ -115,8 +122,9 @@ impl Mover {
         }
     }
 
-    /// `gains` are for the swing, the rush of air and the charging.
-    fn next(&mut self, [quick, slow]: [f32; 2], gains: [f32; 3]) -> [f32; 2] {
+    /// `gains` are for the swing, the rush of air and the charging, and `bend` is how
+    /// much higher all of it is, 1 for not at all.
+    fn next(&mut self, [quick, slow]: [f32; 2], gains: [f32; 3], bend: f32) -> [f32; 2] {
         let (now, wanted) = (&mut self.now, &self.wanted);
         now.sword = wanted.sword;
         now.side += (wanted.side - now.side) * slow;
@@ -137,18 +145,18 @@ impl Mover {
                 Sword::Regular => 640.0,
                 Sword::Long => 330.0,
             };
-            let pitch = low * (0.8 + 1.5 * now.swing);
+            let pitch = bend * low * (0.8 + 1.5 * now.swing);
             let body = self.swing[0].next(air, pitch, 2.4).band * 3.0;
             let edge = self.swing[1].next(air, pitch * 3.1, 1.6).band * 1.1 * now.swing;
             sum += (body + edge) * now.swing.powf(1.2) * gains[0];
         }
         if now.rush > 0.001 {
-            let wind = self.rush.next(air, 260.0 + 700.0 * now.rush, 1.0).band * 3.2;
+            let wind = self.rush.next(air, bend * (260.0 + 700.0 * now.rush), 1.0).band * 3.2;
             sum += wind * now.rush.powf(1.5) * gains[1];
         }
         if now.charge > 0.001 {
             // It climbs by an octave, and trembles quicker and quicker.
-            let pitch = 110.0 * 2.0_f32.powf(now.charge);
+            let pitch = bend * 110.0 * 2.0_f32.powf(now.charge);
             let (one, two) = (self.turn[0].at(pitch), self.turn[1].at(pitch * 1.498));
             let saw = |turn: f32| (1..=6).map(|n| (turn * n as f32).sin() / n as f32).sum::<f32>();
             let beat = 0.75 + 0.25 * self.beat.at(9.0 + 17.0 * now.charge).sin();
@@ -304,6 +312,7 @@ pub struct Mixer {
     /// The same for the fight, which is softer behind the menu.
     fight: [f32; 2],
     is_behind: bool,
+    slow: Option<f32>,
 }
 
 /// How long until the other sounds are back after a knockout.
@@ -347,6 +356,7 @@ impl Mixer {
             volume: [1.0; 2],
             fight: [1.0; 2],
             is_behind: false,
+            slow: None,
         }
     }
 
@@ -358,10 +368,15 @@ impl Mixer {
             Order::Tune(feel) => self.feel = feel,
             Order::Volume(volume) => self.volume[1] = volume.clamp(0.0, 1.0),
             Order::Behind(is_behind) => self.is_behind = is_behind,
+            Order::Slow(slow) => self.slow = slow,
         }
     }
 
-    fn play(&mut self, play: Play) {
+    fn play(&mut self, mut play: Play) {
+        if let Some(gain) = self.slow.filter(|_| !play.sound.is_menu()) {
+            play.higher += SLOW;
+            play.gain += gain;
+        }
         let alike = |voice: &&mut Voice| voice.play.sound == play.sound && voice.leaving.is_none();
         let mut same: Vec<&mut Voice> = self.voices.iter_mut().filter(alike).collect();
         if same.len() >= MOST_ALIKE {
@@ -412,10 +427,14 @@ impl Mixer {
         let fight = self.fight[0];
         let room = self.room * fight;
         let gains = [self.feel.swing, self.feel.rush, self.feel.charge];
-        let gains = gains.map(|level| REFERENCE * decibels(level));
+        let (bend, softer) = match self.slow {
+            Some(gain) => (2.0_f32.powf(SLOW / 12.0), decibels(gain)),
+            None => (1.0, 1.0),
+        };
+        let gains = gains.map(|level| REFERENCE * decibels(level) * softer);
         let mut sum = [0.0; 2];
         for mover in &mut self.movers {
-            let [left, right] = mover.next([quick, slow], gains);
+            let [left, right] = mover.next([quick, slow], gains, bend);
             sum[0] += left * room;
             sum[1] += right * room;
         }

@@ -8,7 +8,8 @@ use crate::hands::{Hands, Knob};
 use crate::menu::{Ahead, Goal, Item, Menu, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
 use crate::watch::Watching;
-use crate::{Clock, Options, Session, recording, reload_files, replays, restart, watch_screen};
+use crate::{Clock, Options, Session};
+use crate::{again, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
 use sound::bank::{SEATS, Sound};
 use sound::mixer::Play;
@@ -91,7 +92,9 @@ fn follow_presses(
     hands: &mut Hands,
     exit: &mut MessageWriter<AppExit>,
 ) -> Vec<Press> {
-    let knobs = hands.knobs();
+    // Whatever somebody presses to skip the last knockout means nothing else.
+    let is_skipping = again::skip(session, hands.pressed());
+    let knobs = if is_skipping { Vec::new() } else { hands.knobs() };
     let skips_result = knobs.iter().any(|(_, knob)| *knob == Knob::Start);
     let before = session.menu.screen().clone();
     follow_online(session, options.demo, skips_result);

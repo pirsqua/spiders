@@ -40,6 +40,7 @@ const DEEP: f32 = 0.35;
 const LAMPS_APART: f32 = 4.2;
 
 /// A piece of a tunnel, from wall to wall.
+#[derive(Clone)]
 struct Slice {
     /// To the walls on both sides.
     sides: [Vec2; 2],
@@ -49,6 +50,7 @@ struct Slice {
     clear: f32,
 }
 
+#[derive(Clone)]
 struct Veil {
     width: f32,
     line: Vec<Vec2>,
@@ -62,7 +64,7 @@ struct Veil {
     alone: f32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Veils {
     all: Vec<Veil>,
 }

@@ -13,7 +13,7 @@ const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 const ARROWHEADS: [f32; 3] = [0.52, 0.70, 0.88];
 
 /// What has to be remembered about a blade to show its charge.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Charge {
     /// How long the blade is when it isn't charged.
     whole: f32,

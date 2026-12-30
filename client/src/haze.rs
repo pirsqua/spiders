@@ -14,7 +14,7 @@ const CELL: f32 = 0.32;
 /// costs more time.
 const ROUNDS: usize = 9;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Haze {
     /// Size of one cell.
     cell: f32,

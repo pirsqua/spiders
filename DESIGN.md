@@ -226,6 +226,7 @@ reach      = 0.85     # how far the legs can grab, from the middle of the body
 - **So is the loudness.** `[sound]` says how loud each kind of sound is, and works just like `[camera]`.
 - **Reloads are recorded.** A replay stores the new values and the frame they arrived on, so a tuning session replays correctly.
 - **Everything has a hash.** The hash of the data travels with online matches and replays. Comments and spaces don't change it, only values do.
+- **And so is the last knockout** in slow motion. `[last_knockout]` says when it comes, how long and how slow it is, how close the camera gets and how loud it is (section 10).
 - **So is the look of a map.** `look` picks the scenery, `good_for` is a line for the menu, and `[[tunnel]]` tells the drawing which parts of a platform are hollow. The holes themselves are simply where no box is, and that's all the sim knows. None of the three counts for the hash. A replay keeps the whole files, so it still shows a map the way it looked.
 - **Tests use their own frozen copy** of the feel file and the map, so tuning never breaks a test.
 - **The numbers can be measured.** `cargo test -p sim --test feel_numbers -- --nocapture` lets a spider jump, run, swing and fall with the current feel file and prints what comes out: how high, how fast, how long. Distances are in body widths, which makes them comparable with footage of other games.
@@ -576,6 +577,7 @@ The menu has six entries: play here, open, join, watch a replay, the volume, qui
 - `lettering.rs` writes with the same alphabet as the big words in a fight (`sign.rs`). A title gets the rim, the two colors and the glow of those. Everything smaller is plain, because effects make small letters hard to read. Slabs lean like the letters and have their cut corners. Every word, slab and head gets painted into a picture once, with exactly as many dots as it has on the screen, so it's sharp in every size, and as long as nothing changes it costs nothing. Small letters are always a multiple of 5 dots high: their flat strokes are a fifth of that, so they fill whole dots. Bevy's own typeface is only left for sentences about something that went wrong, for the folder of the replays, for addresses while somebody types them (small letters matter there, and nobody may take a 0 for an O), for the frame number under a replay and for the details behind F1. It also steps in for any word with a sign that our alphabet doesn't have.
 - `online.rs` holds the online match: it opens or joins, and turns every way it can end into a sentence.
 - `shown.rs` is what the drawing code asks for the match on the screen. It doesn't know whether that one is local, online or a replay.
+- `again.rs` has the last knockout in slow motion, from the moment somebody wins until the end screen counts.
 - `recording.rs` writes replays, and `replays.rs` reads them for the list.
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
@@ -592,12 +594,26 @@ How it behaves, and why:
 - **Typing an address:** numbers or a name, with an optional port. The usual one is 7777. Names like the ones Tailscale gives out are looked up on the side, because that can take seconds. IPv6 isn't supported.
 - **Without a keyboard**, a gamepad gets keys on the screen, digits for the address and letters for the name.
 - **Own addresses:** Rust can't list network cards. Instead the system is asked which address it would use to reach the internet, and which one to reach Tailscale. Nothing is sent for that.
-- **After a match** the result stays for 8 seconds. Then the opener opens again and the others join again, all on their own, so they meet in the same lobby. Nobody can skip the first 1.5 seconds, because the others may still need our last inputs to see the same result.
+- **After a match** the result stays for 8 seconds, and at least 2.5 more after the last knockout in slow motion. Then the opener opens again and the others join again, all on their own, so they meet in the same lobby. Nobody can skip the first 1.5 seconds, because the others may still need our last inputs to see the same result.
 - **Files that change on disk** don't count until the match is over, or the computers would drift apart.
 - **No pause, slow motion or single frames online.** Start or Esc asks before it leaves, and the match goes on meanwhile. A spider whose gamepad is gone stands still, and a note says so.
 - **In the lobby everybody sees every sword and the map.** Left and right change your own sword, for each player at each computer, and whoever opened the match has the map among the buttons. Your own screen shows your pick at once, without waiting for an answer. When the match starts, what the opener's computer knew at that moment counts for everyone, so somebody who changes their mind in the very last tenth of a second may get the sword from before. But never do two computers begin with different ones (section 7).
 - **Guests in the lobby only wait** apart from that, and people press buttons while they do. So nothing is lit there, and A doesn't leave by accident. B does.
 - **A winner is named only once that's certain.** The spiders on the screen may be a guess for a few frames, a result never is.
+
+### The last knockout, once more
+
+Three seconds after somebody has won the match, the knockout that decided it comes once more, in slow motion and from close by. Only the last one of a match, never the ones that decide a round.
+
+- **The win comes first**, exactly as before. The slow motion lies over it for about four seconds. After that everything goes on from where it was: the words still stand there, and the rest of the fireworks goes off.
+- **Any button skips it.** One that was down already doesn't, and the ones that people fight with (jump, web, leap, arrows) don't in the first 0.4 seconds, because a winner is often still jumping around. The press does nothing else, and for 0.3 seconds neither does the next one, so that nobody begins a match by accident. Before it comes, Start begins the next match right away, as always.
+- **It's really played again**, not filmed. `game.rs` keeps a copy of the match for every second and the inputs since then (`Tail`), and `net` has the same for final frames anyway. When somebody has won, a second match starts from such a copy and plays the last 0.8 seconds before the blow and 0.4 after it. That gives every frame with everything that happened in it, exactly as it was. The real match never notices, so nothing changes in its hash, its recording or what others see.
+- **Online it's only made of final frames**, and everybody has it for themselves. Nothing is sent. Whoever skips it and goes ahead to the lobby cuts nobody else off.
+- **Time is slowest at the blow**, at an eighth of the normal speed, and gets there and back softly. Between two frames, blades turn instead of going straight on, or a fast one would look like a fan with corners.
+- **You can tell that it isn't the match going on.** The colors split for a fifth of a second when it begins and when it ends, and the strip at the bottom says "last knockout" and what skips it.
+- **The camera knows what's coming.** It begins where the fight would have shown it and moves in on whoever went down, whoever did that, and the blade it was. Everybody else may leave the picture, because nobody has to fight in it.
+- **The sound is seven half steps lower** and 8 dB softer, like a tape that runs slowly, so the boom doesn't come a second time with full force.
+- **When there's little to see:** a knockout right at the start begins with the round, because before that everybody was somewhere else. Whoever falls out of a map gets the camera alone. When the match ends because somebody leaves, there's nothing to show, and nothing comes. A match can't end in a draw. And it's never longer than 8 seconds, whatever the feel file says.
 
 **After a jump in a replay**, the drawing forgets everything that was flying around, and only shows who's down. Sparks and sounds come from frames that get played, never from ones that are skipped.
 

@@ -31,6 +31,10 @@ pub struct GameData {
     /// their own.
     #[serde(skip)]
     pub sound: SoundFeel,
+    /// How the last knockout of a match comes back in slow motion, from
+    /// `[last_knockout]`. That's only a picture too, so everyone may have their own.
+    #[serde(skip)]
+    pub last_knockout: LastKnockoutFeel,
     /// The files that all of this comes from, for replays. They don't count for
     /// the hash, because comments and spaces don't change a match.
     #[serde(skip)]
@@ -183,6 +187,37 @@ impl Default for CameraFeel {
             rest: 0.1,
             wait: 0.5,
             calm: 1.2,
+        }
+    }
+}
+
+/// How the last knockout of a match comes back in slow motion. Only the client
+/// uses it.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LastKnockoutFeel {
+    pub after: f32,
+    pub before: f32,
+    pub rest: f32,
+    pub speed: f32,
+    pub blow: f32,
+    pub closeup: f32,
+    pub around: f32,
+    pub sound: f32,
+}
+
+/// For a feel file without a `[last_knockout]`, like the ones in older replays.
+impl Default for LastKnockoutFeel {
+    fn default() -> Self {
+        LastKnockoutFeel {
+            after: 3.0,
+            before: 0.8,
+            rest: 0.4,
+            speed: 0.45,
+            blow: 0.12,
+            closeup: 9.0,
+            around: 1.0,
+            sound: -8.0,
         }
     }
 }
@@ -382,7 +417,8 @@ impl GameData {
             .iter()
             .find(|(path, _)| path.as_ref() == "feel.toml")
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
-        let (feel, swords, round, camera, sound) = read_feel_file(feel_file.1.as_ref())?;
+        let FeelFile { feel, swords, round, camera, sound, last_knockout } =
+            read_feel_file(feel_file.1.as_ref())?;
 
         let mut data = GameData {
             round,
@@ -391,6 +427,7 @@ impl GameData {
             maps: BTreeMap::new(),
             camera,
             sound,
+            last_knockout,
             files: alloc::vec![("feel.toml".into(), feel_file.1.as_ref().into())],
         };
         for (path, text) in files {
@@ -441,14 +478,22 @@ fn read<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, DataError> {
 /// The sword that a spider holds when its file names none.
 pub const REGULAR_SWORD: &str = "regular";
 
-/// The feel file, still as a table so that spiders can put changes on top. And
-/// the other swords, each as changes to `[blade]`, by name.
-fn read_feel_file(
-    text: &str,
-) -> Result<(Table, Table, RoundRules, CameraFeel, SoundFeel), DataError> {
+/// What the feel file says.
+struct FeelFile {
+    /// Still as a table, so that spiders can put changes on top.
+    feel: Table,
+    /// The other swords, each as changes to `[blade]`, by name.
+    swords: Table,
+    round: RoundRules,
+    camera: CameraFeel,
+    sound: SoundFeel,
+    last_knockout: LastKnockoutFeel,
+}
+
+fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct FeelFile {
+    struct Sections {
         body: BodyFeel,
         crawl: CrawlFeel,
         jump: JumpFeel,
@@ -460,14 +505,17 @@ fn read_feel_file(
         camera: CameraFeel,
         #[serde(default)]
         sound: SoundFeel,
+        #[serde(default)]
+        last_knockout: LastKnockoutFeel,
         // Older feel files have none.
         #[serde(default)]
         sword: Table,
     }
     const FILE: &str = "feel.toml";
     // Reading it straight from the text first gives errors with line numbers.
-    let feel: FeelFile = read(FILE, text)?;
-    let FeelFile { body, crawl, jump, air, web, blade, round, camera, sound, sword } = feel;
+    let sections: Sections = read(FILE, text)?;
+    let Sections { body, crawl, jump, air, web, blade, round, sword, .. } = sections;
+    let Sections { camera, sound, last_knockout, .. } = sections;
     let feel = Feel { body, crawl, jump, air, web, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -477,13 +525,13 @@ fn read_feel_file(
     check_range(FILE, "round", "end_delay", round.end_delay, 0.0, 60.0)?;
     check_camera(FILE, &camera)?;
     check_sound(FILE, &sound)?;
+    check_last_knockout(FILE, &last_knockout)?;
 
     let mut table: Table = read(FILE, text)?;
     // A spider can't have its own rules, its own camera or its own loudness.
-    table.remove("round");
-    table.remove("camera");
-    table.remove("sound");
-    table.remove("sword");
+    for section in ["round", "camera", "sound", "last_knockout", "sword"] {
+        table.remove(section);
+    }
     // Every sword has to work, also when no spider holds it yet.
     for name in sword.keys() {
         if name == REGULAR_SWORD {
@@ -496,7 +544,7 @@ fn read_feel_file(
         let feel = changed(FILE, &table, &changes, &format!("[sword.{name}]"))?;
         check_feel(&format!("{FILE}, [sword.{name}]"), &feel)?;
     }
-    Ok((table, sword, round, camera, sound))
+    Ok(FeelFile { feel: table, swords: sword, round, camera, sound, last_knockout })
 }
 
 /// `base` with the sections in `changes` on top. Each change has to name a
@@ -721,6 +769,24 @@ fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {
     checks
         .into_iter()
         .try_for_each(|(name, value)| check_range(file, "sound", name, value, -60.0, 12.0))
+}
+
+fn check_last_knockout(file: &str, feel: &LastKnockoutFeel) -> Result<(), DataError> {
+    // Online, only the last four seconds are kept, and nobody waits in the lobby
+    // forever. That's where the first three limits come from.
+    let checks = [
+        ("after", feel.after, 0.0, 4.0),
+        ("before", feel.before, 0.0, 2.0),
+        ("rest", feel.rest, 0.0, 1.0),
+        ("speed", feel.speed, 0.05, 1.0),
+        ("blow", feel.blow, 0.02, 1.0),
+        ("closeup", feel.closeup, 1.0, 1_000.0),
+        ("around", feel.around, 0.0, 100.0),
+        ("sound", feel.sound, -60.0, 12.0),
+    ];
+    checks.into_iter().try_for_each(|(name, value, min, max)| {
+        check_range(file, "last_knockout", name, value, min, max)
+    })
 }
 
 fn check_range(

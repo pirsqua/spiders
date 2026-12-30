@@ -16,6 +16,7 @@ const MOST: usize = 480;
 /// where a mix of four would be confetti.
 pub const STEEL: Ink = Ink::hex(0xffdc46);
 
+#[derive(Clone)]
 struct Spark {
     at: Vec2,
     velocity: Vec2,
@@ -56,7 +57,7 @@ pub struct Burst {
     pub life: f32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Sparks {
     all: Vec<Spark>,
     /// Goes up all the time, so that no two bursts look the same.

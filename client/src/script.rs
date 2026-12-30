@@ -247,6 +247,7 @@ impl OnScreen<'_> {
             has_names: false,
             aspect: self.aspect,
             camera: &session.game.data().camera,
+            closeup: None,
             seconds,
             real_seconds: seconds,
             hide_fighters: false,

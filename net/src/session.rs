@@ -14,7 +14,7 @@ use crate::rollback::Rollback;
 use crate::settings::{MOST_DELAY, Settings};
 use crate::timeline::Timeline;
 use ggrs::GgrsError;
-use sim::{Buttons, Event, GameData, Input, Recorder, Sim, View};
+use sim::{Buttons, Event, GameData, Input, Recorder, Sim, Snapshot, View};
 use std::ops::Range;
 use std::time::Duration;
 
@@ -504,6 +504,19 @@ impl Session {
     /// The hash of a frame from the last few seconds, once it's final.
     pub fn final_hash(&self, frame: u32) -> Option<u64> {
         self.timeline.final_hash(frame)
+    }
+
+    /// A copy of a final frame from the last four seconds: the latest one up to this
+    /// frame, or else the oldest one there is. Together with [`Session::final_inputs`]
+    /// one can play from there again.
+    pub fn final_copy(&self, frame: u32) -> Option<&Snapshot> {
+        self.timeline.final_copy(frame)
+    }
+
+    /// The inputs that every final frame after this one was played with. Goes back
+    /// as far as [`Session::final_copy`].
+    pub fn final_inputs(&self, after: u32) -> Vec<Vec<Input>> {
+        self.timeline.inputs_since(after)
     }
 
     /// Gives a replay all frames that have become final since the last call. Call

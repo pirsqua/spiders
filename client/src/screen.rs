@@ -7,7 +7,7 @@ use crate::neon::{self, Air, Eye, Finish, LIGHT_LAYER, Lamp, LightEye, Neon, Shi
 use crate::paint::{Ink, Painter};
 use crate::spider::Colors;
 use crate::valley::DEPTH;
-use crate::{Clock, Options, Session, message};
+use crate::{Clock, Options, Session, again, message};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::ScalingMode;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -140,6 +140,7 @@ pub fn show(
     let has_names = shown.has_names();
     let swords = shown.sim().swords().to_vec();
     let map = shown.sim().map().clone();
+    let closeup = again::closeup(session);
     session.stage.paint(&Scene {
         view: &view,
         solids: &solids,
@@ -153,6 +154,7 @@ pub fn show(
         has_names,
         aspect: window.width() / window.height().max(1.0),
         camera: &session.game.data().camera,
+        closeup,
         seconds,
         real_seconds: clock.seconds.min(0.1),
         hide_fighters: options.hide_fighters,
@@ -178,7 +180,7 @@ pub fn show(
         (place.translation.x, place.translation.y) = (slide.x, slide.y);
     }
 
-    finish.split = 0.0035 * lens.trouble().powi(2);
+    finish.split = 0.0035 * lens.trouble().powi(2) + 0.012 * again::jolt(session);
     finish.corners = 0.25;
     finish.time = clock.pictures as f32 / 60.0;
 

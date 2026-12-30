@@ -5,7 +5,7 @@ mod common;
 
 use common::{BAD, FAIR, GOOD, Party, me_with, ms, sword_data};
 use net::Settings;
-use sim::{Difference, EventKind, Playback, Replay};
+use sim::{Difference, EventKind, Playback, Replay, Sim};
 use std::time::Duration;
 
 /// Everything up to the last frame that all of them have.
@@ -58,6 +58,49 @@ fn a_match_that_was_won_ends_in_the_same_frame_everywhere() {
     assert_eq!(replays[0].winner(), replays[1].winner());
     assert_eq!(replays[0].frames(), replays[1].frames());
     assert_same(&replays);
+}
+
+/// That's how the client shows the last knockout again: from a copy of a frame that's
+/// final, with inputs that are final, on a match of its own. Whatever each machine
+/// had to guess, all of them see the same, and it's what really happened.
+#[test]
+fn everyone_can_play_the_end_of_a_match_again() {
+    let mut party = Party::playing(&[1, 1], BAD);
+    let won = |events: &[sim::Event]| {
+        let is_over = |event: &&sim::Event| matches!(event.kind, EventKind::MatchOver { .. });
+        events.iter().find(is_over).map(|event| event.frame)
+    };
+    for _ in 0..3000 {
+        party.run(ms(100));
+        let has_end = |it: &common::Machine| {
+            won(&it.events).is_some_and(|over| it.session().final_frame() >= over + 30)
+        };
+        if party.machines.iter().all(has_end) {
+            break;
+        }
+    }
+    let mut all = Vec::new();
+    for machine in &party.machines {
+        let (session, over) = (machine.session(), won(&machine.events).unwrap());
+        let copy = session.final_copy(over - 60).unwrap();
+        assert!((over - 70..=over - 60).contains(&copy.frame()));
+        let mut again = Sim::new(session.sim().config(), &machine.data).unwrap();
+        again.load(copy);
+        let mut hashes = Vec::new();
+        for inputs in
+            session.final_inputs(copy.frame()).iter().take((over + 30 - copy.frame()) as usize)
+        {
+            again.step(inputs);
+            assert_eq!(Some(again.hash()), session.final_hash(again.frame()));
+            hashes.push((again.frame(), again.hash()));
+        }
+        assert_eq!(hashes.last().unwrap().0, over + 30);
+        all.push(hashes.split_off(hashes.len() - 80));
+        // Too long ago, so it's the oldest one there is.
+        let oldest = session.final_copy(0).unwrap().frame();
+        assert!(oldest > 0 && oldest <= over - 60);
+    }
+    assert!(all[0] == all[1]);
 }
 
 /// When two machines get different results, the replays show which one was wrong.

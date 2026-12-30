@@ -255,6 +255,11 @@ pub fn after_match(tool: Tool) -> Vec<Hint> {
     vec![again, hint([tool.either("Esc", "B")], "swords and map")]
 }
 
+/// While the last knockout comes once more. Any other button does it too.
+pub fn last_knockout(tool: Tool) -> Vec<Hint> {
+    vec![hint([], "last knockout"), hint([tool.either("Space", "A")], "skip")]
+}
+
 /// When an online match is over.
 pub fn to_the_lobby(tool: Tool, seconds: impl std::fmt::Display) -> Vec<Hint> {
     let does = format!("lobby in {seconds}");

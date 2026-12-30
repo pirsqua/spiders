@@ -15,6 +15,7 @@ const MOST_SPLATS: usize = 70;
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 
 /// A thin circle, for small things like a web that sticks.
+#[derive(Clone)]
 struct Ring {
     at: Vec2,
     ink: Ink,
@@ -24,6 +25,7 @@ struct Ring {
 }
 
 /// Fireworks that go off a little later.
+#[derive(Clone)]
 struct Rocket {
     /// Where on the screen: 0 is the middle, and 0.5 the edge.
     share: Vec2,
@@ -31,6 +33,7 @@ struct Rocket {
     wait: f32,
 }
 
+#[derive(Clone)]
 struct Flash {
     at: Vec2,
     ink: Ink,
@@ -48,6 +51,7 @@ impl Flash {
 }
 
 /// Points of light where two things hit each other.
+#[derive(Clone)]
 struct Star {
     at: Vec2,
     ink: Ink,
@@ -58,6 +62,7 @@ struct Star {
 const STAR_LIFE: f32 = 0.13;
 
 /// The heart of an explosion: thin rays of light that shoot out and fade.
+#[derive(Clone)]
 struct Blast {
     at: Vec2,
     colors: Colors,
@@ -68,6 +73,7 @@ struct Blast {
 const BLAST_LIFE: f32 = 0.24;
 
 /// Wet paint on its way to a wall.
+#[derive(Clone)]
 struct Drop {
     at: Vec2,
     velocity: Vec2,
@@ -78,6 +84,7 @@ struct Drop {
 
 /// Paint on a wall. For each place along it: how deep the paint sits, and how
 /// much further it runs down in the end.
+#[derive(Clone)]
 struct Splat {
     rows: Vec<(Vec2, f32, f32)>,
     specks: Vec<(Vec2, f32)>,
@@ -88,6 +95,7 @@ struct Splat {
 const SPLAT_LIFE: f32 = 26.0;
 
 /// A leg that lost its spider.
+#[derive(Clone)]
 struct Leg {
     at: Vec2,
     velocity: Vec2,
@@ -102,6 +110,7 @@ struct Leg {
 const LEG_LIFE: f32 = 1.5;
 
 /// What's left of a web after letting go.
+#[derive(Clone)]
 struct LooseWeb {
     from: Vec2,
     to: Vec2,
@@ -111,13 +120,14 @@ struct LooseWeb {
 const LOOSE_WEB_LIFE: f32 = 0.45;
 
 /// Dust in the air. It shows where light is, and which way the air goes.
+#[derive(Clone)]
 struct Mote {
     at: Vec2,
     size: f32,
     seed: u32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Effects {
     pub sparks: Sparks,
     rings: Vec<Ring>,

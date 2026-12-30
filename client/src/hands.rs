@@ -2,6 +2,7 @@
 //! buttons that mean something besides playing while a match runs.
 
 use crate::Clock;
+use crate::again::Pressed;
 use crate::controls::Device;
 use crate::hints::Tool;
 use crate::menu::{Press, Screen};
@@ -156,6 +157,54 @@ impl Hands<'_, '_> {
             knobs.extend(pressed.map(|(_, knob)| (Device::Gamepad(entity), *knob)));
         }
         knobs
+    }
+
+    /// While a match runs: whether anybody pressed anything. Keys that are about the
+    /// window don't count, and neither does letting go or a button that stays down.
+    pub fn pressed(&self) -> Pressed {
+        const PLAY_KEYS: [KeyCode; 11] = [
+            KeyCode::KeyW,
+            KeyCode::KeyA,
+            KeyCode::KeyS,
+            KeyCode::KeyD,
+            KeyCode::ArrowUp,
+            KeyCode::ArrowLeft,
+            KeyCode::ArrowDown,
+            KeyCode::ArrowRight,
+            KeyCode::KeyE,
+            KeyCode::Space,
+            KeyCode::ShiftLeft,
+        ];
+        const PLAY_BUTTONS: [GamepadButton; 9] = [
+            GamepadButton::South,
+            GamepadButton::LeftTrigger,
+            GamepadButton::LeftTrigger2,
+            GamepadButton::RightTrigger,
+            GamepadButton::RightTrigger2,
+            GamepadButton::DPadUp,
+            GamepadButton::DPadLeft,
+            GamepadButton::DPadDown,
+            GamepadButton::DPadRight,
+        ];
+        const NOT_FOR_US: [KeyCode; 9] = [
+            KeyCode::F1,
+            KeyCode::F11,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+            KeyCode::PrintScreen,
+        ];
+        let keys = self.keys.get_just_pressed().filter(|key| !NOT_FOR_US.contains(key));
+        let plays = self.mouse.get_just_pressed().map(|_| true);
+        let plays = plays.chain(keys.map(|key| PLAY_KEYS.contains(key)));
+        let pads = self.pads.iter().flat_map(|(_, pad)| pad.get_just_pressed());
+        plays.chain(pads.map(|button| PLAY_BUTTONS.contains(button))).fold(
+            Pressed::default(),
+            |pressed, plays| Pressed { any: true, other: pressed.other || !plays },
+        )
     }
 
     /// Whether another window has just come to the front. Call it for every

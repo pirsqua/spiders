@@ -92,6 +92,7 @@ const WORDS_STAY: u32 = 120;
 const FALLEN: u32 = 30;
 
 /// What the drawing remembers about one spider.
+#[derive(Clone)]
 struct Memory {
     body: Body,
     web: Option<Vec2>,
@@ -131,6 +132,9 @@ pub struct Scene<'a> {
     /// Width of the window divided by its height.
     pub aspect: f32,
     pub camera: &'a CameraFeel,
+    /// For the last knockout in slow motion: who has to be in the picture, and how the
+    /// camera follows them, in real time.
+    pub closeup: Option<(Vec<Spot>, CameraFeel)>,
     /// Time since the last picture, 0 while the game is paused.
     pub seconds: f32,
     /// The same, but it also goes on during a pause.
@@ -140,7 +144,7 @@ pub struct Scene<'a> {
 }
 
 /// Everything that's only there to look at. It never flows back into the sim.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Stage {
     /// The scene, painted again for every picture.
     pub painter: Painter,
@@ -192,6 +196,19 @@ impl Stage {
         // Long enough for the camera to be where it wants to be.
         self.lens.start_over();
         self.look(view, room, self.lens.aspect, 30.0, camera);
+    }
+
+    /// The same place without the big words, to show something else for a while.
+    pub fn without_words(&self) -> Stage {
+        Stage { sign: Sign::default(), ..self.clone() }
+    }
+
+    /// Goes on after something else was on the screen. Whoever isn't there anymore has
+    /// gone meanwhile, and nobody needs to see how.
+    pub fn come_back(&mut self, view: &View) {
+        for (memory, spider) in self.memories.iter_mut().zip(&view.spiders) {
+            memory.broken = spider.limp;
+        }
     }
 
     /// Everybody who has to be in the picture.
@@ -353,7 +370,12 @@ impl Stage {
         self.haze.update(seconds);
         self.effects.set_off(&self.lens, seconds);
         self.effects.update(&self.walls, &self.haze, room, seconds);
-        self.look(view, room, scene.aspect, seconds, scene.camera);
+        match &scene.closeup {
+            Some((spots, camera)) => {
+                self.lens.update(spots, true, room, scene.aspect, scene.real_seconds, camera);
+            }
+            None => self.look(view, room, scene.aspect, seconds, scene.camera),
+        }
         self.announce(scene);
 
         let mut lamps = std::mem::take(&mut self.lamps);
@@ -965,6 +987,28 @@ mod tests {
         assert_eq!(stage.effects.rings(), 1);
     }
 
+    /// While the last knockout comes once more, the win waits with everything it has.
+    #[test]
+    fn a_stage_without_words_leaves_the_real_one_alone() {
+        let (mut stage, view) = stage();
+        stage.sign.update("Orange wins", colors(0), Entrance::default(), 0.0);
+        stage.effects.fireworks(colors(0));
+        let mut other = stage.without_words();
+        assert!(stage.sign.stands_at().is_some() && other.sign.is_new("Orange wins"));
+        let data = DataFolder::find().unwrap().read().unwrap();
+        other.settle(&view, Vec2::new(36.0, 20.0), &data.camera);
+        for _ in 0..600 {
+            other.effects.set_off(&other.lens, 1.0 / 60.0);
+            stage.effects.set_off(&stage.lens, 1.0 / 60.0);
+        }
+        assert_eq!((other.take_pops().len(), stage.take_pops().len()), (0, 14));
+        // Whoever left meanwhile is simply gone.
+        let mut later = view.clone();
+        later.spiders[1].limp = true;
+        stage.come_back(&later);
+        assert_eq!([0, 1].map(|i| stage.memories[i].broken), [false, true]);
+    }
+
     #[test]
     fn locked_blades_throw_fewer_sparks_than_a_fresh_blow() {
         let (mut stage, view) = stage();
@@ -1158,6 +1202,7 @@ mod tests {
             has_names: false,
             aspect,
             camera: &data.camera,
+            closeup: None,
             seconds: 1.0 / 60.0,
             real_seconds: 1.0 / 60.0,
             hide_fighters: false,

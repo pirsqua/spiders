@@ -402,6 +402,7 @@ mod tests {
     use crate::menu::{Goal, Item};
     use crate::online::{How, Online, Plan};
     use crate::paint::Ink;
+    use crate::picks::Picks;
     use crate::{Options, read_options, restart, start};
     use bevy::asset::RenderAssetUsages;
     use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
@@ -584,7 +585,9 @@ mod tests {
     fn an_online_match_can_only_be_looked_at() {
         let mut session = session("--players 2 --seed 1");
         let (how, name) = (How::Open { port: 0 }, String::from("Ann"));
-        let plan = Plan { how, name, players: 1, seed: 1, again: false, settings: default() };
+        let picks = Picks::default();
+        let plan =
+            Plan { how, name, players: 1, picks, seed: 1, again: false, settings: default() };
         let data = session.game.data().clone();
         session.online = Some(Online::start(plan, data, Path::new("nowhere")));
         let commands = r#"{"do":"start"}

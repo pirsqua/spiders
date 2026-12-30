@@ -263,7 +263,7 @@ fn date(mut days: u64) -> (u64, usize, u64) {
 mod tests {
     use super::*;
     use crate::files::DataFolder;
-    use crate::game::versus;
+    use crate::picks::Picks;
     use sim::{Playback, Replay, Sim};
 
     fn folder(test: &str) -> PathBuf {
@@ -273,7 +273,7 @@ mod tests {
     /// Plays without anybody at the controls and records it.
     fn play(folder: &Path, frames: u32) -> Recording {
         let data = DataFolder::find().unwrap().read().unwrap();
-        let mut sim = Sim::new(&versus(2, 1), &data).unwrap();
+        let mut sim = Sim::new(&Picks::default().config(2, 1), &data).unwrap();
         let names = vec![String::new(); 2];
         let mut recording = Recording::start(folder, names, sim.config(), &data).unwrap();
         for _ in 0..frames {

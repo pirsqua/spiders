@@ -4,8 +4,9 @@
 //! screen, so it's sharp on a television too. As long as nothing changes, that
 //! costs nothing.
 
+use crate::draw::sword_ink;
 use crate::heads::{HEADS, rounded};
-use crate::paint::{Ink, towards};
+use crate::paint::{Ink, chance, towards};
 use crate::screen::SIGN;
 use crate::sign::{self, HIGH, LEAN, lay_out, moved_out, vivid};
 use bevy::asset::RenderAssetUsages;
@@ -14,7 +15,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 /// What to paint. All of it is white, so `ImageNode` can give it any color. Only
-/// a title has colors of its own.
+/// titles and swords have colors of their own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Motif {
     /// Small words, without anything that makes them harder to read.
@@ -31,6 +32,41 @@ pub enum Motif {
     Head(usize),
     Gamepad,
     Keyboard,
+    /// One of the swords, by its name in the feel file, lying on its side. It's as
+    /// long as its node.
+    Sword(String),
+    /// A whole map from far away.
+    Map(Sketch),
+}
+
+/// A map as a small drawing: whole centimeters, so that it's easy to compare.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Sketch {
+    /// Width and height of the room.
+    room: [i32; 2],
+    /// The middle of each solid thing, then its size, and its angle in hundredths
+    /// of a degree.
+    solids: Vec<([i32; 4], i32)>,
+    has_floor: bool,
+}
+
+impl Sketch {
+    pub fn of(map: &sim::Map) -> Self {
+        let whole = |meters: f32| (meters * 100.0).round() as i32;
+        let solid = |it: &sim::Solid| {
+            ([it.at.x, it.at.y, it.size.x, it.size.y].map(whole), whole(it.angle))
+        };
+        Sketch {
+            room: [map.room.x, map.room.y].map(whole),
+            solids: map.solids.iter().map(solid).collect(),
+            has_floor: map.floor == sim::Floor::Solid,
+        }
+    }
+
+    /// The size of the room in meters.
+    pub fn size(&self) -> Vec2 {
+        Vec2::from(self.room.map(|side| side as f32 / 100.0))
+    }
 }
 
 /// A node that shows one of our own drawings. The sizes are for a window of 1280
@@ -186,7 +222,91 @@ fn picture_of(what: &Motif, size: UVec2) -> Image {
         }
         Motif::Gamepad => white(size, &covered(size, &[gamepad(size.as_vec2())])),
         Motif::Keyboard => white(size, &covered(size, &[keyboard(size.as_vec2())])),
+        Motif::Sword(name) => sword(size, sword_ink(name)),
+        Motif::Map(map) => map_from_afar(size, map),
     }
+}
+
+/// How high the picture of a sword is, in meters, and how much longer it is than
+/// the blade: a grip on the left, and light on both sides.
+pub const SWORD_HIGH: f32 = 1.25;
+pub const SWORD_ROOM: f32 = 1.3;
+
+/// Like in a fight (`blade.rs`): a white-hot bar with a torn edge, light in its own
+/// color around it, and a banded grip.
+fn sword(size: UVec2, ink: Ink) -> Image {
+    let step = SWORD_HIGH / size.y as f32;
+    let (start, end) = (0.9, size.x as f32 * step - 0.4);
+    // The edge has another height every so many meters.
+    let torn = |x: f32, side: u32| {
+        let at = x / 0.07;
+        let height = |i: f32| 0.105 + 0.075 * chance(i as u32 * 2 + side);
+        height(at.floor()) + (height(at.floor() + 1.0) - height(at.floor())) * at.fract()
+    };
+    let white = Ink(1.0, 1.0, 1.0, 1.0);
+    let body = vivid(ink);
+    let mut sheet = Sheet::new(size);
+    let all = |light: &dyn Fn(Vec2) -> f32| -> Vec<f32> {
+        let dots = (0..size.y).flat_map(|y| (0..size.x).map(move |x| UVec2::new(x, y)));
+        let place = |dot: UVec2| (dot.as_vec2() + 0.5) * step - Vec2::Y * SWORD_HIGH / 2.0;
+        dots.map(|dot| light(place(dot))).collect()
+    };
+    // How far a place is outside of the bar.
+    let outside = |at: Vec2| {
+        let x = at.x.clamp(start, end);
+        // It gets thin at the very end.
+        let thin = ((end - x) / 0.35).clamp(0.0, 1.0).sqrt();
+        let half = torn(x, u32::from(at.y > 0.0)) * thin;
+        Vec2::new(at.x - x, (at.y.abs() - half).max(0.0)).length()
+    };
+    let dots = 1.0 / step;
+    sheet.lay(&all(&|at| 0.62 * (1.0 - outside(at) / 0.40).max(0.0).powi(2)), |_| body);
+    sheet.lay(&all(&|at| (1.0 - (outside(at) - 0.05) * dots).clamp(0.0, 1.0)), |_| body);
+    sheet.lay(&all(&|at| (1.0 - outside(at) * dots).clamp(0.0, 1.0)), |_| body.mix(white, 0.92));
+    let grip = |at: Vec2| {
+        let long = (at.x - 0.22).min(start - 0.04 - at.x);
+        let across = 0.085 + if (at.x / 0.17).fract() < 0.5 { 0.03 } else { 0.0 } - at.y.abs();
+        (long.min(across) * dots + 0.5).clamp(0.0, 1.0)
+    };
+    sheet.lay(&all(&grip), |_| Ink(0.42, 0.40, 0.55, 1.0));
+    sheet.image()
+}
+
+/// Black rocks with a bright edge, in a room with bright walls.
+fn map_from_afar(size: UVec2, map: &Sketch) -> Image {
+    let edge = (size.y as f32 / 90.0).max(1.5);
+    let room = Rect::from_corners(Vec2::ZERO, size.as_vec2()).inflate(-edge);
+    let scale = room.width() / map.size().x.max(1.0);
+    let middle = room.center();
+    let solid = |([x, y, wide, high], angle): &([i32; 4], i32)| -> Shape {
+        let [x, y, wide, high] = [x, y, wide, high].map(|side| *side as f32 / 100.0 * scale);
+        let along = towards((*angle as f32 / 100.0).to_radians());
+        let corner = |(right, up): (f32, f32)| {
+            let at = Vec2::new(x, y) + along * right * wide + along.perp() * up * high;
+            middle + Vec2::new(at.x, -at.y)
+        };
+        vec![[(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(corner).into()]
+    };
+    let solids: Vec<Shape> = map.solids.iter().map(solid).collect();
+    let bar = |from: Vec2, to: Vec2| -> Shape {
+        vec![vec![from, Vec2::new(to.x, from.y), to, Vec2::new(from.x, to.y)]]
+    };
+    let all = size.as_vec2();
+    let mut walls = vec![
+        bar(Vec2::ZERO, Vec2::new(edge, all.y)),
+        bar(Vec2::new(all.x - edge, 0.0), all),
+        bar(Vec2::ZERO, Vec2::new(all.x, edge)),
+    ];
+    if map.has_floor {
+        walls.push(bar(Vec2::new(0.0, all.y - edge), all));
+    }
+    let mut sheet = Sheet::new(size);
+    let air = [bar(Vec2::ZERO, all)];
+    sheet.lay(&covered(size, &air), |up| Ink(0.030, 0.022, 0.075, 1.0).bright(0.5 + up));
+    sheet.lay(&covered(size, &grown(&solids, edge)), |_| Ink(1.0, 1.0, 1.0, 1.0));
+    sheet.lay(&covered(size, &solids), |_| Ink(0.004, 0.003, 0.010, 1.0));
+    sheet.lay(&covered(size, &walls), |_| Ink(1.0, 1.0, 1.0, 1.0));
+    sheet.image()
 }
 
 /// Letters at their place in a picture with some room around them, and how big

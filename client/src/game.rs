@@ -3,9 +3,7 @@
 
 use crate::recording::Recording;
 use sim::{BladeView, SpiderView};
-use sim::{Event, GameData, Input, MatchConfig, Mode, Phase, PlayerSetup, SetupError, Sim};
-use sim::{Snapshot, View};
-use std::sync::OnceLock;
+use sim::{Event, GameData, Input, MatchConfig, Phase, SetupError, Sim, Snapshot, View};
 
 pub const FRAME: f32 = 1.0 / sim::FRAMES_PER_SECOND as f32;
 
@@ -28,11 +26,7 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn new(data: GameData, players: usize, seed: u64) -> Result<Self, SetupError> {
-        Self::with(data, &versus(players, seed))
-    }
-
-    fn with(data: GameData, config: &MatchConfig) -> Result<Self, SetupError> {
+    pub fn new(data: GameData, config: &MatchConfig) -> Result<Self, SetupError> {
         let sim = Sim::new(config, &data)?;
         let now = sim.view();
         Ok(Game {
@@ -51,13 +45,13 @@ impl Game {
 
     /// A match for a script. It stands still until the script lets time pass.
     pub fn for_script(data: GameData, config: &MatchConfig) -> Result<Self, SetupError> {
-        Ok(Game { paused: true, by_script: true, ..Game::with(data, config)? })
+        Ok(Game { paused: true, by_script: true, ..Game::new(data, config)? })
     }
 
     /// A fresh match, with the current data.
-    pub fn restart(&mut self, players: usize, seed: u64) -> Result<(), SetupError> {
+    pub fn restart(&mut self, config: &MatchConfig) -> Result<(), SetupError> {
         let (paused, slow_motion) = (self.paused, self.slow_motion);
-        *self = Game { paused, slow_motion, ..Game::new(self.data.clone(), players, seed)? };
+        *self = Game { paused, slow_motion, ..Game::new(self.data.clone(), config)? };
         Ok(())
     }
 
@@ -165,41 +159,6 @@ impl Game {
     }
 }
 
-/// The name after `--map`, for the whole evening.
-static MAP: OnceLock<String> = OnceLock::new();
-
-/// Plays on another map from now on. Only the first call counts.
-pub fn choose_map(name: String) {
-    MAP.get_or_init(|| name);
-}
-
-/// The names after `--swords`, for the whole evening.
-static SWORDS: OnceLock<Vec<String>> = OnceLock::new();
-
-/// Gives the players on this computer these swords, in seat order, from now on:
-/// "short,regular,long". Only the first call counts.
-pub fn choose_swords(names: &str) {
-    SWORDS.get_or_init(|| names.split(',').map(|name| name.trim().to_string()).collect());
-}
-
-/// The sword of a seat on this computer: from `--swords`, or else by seat.
-pub fn sword_of(seat: usize) -> String {
-    let chosen = SWORDS.get().filter(|names| !names.is_empty());
-    let names: Vec<String> = match chosen {
-        Some(names) => names.clone(),
-        None => harness::data::SEAT_SWORDS.iter().map(|name| name.to_string()).collect(),
-    };
-    names[seat % names.len()].clone()
-}
-
-/// The only setup there is so far. Online, the one who opens the match picks the
-/// map, and every computer brings the swords of its own players.
-pub fn versus(players: usize, seed: u64) -> MatchConfig {
-    let player = |seat| PlayerSetup { spider: harness::data::spider_with(&sword_of(seat)) };
-    let map = MAP.get().map_or(harness::data::MAP, String::as_str).into();
-    MatchConfig { seed, mode: Mode::Versus, map, players: (0..players).map(player).collect() }
-}
-
 /// A picture between two frames. `share` goes from 0, the first one, to 1.
 pub fn blend(before: &View, now: &View, share: f32) -> View {
     let mut view = now.clone();
@@ -227,11 +186,12 @@ fn between(before: &SpiderView, now: &SpiderView, share: f32) -> SpiderView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::picks::Picks;
     use sim::Buttons;
 
     fn game() -> Game {
         let data = crate::files::DataFolder::find().unwrap().read().unwrap();
-        Game::new(data, 2, 1).unwrap()
+        Game::new(data, &Picks::default().config(2, 1)).unwrap()
     }
 
     #[test]

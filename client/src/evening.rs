@@ -7,7 +7,9 @@ use crate::files::DataFolder;
 use crate::hints::Tool;
 use crate::menu::{Goal, Item, Screen};
 use crate::neon::Eye;
+use crate::picks::Picks;
 use crate::pretend::{Driver, PretendPads};
+use crate::remembered::Remembered;
 use crate::speaker::Speaker;
 use crate::{Options, Session, add_rules, start};
 use bevy::clipboard::Clipboard;
@@ -52,6 +54,8 @@ impl Computer {
         let mut session = start(&options).unwrap();
         session.folder = DataFolder::at(home.join("data"));
         session.remembered = None;
+        session.picks = Picks::default();
+        session.menu.pick_map(&Picks::default().map);
         session.menu.name = name.into();
         session.menu.address.clear();
         let mut app = App::new();
@@ -150,6 +154,9 @@ impl Computer {
         }
         self.wait(1.0);
         self.tap(numbers[0], PadButton::Start);
+        assert_eq!(*self.screen(), Screen::Map);
+        self.wait(0.5);
+        self.tap(numbers[0], PadButton::Start);
         assert_eq!(*self.screen(), Screen::Closed);
     }
 
@@ -209,6 +216,11 @@ fn an_evening_on_one_couch() {
     couch.tap(0, PadButton::A);
     couch.tap(1, PadButton::A);
     couch.wait(1.0);
+    couch.tap(0, PadButton::A);
+    // Both said "go on" at the same time, and that was all they said.
+    couch.tap(1, PadButton::A);
+    assert_eq!(*couch.screen(), Screen::Map);
+    couch.wait(0.5);
 
     // The button that begins the match is still down when it runs.
     let held = Pad { hold: vec![PadButton::A], ..Pad::default() };
@@ -258,6 +270,74 @@ fn an_evening_on_one_couch() {
     assert!(couch.frame() < before);
     couch.tap(1, PadButton::B);
     assert_eq!(*couch.screen(), Screen::Replays);
+}
+
+/// The sword in everybody's hands, and the map, in the match on the screen.
+fn played_with(computer: &Computer) -> (Vec<String>, String) {
+    let sim = computer.session().shown().sim();
+    (sim.swords().to_vec(), sim.config().map.clone())
+}
+
+#[test]
+fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
+    let mut couch = Computer::new("picks");
+    let file = couch.home.join("online.txt");
+    couch.session_mut().remembered = Some(Remembered::read(file.clone()));
+    (0..3).for_each(|number| couch.plug_in(number));
+    couch.pick(0, Item::PlayHere);
+    (0..2).for_each(|number| couch.tap(number, PadButton::A));
+    assert_eq!(couch.seats().swords()[..2], ["regular", "long"]);
+    // Everyone has their own arrows. Up and down go between head and sword.
+    couch.tap(0, PadButton::Left);
+    couch.tap(1, PadButton::Right);
+    assert_eq!(couch.seats().swords()[..2], ["short", "short"]);
+    couch.tap(1, PadButton::Right);
+    let heads = couch.seats().heads();
+    couch.tap(0, PadButton::Up);
+    couch.tap(0, PadButton::Right);
+    assert_eq!(couch.seats().swords()[..2], ["short", "regular"]);
+    assert_ne!(couch.seats().heads(), heads);
+    // The light stays where it is, also for somebody who doesn't play.
+    assert_eq!(couch.session().menu.lit(), Some(Item::StartHere));
+    couch.wait(1.0);
+    couch.tap(1, PadButton::A);
+    couch.wait(0.5);
+    // Back to change something, and nobody has lost their seat.
+    couch.tap(1, PadButton::B);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::JoinHere, 2));
+    couch.tap(1, PadButton::A);
+    couch.wait(0.5);
+    couch.tap(1, PadButton::Right);
+    couch.tap(1, PadButton::A);
+    let first = (vec!["short".into(), "regular".into()], "first".into());
+    assert_eq!((couch.screen(), played_with(&couch)), (&Screen::Closed, first.clone()));
+
+    // The same again, and then other ones without a way through the whole menu.
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::Restart);
+    assert_eq!(played_with(&couch), first);
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::PickAgain);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::JoinHere, 2));
+    couch.tap(0, PadButton::Down);
+    couch.tap(0, PadButton::Left);
+    couch.tap(2, PadButton::A);
+    assert_eq!(couch.seats().swords()[..3], ["long", "regular", "short"]);
+    // Whoever moves up takes their sword along.
+    couch.tap(0, PadButton::B);
+    assert_eq!(couch.seats().swords()[..2], ["regular", "short"]);
+    couch.wait(1.0);
+    couch.tap(1, PadButton::A);
+    couch.wait(0.5);
+    couch.tap(1, PadButton::A);
+    assert_eq!(played_with(&couch), (vec!["regular".into(), "short".into()], "first".into()));
+
+    // And the next evening.
+    let picks = Remembered::read(file).picks;
+    assert_eq!(
+        (picks.map.as_str(), &picks.swords[..2]),
+        ("first", &["regular", "short"].map(String::from)[..])
+    );
 }
 
 #[test]
@@ -490,6 +570,8 @@ fn every_moment_is_heard_once() {
     couch.wait(1.0);
     let told = couch.session_mut().speaker.told();
     assert!(plays(&told, Sound::MenuChoose) == 1 && plays(&told, Sound::Join) == 1, "{told:?}");
+    couch.tap(0, PadButton::A);
+    couch.wait(0.5);
     couch.tap(0, PadButton::A);
     couch.wait(1.5);
     let told = couch.session_mut().speaker.told();

@@ -8,6 +8,7 @@
 # in meters. A spider is 0.6 wide, so this is 130 by 74 spiders.
 
 name = "The Broken Bridge"
+good_for = "big, for long chases"   # what the menu says about it
 room = [78.00, 44.40]
 # "solid" is a floor to stand on. "open" takes it away, and whoever falls out there
 # is knocked out.

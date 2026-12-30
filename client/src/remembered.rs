@@ -1,7 +1,8 @@
-//! What the menu remembers until the next time: your name, the last address and
-//! how loud you like it.
+//! What the menu remembers until the next time: your name, the last address, how
+//! loud you like it, and what was picked for the last match.
 //! It's a small text file next to the data folder.
 
+use crate::picks::{Picks, read_swords};
 use crate::speaker::{LOUDEST, TO_START_WITH};
 use std::path::PathBuf;
 
@@ -14,6 +15,7 @@ pub struct Remembered {
     pub name: String,
     pub address: String,
     pub volume: u8,
+    pub picks: Picks,
 }
 
 impl Remembered {
@@ -28,7 +30,15 @@ impl Remembered {
         let name = Some(clean_name(value("name"))).filter(|name| !name.is_empty());
         let address = clean(value("address"));
         let volume = value("volume").parse().map_or(TO_START_WITH, |step: u8| step.min(LOUDEST));
-        Remembered { path, name: name.unwrap_or_else(default_name), address, volume }
+        let mut picks = Picks::default();
+        if !value("map").is_empty() {
+            picks.map = value("map").into();
+        }
+        // Whoever sat further back last time isn't in the file.
+        for (sword, last) in picks.swords.iter_mut().zip(read_swords(value("swords"))) {
+            *sword = last;
+        }
+        Remembered { path, name: name.unwrap_or_else(default_name), address, volume, picks }
     }
 
     /// Saves the file if something is new. It's only a convenience, so nothing
@@ -48,9 +58,20 @@ impl Remembered {
         }
     }
 
+    /// The same for the map and everybody's sword.
+    pub fn keep_picks(&mut self, picks: &Picks) {
+        if self.picks != *picks {
+            self.picks = picks.clone();
+            self.write();
+        }
+    }
+
     fn write(&self) {
-        let Remembered { path, name, address, volume } = self;
-        let text = format!("name={name}\naddress={address}\nvolume={volume}\n");
+        let Remembered { path, name, address, volume, picks: Picks { map, swords } } = self;
+        let swords = swords.join(",");
+        let text = format!(
+            "name={name}\naddress={address}\nvolume={volume}\nmap={map}\nswords={swords}\n"
+        );
         if let Err(error) = std::fs::write(path, text) {
             eprintln!("I can't remember what's in the menu: {}: {error}", path.display());
         }
@@ -107,6 +128,11 @@ mod tests {
         first.keep_volume(0);
         let next = Remembered::read(path.clone());
         assert_eq!((next.name.as_str(), next.volume), ("Sam 2.0", 0));
+        assert_eq!(next.picks, Picks::default());
+        let picks = Picks { map: "first".into(), swords: read_swords("long,long,short,regular") };
+        first.keep_picks(&picks);
+        let next = Remembered::read(path.clone());
+        assert_eq!((next.picks, next.volume), (picks, 0));
         std::fs::remove_file(path).unwrap();
     }
 

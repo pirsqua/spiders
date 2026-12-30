@@ -4,13 +4,15 @@
 # added around it. x goes right and y goes up, in meters.
 
 name = "The Attic"
+good_for = "small, for close fights"   # what the menu says about it
 room = [36.0, 20.0]
 
-# Where spiders start. Every round shuffles these. They are about 8 meters apart
-# or more, so nobody can be hit before they move: floor, shelves and ceiling.
+# Where spiders start. Every round shuffles these: floor, shelves and ceiling. They
+# are at least 9.5 meters apart, because the extra long sword reaches 7.6, and
+# nobody should be hit before they move.
 spawns = [
   [-15.5, -9.25], [15.5, -9.25], [-5.2, -9.25], [5.2, -9.25],
-  [-13.8, 3.1], [13.8, 3.1], [-7.8, 9.25], [7.8, 9.25],
+  [-13.8, 3.1], [13.8, 3.1], [-6.5, 9.25], [6.5, 9.25],
 ]
 
 [[solid]]                 # crossbeam in the middle

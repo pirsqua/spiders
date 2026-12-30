@@ -4,7 +4,8 @@
 
 use crate::address::{self, Address, Own};
 use crate::controls::MOST_PLAYERS;
-use crate::game::{blend, versus};
+use crate::game::blend;
+use crate::picks::Picks;
 use crate::recording::{self, Recording};
 use net::packet::{Difference, Problem};
 use net::{Departure, DriftReport, EndReason, LobbyEntry, Me, OnlineGame, Refusal};
@@ -43,6 +44,8 @@ pub struct Plan {
     pub name: String,
     /// How many play on this computer.
     pub players: usize,
+    /// Their swords. The map only counts from the one who opens the match.
+    pub picks: Picks,
     /// Only the opener's counts.
     pub seed: u64,
     /// Whether we've just played with the same people.
@@ -123,7 +126,7 @@ impl Online {
         let port = transport.local_address().map_or(port, |address| address.port());
         self.plan.how = How::Open { port };
         self.own_addresses = address::own_addresses();
-        let setup = versus(self.plan.players, self.plan.seed);
+        let setup = self.plan.picks.config(self.plan.players, self.plan.seed);
         let table =
             Table { seed: setup.seed, mode: setup.mode, map: setup.map, seats: MOST_PLAYERS };
         let (data, settings) = (self.data.clone(), self.plan.settings.clone());
@@ -148,7 +151,7 @@ impl Online {
         Me {
             name: self.plan.name.clone(),
             build: env!("CARGO_PKG_VERSION").into(),
-            players: versus(self.plan.players, 0).players,
+            players: self.plan.picks.config(self.plan.players, 0).players,
         }
     }
 
@@ -443,7 +446,15 @@ mod tests {
     fn plan(how: How, name: &str) -> Plan {
         // Test machines pause a program now and then.
         let settings = Settings { silence_limit: Duration::from_secs(60), ..Settings::default() };
-        Plan { how, name: name.into(), players: 1, seed: 1, again: false, settings }
+        Plan {
+            how,
+            name: name.into(),
+            players: 1,
+            picks: Picks::default(),
+            seed: 1,
+            again: false,
+            settings,
+        }
     }
 
     /// Where a test puts its replays and reports.

@@ -2,19 +2,23 @@
 
 use crate::Session;
 use crate::address::{Own, with_port};
-use crate::controls::{Device, MOST_PLAYERS, Seats};
+use crate::controls::{Device, MOST_PLAYERS, Pick, Seats};
+use crate::draw::sword_ink;
 use crate::heads::head_of;
 use crate::hints::{self, Button, Hint, Tool};
-use crate::lettering::{Motif, Painted};
+use crate::lettering::{Motif, Painted, SWORD_HIGH, SWORD_ROOM};
 use crate::look::{
     EDGE, LIT, ON_LIT, PICK, QUIET, READ, SMALL, WORDS, glow, plain, spawn_buttons, spawn_controls,
     spawn_edge, spawn_fitting, spawn_hints, spawn_letters, spawn_slab,
 };
 use crate::menu::{Goal, Item, Menu, Screen};
 use crate::online::{How, Now, Online};
+use crate::paint::Ink;
+use crate::picks::{self, Choices};
 use crate::recording::{KEPT, now};
 use crate::replays::{Entry, how_long_ago, time};
 use crate::shown::name_and_color;
+use crate::sign::LEAN;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
@@ -56,6 +60,11 @@ enum Row {
     },
     /// Everybody who plays, side by side.
     Places(Vec<Place>),
+    /// The maps, next to each other.
+    Maps(Vec<Card>),
+    /// Buttons next to each other: the item, what it says, and whether it's lit
+    /// and works.
+    Buttons(Vec<(usize, String, [bool; 2])>),
     /// Whose gamepad is gone.
     Lost(Vec<usize>),
     /// What the others type, and who can use it.
@@ -100,10 +109,21 @@ struct Place {
     name: String,
     /// What they play with.
     with: String,
-    /// They can pick another head right now.
-    has_choice: bool,
+    /// What they hold, and what left and right change for them. Only while they
+    /// can change it.
+    picks: Option<(picks::Sword, Pick)>,
     /// What to press to sit down here.
     join: Vec<Button>,
+}
+
+/// One of the maps.
+#[derive(Clone, Debug, PartialEq)]
+struct Card {
+    item: usize,
+    map: picks::Place,
+    lit: bool,
+    /// There's a place to start for everybody.
+    works: bool,
 }
 
 /// One line in the list of replays.
@@ -191,14 +211,18 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         }
         Screen::Players(_) | Screen::JoinHere => {
             let is_here = *menu.screen() == Screen::JoinHere;
-            rows.push(Row::Places(who_plays(seats, tool, is_here)));
+            rows.push(Row::Places(who_plays(seats, tool, is_here, &menu.choices)));
             if seats.devices.is_empty() {
                 // Nobody can go on yet. How to sit down is on every place.
                 hints.remove(0);
             } else if is_here {
-                hints.insert(0, hints::change_head(tool));
+                hints.insert(0, hints::change_picks(tool));
             }
             "WHO PLAYS?"
+        }
+        Screen::Map => {
+            rows.push(Row::Maps(maps(menu, seats.devices.len())));
+            "WHERE?"
         }
         Screen::Lobby(goal) => {
             if let Some(online) = online {
@@ -236,9 +260,14 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         rows.push(Row::Gap);
     }
     let can_start = online.is_none_or(Online::can_start);
+    // Below the players there's only room for one line of buttons.
+    let is_in_line = *menu.screen() == Screen::JoinHere;
+    let mut line_of_buttons = Vec::new();
     for (i, item) in menu.items().iter().enumerate() {
         let lit = Some(*item) == menu.lit();
         rows.push(match item {
+            // They're there already.
+            Item::Map(_) => continue,
             Item::Address => field(i, "Address", &menu.address, lit),
             Item::Name => field(i, "Name", &menu.name, lit),
             Item::Replay(replay) => {
@@ -260,9 +289,17 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                     (Item::Volume, _) => format!("Volume {}", menu.volume),
                     _ => text.into(),
                 };
+                if is_in_line {
+                    // The way back is on the left.
+                    line_of_buttons.insert(0, (i, text, [lit, works]));
+                    continue;
+                }
                 Row::Button { item: i, text, lit, works }
             }
         });
+    }
+    if is_in_line {
+        rows.push(Row::Buttons(line_of_buttons));
     }
     if let Some(wrong) = &menu.note {
         rows.push(note(wrong, WRONG));
@@ -338,7 +375,8 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Older => "Older",
         Item::Newer => "Newer",
         Item::Quit => "Quit",
-        Item::StartHere => "Start",
+        Item::StartHere => "Next",
+        Item::PickAgain => "Swords and map",
         Item::GoOn => "Go on",
         Item::Restart => "Start over",
         Item::LeaveMatch if *menu.screen() == Screen::Paused => "Menu",
@@ -356,7 +394,7 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Back => "Back",
         // These have their own place on the screen, or a number in them.
         Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
-        Item::OneMore | Item::Volume => "",
+        Item::OneMore | Item::Volume | Item::Map(_) => "",
         Item::Erase | Item::Clear | Item::Done => "",
     }
 }
@@ -381,8 +419,8 @@ fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats, tool: Tool) {
 }
 
 /// A place for everyone who can play, whether somebody has it or not.
-fn who_plays(seats: &Seats, tool: Tool, is_here: bool) -> Vec<Place> {
-    let heads = seats.heads();
+fn who_plays(seats: &Seats, tool: Tool, is_here: bool, choices: &Choices) -> Vec<Place> {
+    let (heads, swords, picking) = (seats.heads(), seats.swords(), seats.picking());
     let place = |player: usize| {
         let Some(device) = seats.devices.get(player) else {
             let join = hints::join(tool, seats, "").buttons;
@@ -392,7 +430,9 @@ fn who_plays(seats: &Seats, tool: Tool, is_here: bool) -> Vec<Place> {
         if is_here {
             let picture = Some(Motif::Head(heads[player]));
             let (name, with) = (color.into(), seats.name(player));
-            return Place { ink, picture, name, with, has_choice: true, join: Vec::new() };
+            let sword = choices.sword(&swords[player]).cloned().unwrap_or_default();
+            let picks = Some((sword, picking[player]));
+            return Place { ink, picture, name, with, picks, join: Vec::new() };
         }
         // Online, the lobby hands out the colors, and the heads with them.
         let picture = match device {
@@ -404,13 +444,30 @@ fn who_plays(seats: &Seats, tool: Tool, is_here: bool) -> Vec<Place> {
     (0..MOST_PLAYERS).map(place).collect()
 }
 
+/// How many maps fit next to each other.
+const MAPS_SHOWN: usize = 3;
+
+/// The picked one and the ones around it.
+fn maps(menu: &Menu, players: usize) -> Vec<Card> {
+    let all = &menu.choices.maps;
+    let last_first = all.len().saturating_sub(MAPS_SHOWN);
+    let first = menu.map.saturating_sub(MAPS_SHOWN / 2).min(last_first);
+    let card = |(item, map): (usize, &picks::Place)| Card {
+        item,
+        map: map.clone(),
+        lit: menu.lit() == Some(Item::Map(item)),
+        works: players <= map.most_players,
+    };
+    all.iter().enumerate().skip(first).take(MAPS_SHOWN).map(card).collect()
+}
+
 fn free(name: &str) -> Place {
     Place {
         ink: SLAB_EDGE,
         picture: None,
         name: name.into(),
         with: String::new(),
-        has_choice: false,
+        picks: None,
         join: Vec::new(),
     }
 }
@@ -514,8 +571,18 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Places(places) => {
             panel.spawn(in_a_row(10.0)).with_children(|row| {
+                let has_picks = places.iter().any(|place| place.picks.is_some());
+                let high = if has_picks { HIGH_SLAB } else { SLAB.y };
                 for place in places {
-                    spawn_place(row, place);
+                    spawn_place(row, place, high);
+                }
+            });
+        }
+        Row::Maps(cards) => spawn_maps(panel, cards),
+        Row::Buttons(buttons) => {
+            panel.spawn(in_a_row(12.0)).with_children(|row| {
+                for (item, text, how) in buttons {
+                    spawn_word(row, *item, text, *how, 330.0);
                 }
             });
         }
@@ -548,15 +615,7 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
             });
         }
         Row::Button { item, text, lit, works } => {
-            let ink = match (*works, *lit) {
-                (false, true) => SLAB_EDGE,
-                (false, _) => QUIET,
-                (_, true) => ON_LIT,
-                _ => WORDS,
-            };
-            spawn_item(panel, *item, Vec2::new(400.0, 48.0), *lit, false).with_children(|button| {
-                spawn_letters(button, text, PICK, ink);
-            });
+            spawn_word(panel, *item, text, [*lit, *works], 400.0);
         }
         Row::Field { item, label, text, lit } => {
             let (quiet, ink) = if *lit { (EDGE, ON_LIT) } else { (QUIET, Color::WHITE) };
@@ -633,16 +692,53 @@ fn in_a_row(gap: f32) -> Node {
     }
 }
 
+/// A button with a word on it.
+fn spawn_word(
+    parent: &mut ChildSpawnerCommands,
+    item: usize,
+    text: &str,
+    [lit, works]: [bool; 2],
+    wide: f32,
+) {
+    let ink = match (works, lit) {
+        (false, true) => SLAB_EDGE,
+        (false, _) => QUIET,
+        (_, true) => ON_LIT,
+        _ => WORDS,
+    };
+    spawn_item(parent, item, Vec2::new(wide, 48.0), lit, false).with_children(|button| {
+        spawn_letters(button, text, PICK, ink);
+    });
+}
+
+/// The slab of a player. It's higher while there's a sword on it.
+const SLAB: Vec2 = Vec2::new(292.0, 226.0);
+const HIGH_SLAB: f32 = 306.0;
+
+/// How many pixels a meter of a sword has there, and how long the arrows leave
+/// room for.
+const SWORD_SCALE: f32 = 25.0;
+const LONGEST: f32 = 6.0;
+
+/// A slab leans, so further down its middle is further left. That's for something
+/// so many pixels below the middle of the slab.
+fn on_slab(below: f32) -> Node {
+    let by = px(2.0 * below.abs() * LEAN);
+    let margin = if below > 0.0 { UiRect::right(by) } else { UiRect::left(by) };
+    Node { margin, flex_shrink: 0.0, ..default() }
+}
+
 /// A player with a big head on a slab of their own, or an invitation.
-fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place) {
-    let size = Vec2::new(292.0, 226.0);
+fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place, high: f32) {
+    let size = Vec2::new(SLAB.x, high);
+    let has_picks = place.picks.is_some();
     let node = Node {
         width: px(size.x),
         height: px(size.y),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
-        row_gap: px(13),
+        row_gap: px(if has_picks { 9 } else { 13 }),
         ..default()
     };
     row.spawn(node).with_children(|slab| {
@@ -653,8 +749,8 @@ fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place) {
                 position_type: PositionType::Absolute,
                 left: px(30),
                 top: px(4),
-                width: px(size.x - 60.0),
-                height: px(size.y - 8.0),
+                width: px(SLAB.x - 60.0),
+                height: px(SLAB.y - 8.0),
                 ..default()
             };
             let stop =
@@ -667,19 +763,14 @@ fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place) {
             slab.spawn((light, BackgroundGradient::from(around)));
         }
         spawn_edge(slab, size.x, size.y, place.ink);
+        let pick = place.picks.as_ref().map(|(_, pick)| *pick);
         if let Some(picture) = &place.picture {
-            slab.spawn(in_a_row(16.0)).with_children(|line| {
-                let arrow = |line: &mut ChildSpawnerCommands, words: &str| {
-                    if place.has_choice {
-                        spawn_letters(line, words, PICK, place.ink.with_alpha(0.75));
-                    }
-                };
-                arrow(line, "<");
-                let wide = if matches!(picture, Motif::Head(_)) { 116.0 } else { 150.0 };
-                let shown = ImageNode { color: place.ink, ..default() };
-                line.spawn((Painted::new(picture.clone(), wide, 116.0), shown));
-                arrow(line, ">");
-            });
+            let high = if has_picks { 92.0 } else { 116.0 };
+            let wide = if matches!(picture, Motif::Head(_)) { high } else { 150.0 };
+            let shown = ImageNode { color: place.ink, ..default() };
+            let picture = (Painted::new(picture.clone(), wide, high), shown);
+            let below = if has_picks { -88.0 } else { 0.0 };
+            spawn_choice(slab, picture, wide, pick.map(|pick| pick == Pick::Head), below);
         }
         if !place.join.is_empty() {
             spawn_buttons(slab, &place.join);
@@ -689,14 +780,109 @@ fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place) {
             (None, false) => Color::WHITE,
             (None, true) => QUIET,
         };
-        // The slab leans, so down here its middle is further left. And its corner at
-        // the lower right is cut off.
-        let further_left =
-            |by: f32| Node { margin: UiRect::right(px(by)), flex_shrink: 0.0, ..default() };
-        spawn_fitting(slab, &place.name, READ, size.x - 74.0, ink).insert(further_left(16.0));
+        let below = if has_picks { [-26.0, 0.0] } else { [66.0, 84.0] };
+        spawn_fitting(slab, &place.name, READ, size.x - 74.0, ink).insert(on_slab(below[0]));
         if !place.with.is_empty() {
-            spawn_letters(slab, &place.with, SMALL, WORDS).insert(further_left(20.0));
+            spawn_letters(slab, &place.with, SMALL, WORDS).insert(on_slab(below[1]));
         }
+        if let Some((sword, pick)) = &place.picks {
+            spawn_sword(slab, sword, *pick == Pick::Sword);
+        }
+    });
+}
+
+/// The lower half of a player's slab.
+fn spawn_sword(slab: &mut ChildSpawnerCommands, sword: &picks::Sword, is_picking: bool) {
+    let long = (sword.length.min(LONGEST) + SWORD_ROOM) * SWORD_SCALE;
+    let picture = Painted::new(Motif::Sword(sword.id.clone()), long, SWORD_HIGH * SWORD_SCALE);
+    // The arrows stay where they are, however long it is.
+    let widest = (LONGEST + SWORD_ROOM) * SWORD_SCALE;
+    spawn_choice(slab, picture, widest, Some(is_picking), 42.0);
+    let ink = readable(sword_ink(&sword.id));
+    spawn_fitting(slab, &sword.name, READ, 200.0, ink).insert(on_slab(82.0));
+    let about = format!("{} m, {}", sword.length, sword.good_at);
+    spawn_fitting(slab, &about, SMALL, 206.0, WORDS).insert(on_slab(110.0));
+}
+
+/// Something between two arrows. They're bright while left and right change it, and
+/// aren't there at all if nothing can.
+fn spawn_choice(
+    slab: &mut ChildSpawnerCommands,
+    picture: impl Bundle,
+    wide: f32,
+    is_picking: Option<bool>,
+    below: f32,
+) {
+    let line = Node { margin: on_slab(below).margin, ..in_a_row(10.0) };
+    slab.spawn(line).with_children(|line| {
+        let ink = is_picking.map(|now| if now { Color::WHITE } else { EDGE });
+        if let Some(ink) = ink {
+            spawn_letters(line, "<", PICK, ink);
+        }
+        let middle = Node { width: px(wide), ..in_a_row(0.0) };
+        line.spawn(middle).with_children(|middle| _ = middle.spawn(picture));
+        if let Some(ink) = ink {
+            spawn_letters(line, ">", PICK, ink);
+        }
+    });
+}
+
+/// A blade's color for words: pale enough that also blue can be read on black.
+fn readable(ink: Ink) -> Color {
+    let Ink(red, green, blue, _) = ink.mix(Ink(1.0, 1.0, 1.0, 1.0), 0.16);
+    Color::linear_rgb(red, green, blue)
+}
+
+/// Each map on its own slab. All of them have the same scale, so you see which one
+/// is bigger.
+fn spawn_maps(panel: &mut ChildSpawnerCommands, cards: &[Card]) {
+    const PICTURE: Vec2 = Vec2::new(286.0, 163.0);
+    let biggest = cards.iter().map(|card| card.map.sketch.size()).fold(Vec2::ONE, Vec2::max);
+    let scale = (PICTURE / biggest).min_element();
+    panel.spawn(in_a_row(10.0)).with_children(|row| {
+        for card in cards {
+            spawn_map(row, card, PICTURE, scale);
+        }
+    });
+}
+
+fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: f32) {
+    let size = Vec2::new(picture.x + 108.0, picture.y + 122.0);
+    let [quiet, loud] = if card.lit { [WORDS, LIT] } else { [QUIET, WORDS] };
+    let mut item = spawn_item(row, card.item, size, false, true);
+    if card.lit {
+        item.insert(glow(LIT.with_alpha(0.6), 18.0));
+    }
+    item.with_children(|slab| {
+        if card.lit {
+            // Nothing of the glow behind it shines through.
+            spawn_slab(slab, size.x, size.y, DARK.with_alpha(1.0));
+            spawn_edge(slab, size.x, size.y, LIT);
+        }
+        let column = Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(10),
+            ..default()
+        };
+        slab.spawn(column).with_children(|column| {
+            let sketch = &card.map.sketch;
+            let around = sketch.size() * scale;
+            let room =
+                Node { height: px(picture.y), margin: on_slab(-24.0).margin, ..in_a_row(0.0) };
+            column.spawn(room).with_children(|room| {
+                let motif = Motif::Map(sketch.clone());
+                let shown = ImageNode { color: loud, ..default() };
+                room.spawn((Painted::new(motif, around.x, around.y), shown));
+            });
+            let wide = size.x - 90.0;
+            spawn_fitting(column, &card.map.name, READ, wide, loud).insert(on_slab(74.0));
+            let about = match card.works {
+                true => card.map.good_for.clone(),
+                false => format!("only for {}", card.map.most_players),
+            };
+            spawn_fitting(column, &about, SMALL, wide, quiet).insert(on_slab(100.0));
+        });
     });
 }
 
@@ -735,6 +921,7 @@ fn spawn_item<'a>(
 mod tests {
     use super::*;
     use crate::controls::Device;
+    use crate::files::DataFolder;
     use crate::fits::{self, SIZES};
     use crate::replays::Summary;
     use std::net::Ipv4Addr;
@@ -750,6 +937,7 @@ mod tests {
             Screen::Form(Goal::Join),
             Screen::Keypad,
             Screen::JoinHere,
+            Screen::Map,
             Screen::Paused,
             Screen::Letters(Goal::Open),
             Screen::Replays,
@@ -786,6 +974,7 @@ mod tests {
         for _ in 0..crate::menu::REPLAYS_PER_PAGE {
             menu.replays.insert(0, menu.replays[0].clone());
         }
+        menu.offer(Choices::new(&DataFolder::find().unwrap().read().unwrap()));
         menu.replay_folder = "/home/somebody/games/spiders/replays".into();
         menu.show(screen);
         menu
@@ -805,7 +994,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 6 + 3 + 4 + 15 + 2 + 4 + 40 + 8 + 2 + 1 + 3 + 2);
+        assert_eq!(items, 6 + 3 + 4 + 15 + 2 + 3 + 5 + 40 + 8 + 2 + 1 + 3 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of
@@ -887,7 +1076,9 @@ mod tests {
 
     #[test]
     fn a_free_place_says_how_to_sit_down() {
-        let join = |seats: &Seats| who_plays(seats, Tool::Xbox, true).pop().unwrap().join;
+        let join = |seats: &Seats| {
+            who_plays(seats, Tool::Xbox, true, &Choices::default()).pop().unwrap().join
+        };
         let a = Button::Round("A");
         assert_eq!(join(&Seats::default()), [a, Button::Key("Space")]);
         // There's only one keyboard.

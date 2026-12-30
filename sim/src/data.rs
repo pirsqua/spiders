@@ -265,6 +265,10 @@ pub struct SpiderType {
     /// for the drawing and doesn't count for the hash.
     #[serde(skip)]
     pub sword: String,
+    /// What to say about that sword to somebody who picks one, in two or three
+    /// words. It's for the menu only, so it doesn't count for the hash either.
+    #[serde(skip)]
+    pub good_at: String,
     pub body_color: String,
     pub eye_color: String,
     /// The feel file with this spider's own changes on top.
@@ -291,6 +295,9 @@ pub struct WeaponType {
 #[serde(deny_unknown_fields)]
 pub struct Map {
     pub name: String,
+    /// The same for a map: only for the menu, and not for the hash.
+    #[serde(default, skip_serializing)]
+    pub good_for: String,
     /// Width and height of the open space, centered on 0, 0.
     pub room: Vec2,
     #[serde(default)]
@@ -513,6 +520,8 @@ fn read_spider(
         weapon: String,
         #[serde(default)]
         sword: Option<String>,
+        #[serde(default)]
+        good_at: String,
         body_color: String,
         eye_color: String,
         #[serde(default)]
@@ -536,8 +545,8 @@ fn read_spider(
     let feel = changed(file, &base, &spider.feel, "[feel]")?;
     check_feel(file, &feel)?;
 
-    let SpiderFile { name, weapon, body_color, eye_color, .. } = spider;
-    Ok(SpiderType { name, weapon, sword, body_color, eye_color, feel })
+    let SpiderFile { name, weapon, good_at, body_color, eye_color, .. } = spider;
+    Ok(SpiderType { name, weapon, sword, good_at, body_color, eye_color, feel })
 }
 
 fn read_map(file: &str, text: &str) -> Result<Map, DataError> {

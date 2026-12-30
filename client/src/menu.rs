@@ -2,6 +2,7 @@
 //! network in here: a press goes in, and sometimes an order comes out.
 
 use crate::address::{Address, PORT};
+use crate::picks::Choices;
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
 use crate::replays::Entry;
 use crate::speaker::{LOUDEST, TO_START_WITH};
@@ -14,6 +15,8 @@ pub enum Screen {
     Start,
     /// Who plays on this screen.
     JoinHere,
+    /// Where they fight.
+    Map,
     /// A match on this computer stands still.
     Paused,
     /// Name, and the address when joining.
@@ -51,12 +54,16 @@ pub enum Item {
     /// Left and right make everything softer or louder.
     Volume,
     Quit,
-    /// Begins the match on this screen.
+    /// Everyone on this screen has what they want.
     StartHere,
+    /// One of the maps, and the match begins there.
+    Map(usize),
     /// Begins a new one, because somebody wants to join.
     OneMore,
     GoOn,
     Restart,
+    /// Back to the swords and maps, with the same players.
+    PickAgain,
     Address,
     Name,
     /// From the form to the players.
@@ -105,12 +112,14 @@ pub enum Press {
 /// What the rest of the game has to do now.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Order {
+    /// Begins a match on this screen, on the map that's picked.
     PlayHere,
     /// Ends the pause.
     GoOn,
     /// The same players once more, from the first round on.
     Restart,
     OneMore,
+    PickAgain,
     Quit,
     Connect(Goal),
     StartMatch,
@@ -166,6 +175,10 @@ pub struct Menu {
     pub port: u16,
     /// From 0, which is off, to `LOUDEST`.
     pub volume: u8,
+    /// The swords and maps there are.
+    pub choices: Choices,
+    /// Which of the maps is picked.
+    pub map: usize,
     pub replays: Vec<Entry>,
     /// Where they are.
     pub replay_folder: PathBuf,
@@ -187,6 +200,8 @@ impl Menu {
             address: address.into(),
             port: PORT,
             volume: TO_START_WITH,
+            choices: Choices::default(),
+            map: 0,
             replays: Vec::new(),
             replay_folder: PathBuf::new(),
             page: 0,
@@ -209,7 +224,11 @@ impl Menu {
             self.screen = screen;
             // Guests in the lobby only wait, and people press buttons while they
             // do that. So nothing is lit there until somebody moves.
-            self.at = if self.screen == Screen::Lobby(Goal::Join) { NOWHERE } else { 0 };
+            self.at = match self.screen {
+                Screen::Lobby(Goal::Join) => NOWHERE,
+                Screen::Map => self.map,
+                _ => 0,
+            };
             self.note = None;
         }
         // Back from watching one, the light is still on it.
@@ -221,6 +240,22 @@ impl Menu {
     /// Puts the light on this item, if the screen has it.
     fn light(&mut self, item: Item) {
         self.at = self.items().iter().position(|other| *other == item).unwrap_or(0);
+    }
+
+    /// What there is to pick from, after the data files were read. The same map
+    /// stays picked, whatever its number is now.
+    pub fn offer(&mut self, choices: Choices) {
+        let picked = self.choices.maps.get(self.map).map(|map| map.id.clone());
+        self.choices = choices;
+        self.pick_map(&picked.unwrap_or_default());
+    }
+
+    /// Picks this one, if it's there.
+    pub fn pick_map(&mut self, id: &str) {
+        self.map = self.choices.map_number(id).unwrap_or(0);
+        if self.screen == Screen::Map {
+            self.at = self.map;
+        }
     }
 
     pub fn show_replays(&mut self, replays: Vec<Entry>, folder: PathBuf) {
@@ -238,8 +273,12 @@ impl Menu {
                 play.into_iter().chain([Item::Volume, Item::Quit]).collect()
             }
             Screen::JoinHere => vec![Item::StartHere, Item::Back],
+            Screen::Map => {
+                (0..self.choices.maps.len()).map(Item::Map).chain([Item::Back]).collect()
+            }
             Screen::Paused => {
-                let mut items = vec![Item::GoOn, Item::Restart, Item::Volume, Item::LeaveMatch];
+                let mut items = vec![Item::GoOn, Item::Restart, Item::PickAgain];
+                items.extend([Item::Volume, Item::LeaveMatch]);
                 if self.one_more.is_some() {
                     items.insert(0, Item::OneMore);
                 }
@@ -282,6 +321,14 @@ impl Menu {
     }
 
     pub fn press(&mut self, press: Press) -> Option<Order> {
+        let order = self.follow(press);
+        if let Some(Item::Map(map)) = self.lit() {
+            self.map = map;
+        }
+        order
+    }
+
+    fn follow(&mut self, press: Press) -> Option<Order> {
         match press {
             Press::Up => self.step(-1),
             Press::Down => self.step(1),
@@ -321,6 +368,12 @@ impl Menu {
 
     /// Up and down go around. On the keypad they go from row to row.
     fn step(&mut self, by: isize) {
+        // The maps are next to each other, and there's only one thing below them.
+        if self.screen == Screen::Map {
+            let is_on_map = matches!(self.lit(), Some(Item::Map(_)));
+            self.at = if is_on_map { self.items().len() - 1 } else { self.map };
+            return;
+        }
         self.move_by(by * self.keypad_width().unwrap_or(1) as isize);
     }
 
@@ -328,6 +381,10 @@ impl Menu {
         match self.screen {
             Screen::Keypad | Screen::Letters(_) => self.move_by(by),
             Screen::Replays => self.turn_page(by),
+            Screen::Map if matches!(self.lit(), Some(Item::Map(_))) => {
+                let count = self.choices.maps.len() as isize;
+                self.at = (self.at as isize + by).rem_euclid(count) as usize;
+            }
             _ if self.lit() == Some(Item::Volume) => {
                 self.volume = self.volume.saturating_add_signed(by as i8).min(LOUDEST);
             }
@@ -362,7 +419,12 @@ impl Menu {
     fn pick(&mut self, item: Item) -> Option<Order> {
         match item {
             Item::PlayHere => self.show(Screen::JoinHere),
-            Item::StartHere => return Some(Order::PlayHere),
+            Item::StartHere => self.show(Screen::Map),
+            Item::Map(map) => {
+                self.map = map;
+                return Some(Order::PlayHere);
+            }
+            Item::PickAgain => return Some(Order::PickAgain),
             Item::OneMore => return Some(Order::OneMore),
             Item::GoOn => return Some(Order::GoOn),
             Item::Restart => return Some(Order::Restart),
@@ -449,6 +511,7 @@ impl Menu {
             // Escape doesn't quit by accident, but it shows the way out.
             Screen::Start => self.at = self.items().len() - 1,
             Screen::Form(_) | Screen::Replays | Screen::JoinHere => self.show(Screen::Start),
+            Screen::Map => self.show(Screen::JoinHere),
             Screen::Paused => return Some(Order::GoOn),
             Screen::Keypad => self.show(Screen::Form(Goal::Join)),
             Screen::Letters(goal) => {
@@ -514,6 +577,7 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::picks::Place;
 
     const ENTER: Press = Press::Confirm { gamepad: false };
     const A: Press = Press::Confirm { gamepad: true };
@@ -537,7 +601,45 @@ mod tests {
         menu.press(Press::Down);
         assert_eq!(menu.press(ENTER), None);
         assert_eq!(*menu.screen(), Screen::JoinHere);
-        assert_eq!(menu.press(ENTER), Some(Order::PlayHere));
+        assert_eq!(menu.press(ENTER), None);
+        assert_eq!(*menu.screen(), Screen::Map);
+    }
+
+    fn maps(ids: &[&str]) -> Choices {
+        let place = |id: &&str| Place { id: (*id).into(), ..Place::default() };
+        Choices { maps: ids.iter().map(place).collect(), ..Choices::default() }
+    }
+
+    #[test]
+    fn the_map_from_last_time_is_lit_and_the_others_are_next_to_it() {
+        let mut menu = menu();
+        menu.offer(maps(&["a", "b", "c"]));
+        menu.pick_map("b");
+        menu.show(Screen::Map);
+        assert_eq!(menu.lit(), Some(Item::Map(1)));
+        assert_eq!(menu.press(A), Some(Order::PlayHere));
+        menu.press(Press::Right);
+        assert_eq!((menu.lit(), menu.map), (Some(Item::Map(2)), 2));
+        menu.press(Press::Right);
+        assert_eq!((menu.lit(), menu.map), (Some(Item::Map(0)), 0), "it goes around");
+        menu.press(Press::Left);
+        // Down and up again leads back to the same one.
+        menu.press(Press::Down);
+        menu.press(Press::Right);
+        assert_eq!((menu.lit(), menu.map), (Some(Item::Back), 2));
+        menu.press(Press::Up);
+        assert_eq!(menu.lit(), Some(Item::Map(2)));
+        // Somebody saves a new map in the folder meanwhile.
+        menu.offer(maps(&["a", "aa", "b", "c"]));
+        assert_eq!((menu.lit(), menu.map), (Some(Item::Map(3)), 3));
+        assert_eq!(menu.press(Press::Click(0)), Some(Order::PlayHere));
+        assert_eq!(menu.map, 0);
+        menu.press(Press::Back);
+        assert_eq!(*menu.screen(), Screen::JoinHere);
+        menu.offer(maps(&[]));
+        menu.show(Screen::Map);
+        menu.press(Press::Right);
+        assert_eq!(menu.items(), [Item::Back]);
     }
 
     #[test]
@@ -564,13 +666,16 @@ mod tests {
     fn a_pause_ends_with_start_and_can_offer_a_seat() {
         let mut menu = menu();
         menu.show(Screen::Paused);
-        assert_eq!(menu.items(), [Item::GoOn, Item::Restart, Item::Volume, Item::LeaveMatch]);
+        let items = [Item::GoOn, Item::Restart, Item::PickAgain, Item::Volume, Item::LeaveMatch];
+        assert_eq!(menu.items(), items);
         assert_eq!(menu.press(A), Some(Order::GoOn));
         menu.press(Press::Down);
         // Start always means the same here, wherever the light is.
         assert_eq!(menu.press(Press::Start), Some(Order::GoOn));
         assert_eq!(menu.press(Press::Back), Some(Order::GoOn));
         assert_eq!(menu.press(A), Some(Order::Restart));
+        menu.press(Press::Down);
+        assert_eq!(menu.press(A), Some(Order::PickAgain));
         menu.press(Press::Down);
         menu.press(Press::Down);
         assert_eq!(menu.press(A), Some(Order::Leave));
@@ -710,6 +815,7 @@ mod tests {
         let ways_out = [
             (Screen::Form(Goal::Join), None, Screen::Start),
             (Screen::JoinHere, None, Screen::Start),
+            (Screen::Map, None, Screen::JoinHere),
             (Screen::Paused, Some(Order::GoOn), Screen::Paused),
             (Screen::Keypad, None, Screen::Form(Goal::Join)),
             (Screen::Letters(Goal::Open), None, Screen::Form(Goal::Open)),

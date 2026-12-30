@@ -6,7 +6,8 @@
 #   [feel.web]
 #   max_length = 13.0
 
-name = "Basic"
+name = "Regular"
+good_at = "all-round"          # what the menu says about it
 weapon = "blade"
 body_color = "#2b2d42"
 eye_color = "#f7f7ff"

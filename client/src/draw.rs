@@ -769,14 +769,14 @@ fn is_over(view: &View) -> bool {
 mod tests {
     use super::*;
     use crate::files::DataFolder;
-    use crate::game::versus;
+    use crate::picks::Picks;
     use harness::bots::Bot;
     use sim::{MatchConfig, Sim};
 
     /// Two spiders that stand somewhere, and what the drawing knows about them.
     fn stage() -> (Stage, View) {
         let data = DataFolder::find().unwrap().read().unwrap();
-        let sim = Sim::new(&versus(2, 1), &data).unwrap();
+        let sim = Sim::new(&Picks::default().config(2, 1), &data).unwrap();
         let mut stage = Stage::default();
         stage.settle(&sim.view(), sim.room(), &data.camera);
         (stage, sim.view())
@@ -794,7 +794,7 @@ mod tests {
             (2, 3, 21.0 / 9.0, 0.064),
             (4, 4, 1.6, 0.128),
         ] {
-            let mut sim = Sim::new(&versus(players, seed), &data).unwrap();
+            let mut sim = Sim::new(&Picks::default().config(players, seed), &data).unwrap();
             let (room, solids) = (sim.room(), sim.solids());
             let mut bots: Vec<Bot> = (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
             let mut stage = Stage { walls: Walls::new(&solids, room), ..Stage::default() };
@@ -842,7 +842,7 @@ mod tests {
             let mut wide = Vec::new();
             let mut zoom = Vec::new();
             for seed in 1..=16 {
-                let mut sim = Sim::new(&versus(players, seed), &data).unwrap();
+                let mut sim = Sim::new(&Picks::default().config(players, seed), &data).unwrap();
                 let (room, solids) = (sim.room(), sim.solids());
                 let mut bots: Vec<Bot> =
                     (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
@@ -940,7 +940,7 @@ mod tests {
         seconds: u32,
     ) -> [u32; 4] {
         let data = DataFolder::find().unwrap().read().unwrap();
-        let config = MatchConfig { map: map.into(), ..versus(players, seed) };
+        let config = MatchConfig { map: map.into(), ..Picks::default().config(players, seed) };
         let mut sim = Sim::new(&config, &data).unwrap();
         let (room, solids) = (sim.room(), sim.solids());
         let mut bots: Vec<Bot> = (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
@@ -1019,7 +1019,7 @@ mod tests {
     #[test]
     fn words_leave_the_ceiling_to_a_winner_who_hangs_there() {
         let data = DataFolder::find().unwrap().read().unwrap();
-        let sim = Sim::new(&versus(4, 1), &data).unwrap();
+        let sim = Sim::new(&Picks::default().config(4, 1), &data).unwrap();
         let (room, solids) = (sim.room(), sim.solids());
         let ceiling = room.y / 2.0 - 0.6;
         for seat in 0..4 {

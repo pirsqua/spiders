@@ -1,6 +1,7 @@
 //! Who plays with what, and what they're pressing.
 
 use crate::heads::HEADS;
+use crate::picks::{Choices, sword_at};
 use bevy::prelude::*;
 use sim::{Buttons, Input};
 
@@ -22,11 +23,27 @@ pub struct Seats {
     pub quiet_for: f32,
     /// Someone who came too late, and asks for a new match.
     pub newcomer: Option<Device>,
+    /// The sword of every seat in the last match. Whoever sits down there gets it
+    /// at first.
+    pub last_swords: Vec<String>,
+}
+
+/// What a player can change about themselves. Up and down go from one to the
+/// other.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Pick {
+    Head,
+    #[default]
+    Sword,
 }
 
 struct Seat {
     /// Which head this player picked, as a place in `HEADS`.
     head: usize,
+    /// The name of their sword in the feel file.
+    sword: String,
+    /// What left and right change for them right now.
+    pick: Pick,
     /// Where the weapon pointed last, for when the stick is let go.
     aim: u16,
     /// The buttons that the match got last.
@@ -40,6 +57,15 @@ struct Seat {
     /// The gamepad was pulled out, or its battery is empty.
     is_lost: bool,
     make: Make,
+}
+
+/// A push on the stick, or an arrow key.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Push {
+    Up,
+    Down,
+    /// By so many places, to the right.
+    Sideways(isize),
 }
 
 /// Who built a gamepad and which one it is, as far as the system tells.
@@ -56,9 +82,12 @@ impl Seats {
             // At first everyone gets one that nobody else has, while there are some.
             let is_free = |head: &usize| self.seats.iter().all(|seat| seat.head != *head);
             let head = (0..HEADS.len()).find(is_free).unwrap_or(0);
+            let sword = sword_at(&self.last_swords, self.devices.len()).into();
             self.devices.push(device);
             self.seats.push(Seat {
                 head,
+                sword,
+                pick: Pick::default(),
                 // Straight up, until the stick says something else.
                 aim: sim::AIM_STEPS / 4,
                 given: 0,
@@ -85,13 +114,55 @@ impl Seats {
 
     /// Changes the head of whoever plays with this device, by so many places.
     /// Says whether anybody does.
-    pub fn change_head(&mut self, device: Device, by: isize) -> bool {
+    fn change_head(&mut self, device: Device, by: isize) -> bool {
         let Some(player) = self.devices.iter().position(|other| *other == device) else {
             return false;
         };
         let head = &mut self.seats[player].head;
         *head = head.saturating_add_signed(HEADS.len() as isize + by) % HEADS.len();
         true
+    }
+
+    /// Changes the sword of whoever plays with this device, like `change_head`.
+    fn change_sword(&mut self, player: usize, by: isize, choices: &Choices) {
+        let sword = &mut self.seats[player].sword;
+        if let Some(next) = choices.next_sword(sword, by) {
+            *sword = next.id.clone();
+        }
+    }
+
+    /// Someone who sits here pushes the stick or presses an arrow. Says whether
+    /// that device has a seat.
+    pub fn push(&mut self, device: Device, to: Push, choices: &Choices) -> bool {
+        let Some(player) = self.devices.iter().position(|other| *other == device) else {
+            return false;
+        };
+        let seat = &mut self.seats[player];
+        match (to, seat.pick) {
+            (Push::Up | Push::Down, pick) => {
+                seat.pick = if pick == Pick::Head { Pick::Sword } else { Pick::Head };
+            }
+            (Push::Sideways(by), Pick::Head) => {
+                self.change_head(device, by);
+            }
+            (Push::Sideways(by), Pick::Sword) => self.change_sword(player, by, choices),
+        }
+        true
+    }
+
+    /// What every player changes right now.
+    pub fn picking(&self) -> Vec<Pick> {
+        self.seats.iter().map(|seat| seat.pick).collect()
+    }
+
+    /// The sword of every seat, by its name in the feel file. Seats that nobody
+    /// has keep the one from the last match.
+    pub fn swords(&self) -> Vec<String> {
+        let sword = |seat: usize| match self.seats.get(seat) {
+            Some(seat) => seat.sword.clone(),
+            None => sword_at(&self.last_swords, seat).into(),
+        };
+        (0..MOST_PLAYERS).map(sword).collect()
     }
 
     /// The head of every player, as places in `HEADS`.

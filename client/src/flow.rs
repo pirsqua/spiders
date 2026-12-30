@@ -2,11 +2,12 @@
 //! the menu, and follows what happens online.
 
 use crate::address::Address;
-use crate::controls::{Device, Seats};
+use crate::controls::{Device, Pick, Push, Seats};
 use crate::couch;
 use crate::hands::{Hands, Knob};
 use crate::menu::{Goal, Item, Menu, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
+use crate::picks::Picks;
 use crate::watch::Watching;
 use crate::{Clock, Options, Session, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
@@ -24,6 +25,10 @@ const TIME_TO_JOIN: f32 = 0.6;
 /// When a match ends or a lobby opens by itself, people still press the buttons
 /// that they've just played with. Those don't count for this long, in seconds.
 const TIME_TO_LOOK: f32 = 1.0;
+
+/// The map is there right after everyone said "go on". Somebody else's press for
+/// that doesn't begin the match, for this long, in seconds.
+const TIME_FOR_MAP: f32 = 0.4;
 
 /// Carries out what people press, and lets the menu answer with a sound.
 pub fn use_menu(
@@ -48,14 +53,16 @@ struct Answer {
     screen: Screen,
     seats: usize,
     /// What's lit, written, picked or turned up.
-    small: (Option<Item>, String, String, u8, Vec<usize>),
+    small: (Option<Item>, String, String, u8),
+    picks: (Vec<usize>, Vec<String>, Vec<Pick>),
 }
 
 impl Answer {
     fn new(menu: &Menu, seats: &Seats) -> Self {
         let texts = (menu.name.clone(), menu.address.clone());
-        let small = (menu.lit(), texts.0, texts.1, menu.volume, seats.heads());
-        Answer { screen: menu.screen().clone(), seats: seats.devices.len(), small }
+        let small = (menu.lit(), texts.0, texts.1, menu.volume);
+        let picks = (seats.heads(), seats.swords(), seats.picking());
+        Answer { screen: menu.screen().clone(), seats: seats.devices.len(), small, picks }
     }
 
     /// Only for what somebody did. When a screen comes up by itself, it's silent.
@@ -106,7 +113,7 @@ fn follow_presses(
         follow_match(session, seats, &presses, &knobs, interrupted);
         return presses.into_iter().map(|(_, press)| press).collect();
     }
-    if is_joining(&before) {
+    if is_joining(&before) || before == Screen::Map {
         seats.forget_lost();
     }
     let pressed = presses.iter().map(|(_, press)| press.clone()).collect();
@@ -128,6 +135,9 @@ fn follow_presses(
                 exit.write(AppExit::Success);
             }
             Some(order) => carry_out(order, session, seats),
+        }
+        if before == Screen::JoinHere && *session.menu.screen() == Screen::Map {
+            session.screen_for = TIME_TO_LOOK - TIME_FOR_MAP;
         }
         // Whoever goes back starts over, also with who plays.
         if is_joining(&before) && matches!(session.menu.screen(), Screen::Start | Screen::Form(_)) {
@@ -155,7 +165,15 @@ fn joins_or_leaves(
     device: Device,
     press: &Press,
 ) -> bool {
+    let is_here = *session.menu.screen() == Screen::JoinHere;
+    // Up and down are for a player's own picks. So the light may still be where the
+    // mouse left it, and that's not what they mean.
+    let goes_on = matches!(press, Press::Confirm { .. } | Press::Start);
+    if is_here && goes_on && seats.devices.contains(&device) {
+        session.menu.press(Press::Point(0));
+    }
     let is_lit = matches!(session.menu.lit(), Some(Item::Connect | Item::StartHere));
+    let choices = &session.menu.choices;
     match press {
         Press::Confirm { .. } | Press::Start if is_lit => {
             let joins = seats.take(device);
@@ -166,8 +184,10 @@ fn joins_or_leaves(
         }
         Press::Back => seats.leave(device),
         // Online, the others wouldn't know about it.
-        Press::Left if *session.menu.screen() == Screen::JoinHere => seats.change_head(device, -1),
-        Press::Right if *session.menu.screen() == Screen::JoinHere => seats.change_head(device, 1),
+        Press::Up if is_here => seats.push(device, Push::Up, choices),
+        Press::Down if is_here => seats.push(device, Push::Down, choices),
+        Press::Left if is_here => seats.push(device, Push::Sideways(-1), choices),
+        Press::Right if is_here => seats.push(device, Push::Sideways(1), choices),
         _ => false,
     }
 }
@@ -220,6 +240,10 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
             session.menu.note = Some("Press A on a gamepad, or Space, to say who plays.".into());
         }
         Order::PlayHere | Order::Restart => play_here(session, seats),
+        Order::PickAgain => {
+            show_a_fight(session);
+            session.menu.show(Screen::JoinHere);
+        }
         Order::OneMore => {
             if let Some(device) = seats.newcomer.take() {
                 seats.take(device);
@@ -227,7 +251,10 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
             play_here(session, seats);
         }
         Order::GoOn => couch::go_on(session),
-        Order::Connect(goal) => connect_from_menu(session, goal, seats.devices.len()),
+        Order::Connect(goal) => {
+            session.picks.swords = seats.swords();
+            connect_from_menu(session, goal, seats.devices.len());
+        }
         Order::StartMatch => {
             if let Some(online) = &mut session.online {
                 online.start_match();
@@ -247,9 +274,22 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
 
 /// Begins a match on this screen, with everyone who has a seat.
 fn play_here(session: &mut Session, seats: &mut Seats) {
+    let players = seats.devices.len();
+    if let Some(map) = session.menu.choices.maps.get(session.menu.map) {
+        if players > map.most_players {
+            let note = format!("Only {} can start there.", map.most_players);
+            session.menu.note = Some(note);
+            return;
+        }
+        session.picks = Picks { map: map.id.clone(), swords: seats.swords() };
+        seats.last_swords = session.picks.swords.clone();
+        if let Some(remembered) = &mut session.remembered {
+            remembered.keep_picks(&session.picks);
+        }
+    }
     session.game.paused = false;
     // Someone who plays alone gets a second spider to practice on.
-    restart(session, seats.devices.len().max(TO_START_WITH));
+    restart(session, players.max(TO_START_WITH));
     session.menu.show(Screen::Closed);
     // Buttons that are still down belong to the last match, or to the menu.
     seats.let_go();
@@ -284,14 +324,17 @@ pub fn watch(session: &mut Session, path: &Path) {
 fn leave(session: &mut Session, seats: &mut Seats) {
     match session.online.take() {
         Some(mut online) => online.leave(),
-        None => {
-            session.game.paused = false;
-            session.game.slow_motion = false;
-            restart(session, TO_START_WITH);
-        }
+        None => show_a_fight(session),
     }
     seats.clear();
     session.menu.show(Screen::Start);
+}
+
+/// The one between nobody that goes on behind the menu.
+fn show_a_fight(session: &mut Session) {
+    session.game.paused = false;
+    session.game.slow_motion = false;
+    restart(session, TO_START_WITH);
 }
 
 /// Opens or joins a match with what's in the menu.
@@ -311,7 +354,11 @@ pub fn connect_from_menu(session: &mut Session, goal: Goal, players: usize) {
     if let Some(remembered) = &mut session.remembered {
         remembered.keep(&name, &session.menu.address);
     }
-    connect(session, Plan { how, name, players, seed: 0, again: false, settings: default() });
+    let picks = session.picks.clone();
+    connect(
+        session,
+        Plan { how, name, players, picks, seed: 0, again: false, settings: default() },
+    );
 }
 
 /// The same again: the opener opens, the others join, and all of them meet in

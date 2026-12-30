@@ -40,11 +40,6 @@ fn nobody_starts_in_reach_of_a_blade() {
     ];
     for map in ["bridge", "first"] {
         for mix in mixes {
-            // The small old room has places only 8.6 meters apart, and the long
-            // sword reaches 7.6 from its spider. It's meant for the big map.
-            if map == "first" && mix.contains(&"long") {
-                continue;
-            }
             for seed in 1..=6 {
                 nobody_starts_in_reach_on(map, mix, seed);
             }
@@ -90,9 +85,13 @@ fn nobody_starts_in_reach_on(map: &str, spiders: &[&str], seed: u64) {
 /// Everyone starts on their feet, also on an uneven island.
 #[test]
 fn everybody_starts_with_the_legs_on_something() {
-    for (map, sword) in
-        [("bridge", "basic"), ("bridge", "long"), ("bridge", "short"), ("first", "basic")]
-    {
+    for (map, sword) in [
+        ("bridge", "basic"),
+        ("bridge", "long"),
+        ("bridge", "short"),
+        ("first", "basic"),
+        ("first", "long"),
+    ] {
         let mut config = config(map, 8, 3);
         config.players.iter_mut().for_each(|player| player.spider = sword.into());
         let mut sim = Sim::new(&config, &live()).unwrap();

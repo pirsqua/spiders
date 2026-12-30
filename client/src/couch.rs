@@ -36,7 +36,8 @@ pub fn follow(
         let can_be_skipped = is_over && session.over_for > RESULT_AT_LEAST;
         match knob {
             Knob::Start if can_be_skipped => return Some(Order::Restart),
-            Knob::Menu | Knob::Back if can_be_skipped => return Some(Order::Leave),
+            // From there, the same button leads on to the menu.
+            Knob::Menu | Knob::Back if can_be_skipped => return Some(Order::PickAgain),
             _ if is_over => {}
             Knob::Start | Knob::Menu => {
                 pause(session);

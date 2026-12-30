@@ -279,17 +279,17 @@ Level and feel hang together: a web needs 14 bw to get fast, a fall needs 5, and
 - **It works with other blades, too.** With one that's 25% shorter and three times as fast, or one that's 25% longer, all places to start stay about as fair, and bots meet as often as before or more.
 - **An uneven island** is a few boxes that overlap. Where two go on into each other, their upper corners meet. The sim only knows boxes, so nothing in it had to change.
 - **The floor is a setting of the map.** `floor = "open"` takes it away, and whoever falls out is knocked out, like in SpiderHeck. For bots that added nothing, and 15% of the rounds of two ended by accident, so it's `"solid"` for now.
-- `client --map first` plays on the small map, and `{"do":"start","map":"first"}` does it for a script.
+- `client --map first` starts with the small map picked, and `{"do":"start","map":"first"}` does it for a script.
 
 ### Three swords
 
 Asked for on 29 December: one a quarter shorter and three times as fast in blue, the regular one in green, and one a quarter longer in red. They are in `data/feel.toml` under `[sword.short]` and `[sword.long]`, as changes to `[blade]`, so all feel values stay in one file. A spider file says which one it holds (`sword = "long"`), and `spiders/short.toml` and `spiders/long.toml` are the basic spider with those. The sim only sees the values. `Sim::swords` names each player's sword for the drawing.
 
-- **Who gets which:** by seat on each computer, regular, long, short, long, so two players get the pair that bots find fair. `client --swords short,regular` chooses for the players on that computer, and online every computer brings its own. `{"do":"start","swords":["short","long"]}` does it for a script; there, seats without a name get the regular one. There's no menu for it yet.
+- **Who gets which:** everybody picks one where they join (section 10). The first time, seats begin with regular, long, short, long, so two players get the pair that bots find fair. `client --swords short,regular` picks for the players on that computer, and online every computer brings its own. `{"do":"start","swords":["short","long"]}` does it for a script; there, seats without a name get the regular one.
 - **The long one costs weight, not speed.** Bots tested it on the big map (`spiders/notes/swords` in the project files). At full speed it wins 67% against the regular one, and slower turning alone hardly helps: a third of the speed still wins 55%. A thinner blade, a weaker leap, a slower charge or softer hits each leave it at 62 to 67%. Three times as heavy and with `strength` 60 instead of 105, it wins 48 to 52%: the weight makes a half turn take 0.58 s, it pulls its spider around, and it gives way in a clash. Bots mostly point a sword and close in, so reach counts for more than speed.
 - **The short one is fast on purpose.** At three times the speed it wins 63% for bots, because their thumbs keep up with it. People's don't, so it starts there. Turning that fast takes `strength` 647, which also bats other blades away.
 - **Colors:** the blade, its light and the ends of the legs are the sword's color, and the body is the player's.
-- **The small map** has places to start only 8.6 m apart, and the long sword reaches 7.6 m, so it's meant for the big one. `sim/tests/start.rs` checks every mix on the big map.
+- **Every sword works on every map**, so there's no rule about it to learn. The long sword reaches 7.6 m, and on the small map two places to start were only 8.6 m apart. They moved, and now it's 9.5 m. `sim/tests/start.rs` checks every mix on both maps. The long one isn't stronger in the small room: against the regular one, the game's own bots win 45% with it there and 47% on the big map (about 380 rounds each).
 - **Old replays** still play: their files have no swords, and every spider in them holds the regular one.
 
 ### Where the camera's numbers come from
@@ -551,11 +551,15 @@ The menu has six entries: play here, open, join, watch a replay, the volume, qui
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
-- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address and the volume in `online.txt`, next to `data`.
+- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, the map and the swords in `online.txt`, next to `data`.
+- `picks.rs` knows what there is to pick from. It asks the data files, so a new sword or map shows up in the menu by itself.
 
 How it behaves, and why:
 
 - **Whoever joins gets a place with a big head** in their color, and all four places stand side by side. A free one says what to press. In the lobby it's the same picture with everyone's name.
+- **Everybody picks at the same time**, each with their own stick or arrows, on their own place: a sword or a head with left and right, and up and down go from one to the other. The sword comes first, because it changes the fight. It's drawn in its color and as long as it is next to the others. So on this screen no stick moves the light, and A always means "go on".
+- **The map is a screen of its own** after that, because it's for all of them, and anybody may pick it. The drawings all have the same scale, so the small map looks small. For 0.4 seconds nothing there begins a match, because two people often say "go on" at once.
+- **A rematch keeps everything.** Other swords or another map are one step away, from the pause and after a match, and nobody has to join again.
 - **Typing an address:** numbers or a name, with an optional port. The usual one is 7777. Names like the ones Tailscale gives out are looked up on the side, because that can take seconds. IPv6 isn't supported.
 - **Without a keyboard**, a gamepad gets keys on the screen, digits for the address and letters for the name.
 - **Own addresses:** Rust can't list network cards. Instead the system is asked which address it would use to reach the internet, and which one to reach Tailscale. Nothing is sent for that.

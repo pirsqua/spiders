@@ -1,7 +1,8 @@
 # The short sword, in blue. Its values are in feel.toml under [sword.short].
 # Everything else is as in basic.toml, which holds the regular one.
 
-name = "Basic"
+name = "Short"
+good_at = "fastest"          # what the menu says about it
 weapon = "blade"
 sword = "short"
 body_color = "#2b2d42"

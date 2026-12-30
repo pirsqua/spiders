@@ -144,6 +144,7 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
         ],
         Screen::Keypad | Screen::Letters(_) => vec![choose, ok("write"), back("back")],
         Screen::Replays => vec![choose, ok("watch"), back("back")],
+        Screen::Map => vec![choose, ok("fight here"), back("back")],
         Screen::JoinHere | Screen::Players(_) => {
             vec![hint([tool.either("Space", "A")], "go on"), back("leave")]
         }
@@ -157,10 +158,10 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
     }
 }
 
-/// How a player gets another head.
-pub fn change_head(tool: Tool) -> Hint {
+/// How a player gets another sword or head.
+pub fn change_picks(tool: Tool) -> Hint {
     let turn = if tool.is_gamepad() { Button::Stick("L") } else { Button::Key("Arrows") };
-    hint([turn], "other head")
+    hint([turn], "sword and head")
 }
 
 /// How somebody who isn't playing yet gets in. There's only one keyboard, so once
@@ -247,7 +248,8 @@ pub fn tools(seats: &Seats, pads: &Query<&Gamepad>) -> Vec<Tool> {
 
 /// When a match on this computer is won.
 pub fn after_match(tool: Tool) -> Vec<Hint> {
-    vec![hint([tool.either("Enter", "Start")], "again"), hint([tool.either("Esc", "B")], "menu")]
+    let again = hint([tool.either("Enter", "Start")], "again");
+    vec![again, hint([tool.either("Esc", "B")], "swords and map")]
 }
 
 /// When an online match is over.

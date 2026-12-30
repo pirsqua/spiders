@@ -261,7 +261,7 @@ mod tests {
         }
         assert_eq!(at(Vec2::new(18.5, 0.0)), WALL);
         assert_eq!(at(Vec2::new(-6.0, 7.0)), AIR);
-        assert_eq!((at(Vec2::new(-5.0, 7.0)), at(Vec2::new(0.0, 3.0))), (LINE, MIDDLE));
+        assert_eq!((at(Vec2::new(-10.0, 7.0)), at(Vec2::new(0.0, 3.0))), (LINE, MIDDLE));
     }
 
     #[test]

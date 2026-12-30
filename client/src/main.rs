@@ -28,6 +28,7 @@ mod menu_screen;
 mod neon;
 mod online;
 mod paint;
+mod picks;
 mod pretend;
 mod ready;
 mod recording;
@@ -64,6 +65,7 @@ use look::{READ, SMALL, plain, spawn_letters};
 use menu::{Goal, Menu, Screen};
 use neon::{Eye, NeonPlugin};
 use online::{Online, Plan};
+use picks::{Choices, Picks};
 use recording::Recording;
 use remembered::Remembered;
 use script::{SaveResult, Script};
@@ -91,6 +93,9 @@ struct Session {
     tool: Tool,
     /// From the lobby until everyone is back in the menu.
     online: Option<Online>,
+    /// The map and the swords of the match on this computer. From the menu they
+    /// change with the next match.
+    picks: Picks,
     /// How to get into the last online match again.
     plan: Option<Plan>,
     /// The replay that's on the screen, instead of a match.
@@ -184,8 +189,9 @@ impl Session {
 ///
 /// `--replay file` shows a replay.
 ///
-/// `--swords short,regular,long` gives the players on this computer these
-/// swords, in seat order. Without it, seats get regular, long, short, long.
+/// `--map first` and `--swords short,regular,long` pick the map, and the swords of
+/// the players on this computer in seat order. Without them it's what was picked
+/// last. In the menu, both can still change.
 ///
 /// `--control` takes commands from a script through standard input and answers
 /// through standard output (see `script.rs`). Nothing else turns that on.
@@ -203,6 +209,8 @@ struct Options {
     replay: Option<String>,
     pictures: Vec<(String, f32)>,
     seed: Option<u64>,
+    map: Option<String>,
+    swords: Option<Vec<String>>,
     film: Option<Film>,
     control: bool,
 }
@@ -337,9 +345,11 @@ fn main() {
 /// Everything that decides what happens, without anything to look at. Tests run
 /// the same (see `evening.rs`).
 fn add_rules(app: &mut App, session: Session, options: Options) {
+    let mut seats = Seats::default();
+    seats.last_swords = session.picks.swords.clone();
     app.insert_resource(session)
         .insert_resource(options)
-        .init_resource::<Seats>()
+        .insert_resource(seats)
         .init_resource::<Clock>()
         .add_systems(Update, speaker::listen.after(flow::use_menu))
         // The menu comes last, so the press that closes it isn't a jump as well.
@@ -354,13 +364,23 @@ fn start(options: &Options) -> Result<Session, String> {
     let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let seed = options.seed.unwrap_or(clock.map_or(1, |time| time.as_secs()));
     let players = options.players.unwrap_or(2);
-    let game = Game::new(data, players, seed).map_err(|error| error.to_string())?;
     let remembered = Remembered::read(folder.beside("online.txt"));
+    let mut picks = remembered.picks.clone().fit(&data);
+    if let Some(map) = &options.map {
+        picks.map = map.clone();
+    }
+    if let Some(swords) = &options.swords {
+        picks.swords = swords.clone();
+    }
+    let choices = Choices::new(&data);
+    let game = Game::new(data, &picks.config(players, seed)).map_err(|error| error.to_string())?;
     let name = options.name.as_ref().unwrap_or(&remembered.name);
     let address = options.join.as_ref().unwrap_or(&remembered.address);
     let mut menu = Menu::new(name, address);
     menu.port = options.open.unwrap_or(menu.port);
     menu.volume = remembered.volume;
+    menu.offer(choices);
+    menu.pick_map(&picks.map);
     match options.goal() {
         Some(goal) => menu.show(Screen::Players(goal)),
         None if options.skip_menu() => menu.show(Screen::Closed),
@@ -375,6 +395,7 @@ fn start(options: &Options) -> Result<Session, String> {
         screen_for: f32::INFINITY,
         tool: Tool::default(),
         online: None,
+        picks,
         plan: None,
         watching: None,
         remembered: (!has_options).then_some(remembered),
@@ -429,8 +450,8 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
             }
             "--join" => options.join = Some(words.next().unwrap_or_default()),
             "--name" => options.name = words.next(),
-            "--map" => game::choose_map(words.next().unwrap_or_default()),
-            "--swords" => game::choose_swords(&words.next().unwrap_or_default()),
+            "--map" => options.map = words.next(),
+            "--swords" => options.swords = words.next().map(|names| picks::read_swords(&names)),
             "--replay" => options.replay = Some(words.next().unwrap_or_default()),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());
@@ -559,7 +580,7 @@ fn restart(session: &mut Session, players: usize) {
     }
     session.seed += 1;
     session.over_for = 0.0;
-    if let Err(error) = session.game.restart(players, session.seed) {
+    if let Err(error) = session.game.restart(&session.picks.config(players, session.seed)) {
         session.problem = Some(error.to_string());
     }
     session.clear_stage();
@@ -621,6 +642,9 @@ fn reload_files(session: &mut Session) {
         loaded.and_then(|data| session.game.reload(data).map_err(|error| error.to_string()));
     // After a mistake the old values stay.
     session.problem = applied.err();
+    if session.problem.is_none() {
+        session.menu.offer(Choices::new(session.game.data()));
+    }
 }
 
 /// Reads the controls and moves the match forward.

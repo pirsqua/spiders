@@ -30,10 +30,22 @@ minutes.
 The first time takes several minutes, because it builds the graphics engine.
 After that it starts in a few seconds.
 
-The menu works with a gamepad, the arrow keys and Enter, or the mouse. Pick **Play on
-this screen**, then everyone who plays presses A, or Space on the keyboard, and gets
-a color. One more press starts the match. Alone, you get a second spider that stands
-still, to practice on.
+The menu works with a gamepad, the arrow keys and Enter, or the mouse. Pick **Play
+here**, then everyone who plays presses A, or Space on the keyboard, and gets a color.
+
+Everyone picks a sword with their own stick or arrows: left and right for the next
+one, up and down to change the head instead.
+
+| Sword | Color | Length | Good at |
+|---|---|---|---|
+| Short | blue | 3.6 m | turns three times as fast |
+| Regular | green | 4.8 m | a bit of everything |
+| Extra long | red | 6 m | reaches furthest, but it's heavy |
+
+One more press leads to the maps, and another one starts the match. Alone, you get a
+second spider that stands still, to practice on. The game remembers the map and the
+swords, and **Swords and map** in the pause menu, or B after a match, leads back to
+them with the same players.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
@@ -151,8 +163,9 @@ plays one frame, T is slow motion and R begins a new match. F1 turns them off ag
 Online, a change counts from the next match on, and everyone needs the same file.
 
 `data/maps/bridge.toml` works too. A changed map shows up in the next round, or
-right away with R or **Start over** in the pause menu. There's a second, smaller map:
-start the game with `--map first` to play on it. Online, whoever opens the match picks.
+right away with R or **Start over** in the pause menu. Every file in that folder is a
+map in the menu, with a small drawing of it. What the menu says about a map or a sword
+is `good_for` in its file, and `good_at` in the one in `data/spiders`.
 
 ## Let a script or an agent play
 

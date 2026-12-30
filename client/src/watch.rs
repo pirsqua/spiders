@@ -275,7 +275,7 @@ pub mod tests {
     use super::*;
     use crate::bot_inputs;
     use crate::files::DataFolder;
-    use crate::game::versus;
+    use crate::picks::Picks;
     use sim::{About, EventKind, Origin, Recorder};
 
     const FRAMES: u32 = 2400;
@@ -283,7 +283,7 @@ pub mod tests {
     /// A fight between two that play on their own.
     pub fn watching() -> Watching {
         let data = DataFolder::find().unwrap().read().unwrap();
-        let mut sim = Sim::new(&versus(2, 3), &data).unwrap();
+        let mut sim = Sim::new(&Picks::default().config(2, 3), &data).unwrap();
         let about =
             About { origin: Origin::here(), began: 0, names: vec!["".into(), "Bo\n".into()] };
         let mut recorder = Recorder::new(about, sim.config(), &data).unwrap();

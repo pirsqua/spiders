@@ -4,7 +4,7 @@
 
 use crate::paint::{Ink, Painter};
 use crate::scenery::Tie;
-use crate::veil::Veils;
+use crate::tunnel::Tunnels;
 use crate::walls::Walls;
 use sim::{SolidView, Vec2};
 
@@ -18,7 +18,7 @@ const APART: f32 = 5.0;
 const HALF: f32 = 0.26;
 
 /// Where each girder begins, on top of an island, and where it ends.
-pub fn hang(walls: &Walls, veils: &Veils, room: Vec2) -> Vec<[Vec2; 2]> {
+pub fn hang(walls: &Walls, tunnels: &Tunnels, room: Vec2) -> Vec<[Vec2; 2]> {
     let mut girders: Vec<[Vec2; 2]> = Vec::new();
     for solid in &walls.solids {
         let inside = solid.at.abs().cmplt(room / 2.0).all();
@@ -30,7 +30,7 @@ pub fn hang(walls: &Walls, veils: &Veils, room: Vec2) -> Vec<[Vec2; 2]> {
             let start = top(solid, place);
             // The box may be hidden inside its island, or its neighbor hangs already.
             let is_taken = girders.iter().any(|[from, _]| from.distance(start) < APART);
-            let is_free = |at: Vec2| walls.surface_around(at).is_none() && !veils.holds(at);
+            let is_free = |at: Vec2| walls.surface_around(at).is_none() && !tunnels.holds(at);
             if is_taken || !is_free(start + Vec2::Y * 0.1) {
                 continue;
             }
@@ -104,12 +104,12 @@ mod tests {
         let ceiling = solid(Vec2::new(0.0, 11.0), Vec2::new(20.0, 1.0));
         let island = solid(Vec2::ZERO, Vec2::new(6.0, 1.0));
         let small = solid(Vec2::new(12.0, 0.0), Vec2::new(1.0, 1.0));
-        let girders = hang(&Walls::new(&[ceiling, island, small], room), &Veils::default(), room);
+        let girders = hang(&Walls::new(&[ceiling, island, small], room), &Tunnels::default(), room);
         assert_eq!(girders.len(), 2, "{girders:?}");
         for [from, to] in girders {
             assert!((0.8..1.0).contains(&from.y) && (10.0..10.4).contains(&to.y), "{from} {to}");
         }
         // With nothing above, nothing hangs.
-        assert!(hang(&Walls::new(&[island], room), &Veils::default(), room).is_empty());
+        assert!(hang(&Walls::new(&[island], room), &Tunnels::default(), room).is_empty());
     }
 }

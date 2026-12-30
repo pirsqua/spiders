@@ -147,14 +147,14 @@ mod tests {
     }
 
     #[test]
-    fn there_are_three_swords_and_three_maps() {
+    fn there_are_three_swords_and_two_maps() {
         let choices = Choices::new(&data());
         let swords: Vec<&str> = choices.swords.iter().map(|sword| sword.name.as_str()).collect();
         assert_eq!(swords, ["Short", "Regular", "Extra long"]);
         assert!(choices.swords.iter().all(|sword| !sword.good_at.is_empty()));
         assert!(choices.maps.iter().all(|map| !map.good_for.is_empty() && map.most_players >= 4));
         let maps: Vec<&str> = choices.maps.iter().map(|map| map.id.as_str()).collect();
-        assert_eq!(maps, ["bridge", "first", "switchback"]);
+        assert_eq!(maps, ["bridge", "switchback"]);
         assert_eq!(choices.map_number(MAP), Some(0));
         let next = |id, by| choices.next_sword(id, by).unwrap().id.as_str();
         assert_eq!(
@@ -166,12 +166,16 @@ mod tests {
     #[test]
     fn a_match_gets_what_was_picked() {
         let data = data();
-        let picks = Picks { map: "first".into(), swords: read_swords(" long , short,") };
+        let picks = Picks { map: "switchback".into(), swords: read_swords(" long , short,") };
         let config = picks.config(3, 5);
         let spiders: Vec<&str> = config.players.iter().map(|it| it.spider.as_str()).collect();
-        assert_eq!((config.map.as_str(), &spiders[..]), ("first", &["long", "short", "long"][..]));
+        assert_eq!(
+            (config.map.as_str(), &spiders[..]),
+            ("switchback", &["long", "short", "long"][..])
+        );
         assert_eq!(picks.clone().fit(&data), picks);
-        let gone = Picks { map: "moon".into(), swords: read_swords("spoon,spoon,long") };
+        // This map was there once, and files still remember it.
+        let gone = Picks { map: "first".into(), swords: read_swords("spoon,spoon,long") };
         let fits = gone.fit(&data);
         assert_eq!((fits.map.as_str(), fits.sword(0), fits.sword(1)), (MAP, "regular", "long"));
         assert_eq!(Picks { swords: Vec::new(), ..fits }.sword(2), "short");

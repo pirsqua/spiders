@@ -3,7 +3,7 @@
 
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
-use crate::veil::Veils;
+use crate::tunnel::Tunnels;
 use crate::walls::Walls;
 use sim::Vec2;
 
@@ -24,7 +24,12 @@ impl Lamp {
     /// One lamp for a short platform and two for a long one. Slopes and the
     /// outer walls have none, and a tunnel has its own. `inks` are for a short platform
     /// and for a long one.
-    pub fn under_platforms(walls: &Walls, veils: &Veils, room: Vec2, inks: [Ink; 2]) -> Vec<Lamp> {
+    pub fn under_platforms(
+        walls: &Walls,
+        tunnels: &Tunnels,
+        room: Vec2,
+        inks: [Ink; 2],
+    ) -> Vec<Lamp> {
         let mut lamps = Vec::new();
         for solid in &walls.solids {
             let inside = solid.at.abs().cmplt(room / 2.0).all();
@@ -44,7 +49,7 @@ impl Lamp {
                 let front = at - up * 0.1;
                 let is_free = front.abs().cmplt(room / 2.0).all()
                     && walls.surface_around(front).is_none()
-                    && !veils.holds(front);
+                    && !tunnels.holds(front);
                 if is_free {
                     let lean = 0.32 * place.signum();
                     lamps.push(Lamp { at, angle: lean - 1.571, ink });
@@ -52,6 +57,11 @@ impl Lamp {
             }
         }
         lamps
+    }
+
+    /// One that hangs right here and shines straight down.
+    pub fn down(at: Vec2, ink: Ink) -> Lamp {
+        Lamp { at, angle: -1.571, ink }
     }
 
     pub fn light(&self) -> Light {
@@ -101,7 +111,7 @@ mod tests {
         let room = Vec2::new(36.0, 20.0);
         let lamps = Lamp::under_platforms(
             &Walls::new(&solids, room),
-            &Veils::default(),
+            &Tunnels::default(),
             room,
             [Ink::default(); 2],
         );

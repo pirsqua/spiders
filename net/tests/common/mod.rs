@@ -58,7 +58,7 @@ pub fn holding(spiders: &[&str]) -> Vec<PlayerSetup> {
     spiders.iter().map(|spider| PlayerSetup { spider: spider.to_string() }).collect()
 }
 
-/// The real feel file and all three swords, on the small map.
+/// The real feel file and all three swords, and a small map just for tests.
 pub fn sword_data() -> GameData {
     GameData::from_files(&[
         ("feel.toml", include_str!("../../../data/feel.toml")),
@@ -66,7 +66,7 @@ pub fn sword_data() -> GameData {
         ("spiders/short.toml", include_str!("../../../data/spiders/short.toml")),
         ("spiders/long.toml", include_str!("../../../data/spiders/long.toml")),
         ("weapons/blade.toml", include_str!("../../../data/weapons/blade.toml")),
-        ("maps/first.toml", include_str!("../../../data/maps/first.toml")),
+        ("maps/first.toml", include_str!("../../../sim/tests/fixtures/map.toml")),
         ("maps/bridge.toml", include_str!("../../../data/maps/bridge.toml")),
         ("maps/switchback.toml", include_str!("../../../data/maps/switchback.toml")),
     ])

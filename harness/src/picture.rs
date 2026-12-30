@@ -233,6 +233,10 @@ mod tests {
 
     fn sim() -> Sim {
         let data = crate::data::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../data").as_ref());
+        let mut files = data.unwrap().files;
+        let map = include_str!("../../sim/tests/fixtures/map.toml");
+        files.push(("maps/first.toml".into(), map.into()));
+        let data = sim::GameData::from_files(&files);
         let players = vec![PlayerSetup { spider: "basic".into() }; 3];
         let config = MatchConfig { seed: 1, mode: Mode::Versus, map: "first".into(), players };
         Sim::new(&config, &data.unwrap()).unwrap()

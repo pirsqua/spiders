@@ -579,7 +579,7 @@ mod tests {
         // One more kind of spider is enough of a difference.
         let other = GameData::from_files(&[
             ("feel.toml", include_str!("../../data/feel.toml")),
-            ("maps/first.toml", include_str!("../../data/maps/first.toml")),
+            ("maps/bridge.toml", include_str!("../../data/maps/bridge.toml")),
             ("spiders/basic.toml", SPIDER),
             ("spiders/other.toml", SPIDER),
             ("weapons/blade.toml", include_str!("../../data/weapons/blade.toml")),

@@ -8,7 +8,7 @@
 # spiders, as big as the Broken Bridge.
 
 name = "Switchback"
-good_for = "big, definitely no tunnels"   # what the menu says about it
+good_for = "big, with two tunnels"   # what the menu says about it
 look = "pass"                    # what's behind it (client/src/scenery.rs)
 room = [78.00, 44.40]
 floor = "solid"                  # or "open": then falling out is a knockout
@@ -21,7 +21,7 @@ spawns = [
 
 # The tunnels are gaps between the solids below, and spiders go through them like
 # through any other gap. These lines only tell the drawing where they are, so that it
-# can fill them with rock until somebody comes near (client/src/veil.rs).
+# knows what to put behind them (client/src/tunnel.rs).
 # A width, and the line along the middle from one way in to the other, in meters.
 [[tunnel]]
 width = 3.00

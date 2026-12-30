@@ -13,7 +13,6 @@ use bevy::asset::RenderAssetUsages;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use std::f32::consts::TAU;
 
 /// What to paint. All of it is white, so `ImageNode` can give it any color. Only
 /// titles and swords have colors of their own.
@@ -49,9 +48,6 @@ pub struct Sketch {
     /// of a degree.
     solids: Vec<([i32; 4], i32)>,
     has_floor: bool,
-    /// Ways through the rock that this drawing doesn't tell about: how wide, and the
-    /// line along the middle.
-    tunnels: Vec<(i32, Vec<[i32; 2]>)>,
 }
 
 impl Sketch {
@@ -60,14 +56,10 @@ impl Sketch {
         let solid = |it: &sim::Solid| {
             ([it.at.x, it.at.y, it.size.x, it.size.y].map(whole), whole(it.angle))
         };
-        let tunnel = |it: &sim::Tunnel| {
-            (whole(it.width), it.line.iter().map(|at| [at.x, at.y].map(whole)).collect())
-        };
         Sketch {
             room: [map.room.x, map.room.y].map(whole),
             solids: map.solids.iter().map(solid).collect(),
             has_floor: map.floor == sim::Floor::Solid,
-            tunnels: map.tunnels.iter().map(tunnel).collect(),
         }
     }
 
@@ -280,32 +272,6 @@ fn sword(size: UVec2, ink: Ink) -> Image {
     sheet.image()
 }
 
-const ROCK: Ink = Ink(0.004, 0.003, 0.010, 1.0);
-
-/// What fills a tunnel, except for this much at both ends. A row of dots along a line,
-/// so close to each other that they make one shape.
-fn plug(line: &[Vec2], half: f32, ends: f32) -> Vec<Shape> {
-    let long: f32 = line.windows(2).map(|two| two[0].distance(two[1])).sum();
-    let mut dots = Vec::new();
-    let mut so_far = 0.0;
-    for two in line.windows(2) {
-        let far = two[0].distance(two[1]);
-        let steps = (far / (half * 0.4)).ceil().max(1.0) as i32;
-        for i in 0..=steps {
-            let share = i as f32 / steps as f32;
-            let along = so_far + far * share;
-            if along < ends + half || along > long - ends - half {
-                continue;
-            }
-            let at = two[0].lerp(two[1], share);
-            let round = (0..16).map(|i| at + towards(i as f32 / 16.0 * -TAU) * half);
-            dots.push(vec![round.collect()]);
-        }
-        so_far += far;
-    }
-    dots
-}
-
 /// Black rocks with a bright edge, in a room with bright walls.
 fn map_from_afar(size: UVec2, map: &Sketch) -> Image {
     let edge = (size.y as f32 / 90.0).max(1.5);
@@ -338,14 +304,7 @@ fn map_from_afar(size: UVec2, map: &Sketch) -> Image {
     let air = [bar(Vec2::ZERO, all)];
     sheet.lay(&covered(size, &air), |up| Ink(0.030, 0.022, 0.075, 1.0).bright(0.5 + up));
     sheet.lay(&covered(size, &grown(&solids, edge)), |_| Ink(1.0, 1.0, 1.0, 1.0));
-    sheet.lay(&covered(size, &solids), |_| ROCK);
-    // You only see where a tunnel opens, like in the fight.
-    let place = |[x, y]: &[i32; 2]| middle + Vec2::new(*x as f32, -*y as f32) / 100.0 * scale;
-    for (width, line) in &map.tunnels {
-        let line: Vec<Vec2> = line.iter().map(place).collect();
-        let half = *width as f32 / 200.0 * scale + edge * 1.5;
-        sheet.lay(&covered(size, &plug(&line, half, 1.4 * scale)), |_| ROCK);
-    }
+    sheet.lay(&covered(size, &solids), |_| Ink(0.004, 0.003, 0.010, 1.0));
     sheet.lay(&covered(size, &walls), |_| Ink(1.0, 1.0, 1.0, 1.0));
     sheet.image()
 }

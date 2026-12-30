@@ -407,7 +407,7 @@ fn an_online_match_can_only_be_looked_at() {
 fn a_replay_cannot_reach_files_or_answers() {
     let folder = folder("evil");
     let mut data = data();
-    let map = data.files.iter().find(|(path, _)| path == "maps/first.toml").unwrap().1.clone();
+    let map = data.files.iter().find(|(path, _)| path == "maps/bridge.toml").unwrap().1.clone();
     data.files.push(("maps/../../evil.toml".into(), map));
     let evil = folder.join("evil.png").display().to_string();
     let names = vec![evil, "\",\"ok\":false} evil\n{\"do\":\"quit\"}".into()];

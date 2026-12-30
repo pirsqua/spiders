@@ -129,7 +129,8 @@ mod tests {
         let next = Remembered::read(path.clone());
         assert_eq!((next.name.as_str(), next.volume), ("Sam 2.0", 0));
         assert_eq!(next.picks, Picks::default());
-        let picks = Picks { map: "first".into(), swords: read_swords("long,long,short,regular") };
+        let picks =
+            Picks { map: "switchback".into(), swords: read_swords("long,long,short,regular") };
         first.keep_picks(&picks);
         let next = Remembered::read(path.clone());
         assert_eq!((next.picks, next.volume), (picks, 0));

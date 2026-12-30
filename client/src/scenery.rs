@@ -15,8 +15,7 @@ pub struct Scenery {
     /// Under short platforms, and under long ones.
     pub lamps: [Ink; 2],
     pub hangs_on: Tie,
-    /// What a tunnel looks like from the inside, once you can see into it, and its
-    /// lamps.
+    /// What a tunnel looks like from the inside, and its lamps.
     pub inside: Ink,
     pub inside_lamps: Ink,
 }

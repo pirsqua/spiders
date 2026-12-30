@@ -14,7 +14,6 @@ fn live() -> GameData {
         ("spiders/long.toml", include_str!("../../data/spiders/long.toml")),
         ("weapons/blade.toml", include_str!("../../data/weapons/blade.toml")),
         ("maps/bridge.toml", include_str!("../../data/maps/bridge.toml")),
-        ("maps/first.toml", include_str!("../../data/maps/first.toml")),
         ("maps/switchback.toml", include_str!("../../data/maps/switchback.toml")),
     ])
     .unwrap()
@@ -39,7 +38,7 @@ fn nobody_starts_in_reach_of_a_blade() {
         &["short", "long", "basic"],
         &["basic", "short", "long"],
     ];
-    for map in ["bridge", "first", "switchback"] {
+    for map in ["bridge", "switchback"] {
         for mix in mixes {
             for seed in 1..=6 {
                 nobody_starts_in_reach_on(map, mix, seed);
@@ -90,8 +89,6 @@ fn everybody_starts_with_the_legs_on_something() {
         ("bridge", "basic"),
         ("bridge", "long"),
         ("bridge", "short"),
-        ("first", "basic"),
-        ("first", "long"),
         ("switchback", "basic"),
         ("switchback", "long"),
         ("switchback", "short"),

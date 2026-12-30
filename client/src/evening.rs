@@ -433,7 +433,7 @@ fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
     couch.wait(0.5);
     couch.tap(1, PadButton::Right);
     couch.tap(1, PadButton::A);
-    let first = (vec!["short".into(), "regular".into()], "first".into());
+    let first = (vec!["short".into(), "regular".into()], "switchback".into());
     assert_eq!((couch.screen(), played_with(&couch)), (&Screen::Closed, first.clone()));
 
     // The same again, and then other ones without a way through the whole menu.
@@ -454,13 +454,13 @@ fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
     couch.tap(1, PadButton::A);
     couch.wait(0.5);
     couch.tap(1, PadButton::A);
-    assert_eq!(played_with(&couch), (vec!["regular".into(), "short".into()], "first".into()));
+    assert_eq!(played_with(&couch), (vec!["regular".into(), "short".into()], "switchback".into()));
 
     // And the next evening.
     let picks = Remembered::read(file).picks;
     assert_eq!(
         (picks.map.as_str(), &picks.swords[..2]),
-        ("first", &["regular", "short"].map(String::from)[..])
+        ("switchback", &["regular", "short"].map(String::from)[..])
     );
 }
 
@@ -653,7 +653,7 @@ fn an_evening_between_two_homes() {
     both[0].tap(0, PadButton::A);
     assert_eq!(*both[0].screen(), Screen::Lobby(Goal::Open));
     assert_eq!(both[0].session().menu.lit(), Some(Item::PickMap));
-    let picked = (vec!["long".to_string(), "short".to_string()], "first".to_string());
+    let picked = (vec!["long".to_string(), "short".to_string()], "switchback".to_string());
     until(&mut both, "both see it", |both| both.iter().all(|it| seen_in_lobby(it) == picked));
     both[0].tap(0, PadButton::Up);
     both[0].tap(0, PadButton::A);

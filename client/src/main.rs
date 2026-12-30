@@ -47,8 +47,8 @@ mod speaker;
 mod spider;
 mod strip;
 mod tags;
+mod tunnel;
 mod valley;
-mod veil;
 mod walls;
 mod watch;
 mod watch_screen;
@@ -383,12 +383,17 @@ fn start(options: &Options) -> Result<Session, String> {
     let seed = options.seed.unwrap_or(clock.map_or(1, |time| time.as_secs()));
     let players = options.players.unwrap_or(2);
     let remembered = Remembered::read(folder.beside("online.txt"));
-    let mut picks = remembered.picks.clone().fit(&data);
+    let mut picks = remembered.picks.clone();
     if let Some(map) = &options.map {
         picks.map = map.clone();
     }
     if let Some(swords) = &options.swords {
         picks.swords = swords.clone();
+    }
+    // Last time, or in somebody's shortcut, there may have been a map that's gone.
+    let picks = picks.fit(&data);
+    if options.map.as_ref().is_some_and(|map| *map != picks.map) {
+        eprintln!("--map: there's no such map, so this is {}", picks.map);
     }
     let choices = Choices::new(&data);
     let game = Game::new(data, &picks.config(players, seed)).map_err(|error| error.to_string())?;

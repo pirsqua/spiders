@@ -450,7 +450,7 @@ pub fn skip(session: &mut Session, pressed: Pressed) -> bool {
 mod tests {
     use super::*;
     use crate::bot_inputs;
-    use crate::files::DataFolder;
+    use crate::files::{DataFolder, data_with_small_map};
     use crate::picks::Picks;
     use sim::Buttons;
 
@@ -604,7 +604,7 @@ mod tests {
     /// Two places to start that are so close that the blades hit right away, twice.
     #[test]
     fn a_knockout_at_the_very_beginning_starts_with_the_round() {
-        let mut data = data();
+        let mut data = data_with_small_map();
         data.round.wins_needed = 2;
         data.round.end_delay = 0.5;
         let map = data.maps.get_mut("first").unwrap();
@@ -671,7 +671,7 @@ mod tests {
     /// No map has an open floor for now, but the rules know it.
     #[test]
     fn a_fall_is_about_whoever_falls() {
-        let mut data = data();
+        let mut data = data_with_small_map();
         data.round.wins_needed = 1;
         let map = data.maps.get_mut("first").unwrap();
         map.floor = sim::Floor::Open;

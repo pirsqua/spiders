@@ -344,8 +344,8 @@ pub struct Map {
     pub spawns: Vec<Vec2>,
     #[serde(default, rename = "solid")]
     pub solids: Vec<Solid>,
-    /// Ways through the rock that look closed until somebody comes near. To the sim
-    /// they're just open space between solids, so this is only for the drawing, too.
+    /// Ways through the rock. To the sim they're just open space between solids, so
+    /// this is only for the drawing, too.
     #[serde(default, skip_serializing, rename = "tunnel")]
     pub tunnels: Vec<Tunnel>,
 }

@@ -11,12 +11,12 @@ use crate::lens::{Lens, Spot};
 use crate::light::Light;
 use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
-use crate::scenery::{Scenery, scenery};
+use crate::scenery::scenery;
 use crate::sign::{self, Entrance, Score, Sign, paint_score};
 use crate::sparks::{Burst, METAL};
 use crate::spider::{Body, Colors};
+use crate::tunnel::Tunnels;
 use crate::valley::Backdrop;
-use crate::veil::Veils;
 use crate::walls::Walls;
 use sim::{CameraFeel, Event, EventKind, Phase, SolidView, SpiderView, Vec2, View};
 
@@ -161,8 +161,6 @@ pub struct Stage {
     /// once.
     still_light: Painter,
     walls: Walls,
-    /// The tunnels that look closed.
-    veils: Veils,
     memories: Vec<Memory>,
     effects: Effects,
     sign: Sign,
@@ -188,8 +186,6 @@ impl Stage {
         for _ in 0..30 {
             self.remember(view, &[], 1.0 / 60.0);
         }
-        // Long enough for a tunnel to close, and to clear.
-        (0..180).for_each(|_| self.veils.update(view, 1.0 / 60.0));
         for (memory, spider) in self.memories.iter_mut().zip(&view.spiders) {
             memory.broken = spider.limp;
         }
@@ -365,7 +361,6 @@ impl Stage {
         }
         self.swords = scene.swords.iter().map(|name| sword_ink(name)).collect();
         self.remember(view, scene.heads, seconds);
-        self.veils.update(view, seconds);
         self.stir(view, seconds);
         self.haze.update(seconds);
         self.effects.set_off(&self.lens, seconds);
@@ -380,7 +375,7 @@ impl Stage {
 
         let mut lamps = std::mem::take(&mut self.lamps);
         lamps.clear();
-        self.shine(&mut lamps, view, scenery(&scene.map.look));
+        self.shine(&mut lamps, view);
         self.lamps = lamps;
 
         let mut painter = std::mem::take(&mut self.painter);
@@ -389,10 +384,6 @@ impl Stage {
         // that's still fighting, so all of it comes first. That goes for the big
         // words as well: whoever just won stands in front of them.
         self.effects.paint_behind(&mut painter);
-        // The rock covers dust and paint in a closed tunnel. Light that falls on the
-        // platforms around it falls on it, too, so all of that comes later.
-        self.veils.paint_lamps(&mut painter, scenery(&scene.map.look));
-        self.veils.paint(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories[i].broken {
                 let colors = fighter_colors(&self.swords, owner(view, i));
@@ -539,12 +530,7 @@ impl Stage {
             if spider.web.is_none() {
                 let distance = self.walls.distance(spider.at, direction, spider.web_range);
                 let end = spider.at + direction * distance;
-                // Into a closed tunnel, the thread ends where you see rock.
-                let (end, hits) = match self.veils.until_hidden(spider.at, end) {
-                    Some(end) => (end, false),
-                    None => (end, distance < spider.web_range),
-                };
-                paint_next_web(painter, spider, end, hits, ink);
+                paint_next_web(painter, spider, end, distance < spider.web_range, ink);
             }
         }
     }
@@ -552,19 +538,20 @@ impl Stage {
     fn new_map(&mut self, solids: &[SolidView], room: Vec2, map: &sim::Map) {
         let look = scenery(&map.look);
         self.walls = Walls::new(solids, room);
-        self.veils = Veils::new(&map.tunnels, &self.walls);
+        let tunnels = Tunnels::new(&map.tunnels, &self.walls);
         self.haze = Haze::new(room, &self.walls);
         self.backdrop = (look.backdrop)(room);
-        let lamps = Lamp::under_platforms(&self.walls, &self.veils, room, look.lamps);
+        let mut lamps = Lamp::under_platforms(&self.walls, &tunnels, room, look.lamps);
+        lamps.extend(tunnels.lamps(look));
         self.map.clear();
-        let ties = girders::hang(&self.walls, &self.veils, room);
+        let ties = girders::hang(&self.walls, &tunnels, room);
         girders::paint(&ties, look.hangs_on, &mut self.map);
+        tunnels.paint(&mut self.map, look);
         self.still_light.clear();
         for lamp in &lamps {
             lamp.paint_cone(&mut self.map, &self.walls);
             lamp.light().paint(&mut self.still_light, &self.walls, 0.25);
         }
-        self.veils.paint_inside(&mut self.map, look);
         self.walls.paint(&mut self.map, look.edges);
         self.map_version += 1;
     }
@@ -629,11 +616,8 @@ impl Stage {
     }
 
     /// Everything that shines right now.
-    fn shine(&self, painter: &mut Painter, view: &View, look: &Scenery) {
+    fn shine(&self, painter: &mut Painter, view: &View) {
         painter.add(&self.still_light);
-        for light in self.veils.lights(look) {
-            light.paint_point(painter, &self.walls);
-        }
         for light in self.effects.lights() {
             light.paint(painter, &self.walls, 0.35);
         }
@@ -818,7 +802,7 @@ fn is_over(view: &View) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files::DataFolder;
+    use crate::files::{DataFolder, data_with_small_map};
     use crate::picks::Picks;
     use harness::bots::Bot;
     use sim::{MatchConfig, Sim};
@@ -1046,7 +1030,7 @@ mod tests {
         restless: bool,
         seconds: u32,
     ) -> [u32; 4] {
-        let data = DataFolder::find().unwrap().read().unwrap();
+        let data = data_with_small_map();
         let config = MatchConfig { map: map.into(), ..Picks::default().config(players, seed) };
         let mut sim = Sim::new(&config, &data).unwrap();
         let (room, solids) = (sim.room(), sim.solids());

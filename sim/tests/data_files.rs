@@ -56,8 +56,8 @@ fn a_mistake_names_the_file_the_line_and_the_field() {
     let error = with_change("feel.toml", "gravity    = ", "gravity = \"low\" # ").unwrap_err();
     assert!(error.line.is_some(), "{error}");
 
-    let error = with_change("maps/first.toml", "name =", "nam =").unwrap_err();
-    assert_eq!(error.file, "maps/first.toml");
+    let error = with_change("maps/bridge.toml", "name =", "nam =").unwrap_err();
+    assert_eq!(error.file, "maps/bridge.toml");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn values_that_would_break_the_physics_are_refused() {
         let error = error.unwrap_err();
         assert!(error.message.contains("[body] weight"), "{error}");
     }
-    let error = with_change("maps/first.toml", "room = [36.0, 20.0]", "room = [5.0, 5.0]");
+    let error = with_change("maps/bridge.toml", "room = [78.00, 44.40]", "room = [5.0, 5.0]");
     assert!(error.unwrap_err().message.contains("spawn"));
 }
 
@@ -108,19 +108,19 @@ fn different_data_has_a_different_hash() {
 #[test]
 fn how_a_map_looks_never_counts() {
     let data = GameData::from_files(&real_files()).unwrap();
-    let more = "look = \"pass\"\nroom = [36.0, 20.0]";
-    let other = with_change("maps/first.toml", "room = [36.0, 20.0]", more).unwrap();
-    assert_eq!((other.maps["first"].look.as_str(), other.hash()), ("pass", data.hash()));
+    let more = "look = \"pass\"\nroom = [78.00, 44.40]";
+    let other = with_change("maps/bridge.toml", "room = [78.00, 44.40]", more).unwrap();
+    assert_eq!((other.maps["bridge"].look.as_str(), other.hash()), ("pass", data.hash()));
 
     // A tunnel is open space already. Its line only tells the drawing.
     let with_tunnel = |tunnel: &str| {
         let mut files = real_files();
-        let map = files.iter_mut().find(|(name, _)| name == "maps/first.toml").unwrap();
+        let map = files.iter_mut().find(|(name, _)| name == "maps/bridge.toml").unwrap();
         map.1 += &format!("\n[[tunnel]]\n{tunnel}\n");
         GameData::from_files(&files)
     };
     let other = with_tunnel("width = 3.0\nline = [[0.0, 1.0], [4.0, 1.0]]").unwrap();
-    assert_eq!((other.maps["first"].tunnels.len(), other.hash()), (1, data.hash()));
+    assert_eq!((other.maps["bridge"].tunnels.len(), other.hash()), (1, data.hash()));
     for wrong in
         ["width = 0.0\nline = [[0.0, 1.0], [4.0, 1.0]]", "width = 3.0\nline = [[0.0, 1.0]]"]
     {

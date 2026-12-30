@@ -6,7 +6,7 @@ use sim::{SolidView, Vec2};
 use crate::paint::{Ink, Painter, chance, wander};
 
 /// The inside of a wall.
-pub const WALL: Ink = Ink::hex(0x020104);
+const WALL: Ink = Ink::hex(0x020104);
 /// Its edge: pale stone that takes on the color of the light near it.
 const EDGE: Ink = Ink::hex(0xf4ecff);
 

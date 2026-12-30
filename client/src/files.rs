@@ -12,6 +12,15 @@ pub struct DataFolder {
     seen: (Option<SystemTime>, usize),
 }
 
+/// The game's own files and a small map: one closed room, 36 meters wide.
+#[cfg(test)]
+pub fn data_with_small_map() -> GameData {
+    let mut files = DataFolder::find().unwrap().read().unwrap().files;
+    let map = include_str!("../../sim/tests/fixtures/map.toml");
+    files.push(("maps/first.toml".into(), map.into()));
+    GameData::from_files(&files).unwrap()
+}
+
 impl DataFolder {
     /// Looks where the game was started, next to the program, and in the repo.
     pub fn find() -> Result<Self, String> {

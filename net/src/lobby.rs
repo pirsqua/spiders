@@ -3,7 +3,7 @@
 //! nobody is special anymore.
 
 use crate::packet::{
-    LobbyEntry, LobbyMessage, MatchPlan, Packet, PlannedMachine, Refusal, readable,
+    Lobby, LobbyEntry, LobbyMessage, MatchPlan, Packet, PlannedMachine, Refusal, readable,
 };
 use crate::reason::EndReason;
 use sim::{MatchConfig, Mode, PlayerSetup};
@@ -12,6 +12,10 @@ use std::time::Duration;
 
 /// How often everything in the lobby is said again.
 const REPEAT: Duration = Duration::from_millis(200);
+
+/// Nobody's spider has a longer name than this. A packet that repeats longer ones
+/// could get too big for everybody.
+const SPIDER_LENGTH: usize = 40;
 
 /// Packets to send, and where to.
 pub type Outgoing = Vec<(SocketAddr, Packet)>;
@@ -42,6 +46,8 @@ struct Guest {
     visit: u64,
     name: String,
     players: Vec<PlayerSetup>,
+    /// The number of the last change that arrived.
+    change: u32,
     last_heard: Duration,
 }
 
@@ -52,12 +58,35 @@ pub struct OpenLobby {
     table: Table,
     guests: Vec<Guest>,
     limit: Duration,
-    last_sent: Duration,
+    /// How often anything about the lobby has changed.
+    change: u32,
+    last_sent: Option<Duration>,
 }
 
 impl OpenLobby {
     pub fn new(me: Me, data: u64, table: Table, limit: Duration) -> Self {
-        OpenLobby { me, data, table, guests: Vec::new(), limit, last_sent: Duration::ZERO }
+        OpenLobby { me, data, table, guests: Vec::new(), limit, change: 0, last_sent: None }
+    }
+
+    /// Other spiders for the players on this machine.
+    pub fn set_players(&mut self, players: Vec<PlayerSetup>) {
+        if players.len() == self.me.players.len() && players != self.me.players {
+            self.me.players = players;
+            self.has_changed();
+        }
+    }
+
+    pub fn set_map(&mut self, map: String) {
+        if map != self.table.map {
+            self.table.map = map;
+            self.has_changed();
+        }
+    }
+
+    /// Everyone hears about it with the next update.
+    fn has_changed(&mut self) {
+        self.change += 1;
+        self.last_sent = None;
     }
 
     pub fn hear(
@@ -68,9 +97,11 @@ impl OpenLobby {
         out: &mut Outgoing,
     ) {
         match message {
-            LobbyMessage::Join { visit, name, build, data, players } => {
-                match self.seat(from, visit, &name, build, data, players, now) {
-                    Ok(()) => out.push((from, self.welcome(visit))),
+            LobbyMessage::Join { visit, name, build, data, players, change } => {
+                let guest = Guest { address: from, visit, name, players, change, last_heard: now };
+                match self.seat(guest, build, data) {
+                    // Everyone gets the same news at the same time.
+                    Ok(()) => {}
                     Err(why) => {
                         let refused = LobbyMessage::Refused { visit, why };
                         out.push((from, Packet::Lobby(refused)));
@@ -78,64 +109,72 @@ impl OpenLobby {
                 }
             }
             LobbyMessage::Leave { visit } => {
-                self.guests.retain(|guest| guest.address != from || guest.visit != visit);
+                self.keep(|guest| guest.address != from || guest.visit != visit);
             }
             _ => {}
         }
     }
 
-    #[expect(clippy::too_many_arguments, reason = "it's one message, taken apart")]
-    fn seat(
-        &mut self,
-        address: SocketAddr,
-        visit: u64,
-        name: &str,
-        build: String,
-        data: u64,
-        players: Vec<PlayerSetup>,
-        now: Duration,
-    ) -> Result<(), Refusal> {
-        if let Some(guest) = self.guests.iter_mut().find(|guest| guest.address == address) {
-            if guest.visit == visit {
-                guest.last_heard = now;
+    fn keep(&mut self, stays: impl Fn(&Guest) -> bool) {
+        let before = self.guests.len();
+        self.guests.retain(stays);
+        if self.guests.len() != before {
+            self.has_changed();
+        }
+    }
+
+    /// Finds a place for somebody new, or takes in what somebody has changed.
+    fn seat(&mut self, new: Guest, build: String, data: u64) -> Result<(), Refusal> {
+        let is_readable = new.players.iter().all(|it| it.spider.len() <= SPIDER_LENGTH);
+        if let Some(guest) = self.guests.iter_mut().find(|guest| guest.address == new.address) {
+            if guest.visit == new.visit {
+                guest.last_heard = new.last_heard;
+                // As many as before, or the seats of the others wouldn't fit anymore.
+                let fits = is_readable && guest.players.len() == new.players.len();
+                if fits && new.change > guest.change {
+                    (guest.players, guest.change) = (new.players, new.change);
+                    self.has_changed();
+                }
                 return Ok(());
             }
             // They closed the game and joined again.
-            self.guests.retain(|guest| guest.address != address);
+            self.keep(|guest| guest.address != new.address);
         }
         if build != self.me.build {
             let (name, build) = (self.me.name.clone(), self.me.build.clone());
             return Err(Refusal::Build { name, build });
         }
-        if data != self.data {
+        if data != self.data || !is_readable {
             return Err(Refusal::Data { name: self.me.name.clone() });
         }
-        let taken: usize = self.lobby().iter().map(|entry| entry.players).sum();
-        if players.is_empty() || taken + players.len() > self.table.seats {
+        if new.players.is_empty() || self.lobby(0).players() + new.players.len() > self.table.seats
+        {
             return Err(Refusal::Full { seats: self.table.seats });
         }
-        let name = readable(name);
-        self.guests.push(Guest { address, visit, name, players, last_heard: now });
+        self.guests.push(Guest { name: readable(&new.name), ..new });
+        self.has_changed();
         Ok(())
     }
 
     pub fn update(&mut self, now: Duration, out: &mut Outgoing) {
-        self.guests.retain(|guest| now.saturating_sub(guest.last_heard) <= self.limit);
-        if now.saturating_sub(self.last_sent) >= REPEAT {
-            self.last_sent = now;
-            let welcomes = self.guests.iter().map(|it| (it.address, self.welcome(it.visit)));
-            out.extend(welcomes);
+        let limit = self.limit;
+        self.keep(|guest| now.saturating_sub(guest.last_heard) <= limit);
+        if self.last_sent.is_none_or(|sent| now.saturating_sub(sent) >= REPEAT) {
+            self.last_sent = Some(now);
+            let welcome = |(i, guest): (usize, &Guest)| {
+                let (visit, lobby, change) = (guest.visit, self.lobby(i + 1), self.change);
+                (guest.address, Packet::Lobby(LobbyMessage::Welcome { visit, lobby, change }))
+            };
+            out.extend(self.guests.iter().enumerate().map(welcome));
         }
     }
 
-    fn welcome(&self, visit: u64) -> Packet {
-        Packet::Lobby(LobbyMessage::Welcome { visit, lobby: self.lobby() })
-    }
-
-    pub fn lobby(&self) -> Vec<LobbyEntry> {
-        let me = LobbyEntry { name: self.me.name.clone(), players: self.me.players.len() };
-        let guest = |it: &Guest| LobbyEntry { name: it.name.clone(), players: it.players.len() };
-        std::iter::once(me).chain(self.guests.iter().map(guest)).collect()
+    /// `you` is the machine that it's for. The first one is ours.
+    pub fn lobby(&self, you: usize) -> Lobby {
+        let me = LobbyEntry { name: self.me.name.clone(), players: self.me.players.clone() };
+        let guest = |it: &Guest| LobbyEntry { name: it.name.clone(), players: it.players.clone() };
+        let machines = std::iter::once(me).chain(self.guests.iter().map(guest)).collect();
+        Lobby { machines, map: self.table.map.clone(), you }
     }
 
     /// Hands out the seats. The answer is the plan from our own point of view,
@@ -185,8 +224,10 @@ pub struct JoinedLobby {
     data: u64,
     pub opener: SocketAddr,
     visit: u64,
-    /// Who's there, once the opener has answered.
-    lobby: Option<Vec<LobbyEntry>>,
+    /// How often our own players have changed something.
+    change: u32,
+    /// Who's there, once the opener has answered, and the number of that news.
+    lobby: Option<(Lobby, u32)>,
     limit: Duration,
     last_heard: Duration,
     last_sent: Option<Duration>,
@@ -202,7 +243,17 @@ pub enum Next {
 impl JoinedLobby {
     pub fn new(me: Me, data: u64, opener: SocketAddr, visit: u64, limit: Duration) -> Self {
         let (lobby, last_heard, last_sent) = (None, Duration::ZERO, None);
-        JoinedLobby { me, data, opener, visit, lobby, limit, last_heard, last_sent }
+        JoinedLobby { me, data, opener, visit, change: 0, lobby, limit, last_heard, last_sent }
+    }
+
+    /// Other spiders for the players on this machine. The opener hears about it with
+    /// the next update.
+    pub fn set_players(&mut self, players: Vec<PlayerSetup>) {
+        if players.len() == self.me.players.len() && players != self.me.players {
+            self.me.players = players;
+            self.change += 1;
+            self.last_sent = None;
+        }
     }
 
     pub fn hear(&mut self, from: SocketAddr, message: LobbyMessage, now: Duration) -> Next {
@@ -210,10 +261,14 @@ impl JoinedLobby {
             return Next::Wait;
         }
         match message {
-            LobbyMessage::Welcome { visit, lobby } if visit == self.visit => {
+            LobbyMessage::Welcome { visit, mut lobby, change } if visit == self.visit => {
                 self.last_heard = now;
-                let safe = |it: LobbyEntry| LobbyEntry { name: readable(&it.name), ..it };
-                self.lobby = Some(lobby.into_iter().map(safe).collect());
+                if self.lobby.as_ref().is_none_or(|(_, last)| change >= *last) {
+                    for machine in &mut lobby.machines {
+                        machine.name = readable(&machine.name);
+                    }
+                    self.lobby = Some((lobby, change));
+                }
                 Next::Wait
             }
             LobbyMessage::Start { visit, mut plan } if visit == self.visit => {
@@ -260,14 +315,20 @@ impl JoinedLobby {
                 build: self.me.build.clone(),
                 data: self.data,
                 players: self.me.players.clone(),
+                change: self.change,
             };
             out.push((self.opener, Packet::Lobby(join)));
         }
         Next::Wait
     }
 
-    pub fn lobby(&self) -> &[LobbyEntry] {
-        self.lobby.as_deref().unwrap_or_default()
+    /// What the opener said last, but with what our own players have right now.
+    pub fn lobby(&self) -> Lobby {
+        let mut lobby = self.lobby.as_ref().map(|(lobby, _)| lobby.clone()).unwrap_or_default();
+        if let Some(machine) = lobby.machines.get_mut(lobby.you) {
+            machine.players.clone_from(&self.me.players);
+        }
+        lobby
     }
 
     pub fn leave(&self, out: &mut Outgoing) {

@@ -285,7 +285,7 @@ Level and feel hang together: a web needs 14 bw to get fast, a fall needs 5, and
 
 Asked for on 29 December: one a quarter shorter and three times as fast in blue, the regular one in green, and one a quarter longer in red. They are in `data/feel.toml` under `[sword.short]` and `[sword.long]`, as changes to `[blade]`, so all feel values stay in one file. A spider file says which one it holds (`sword = "long"`), and `spiders/short.toml` and `spiders/long.toml` are the basic spider with those. The sim only sees the values. `Sim::swords` names each player's sword for the drawing.
 
-- **Who gets which:** everybody picks one where they join (section 10). The first time, seats begin with regular, long, short, long, so two players get the pair that bots find fair. `client --swords short,regular` picks for the players on that computer, and online every computer brings its own. `{"do":"start","swords":["short","long"]}` does it for a script; there, seats without a name get the regular one.
+- **Who gets which:** everybody picks one where they join (section 10). The first time, seats begin with regular, long, short, long, so two players get the pair that bots find fair. `client --swords short,regular` picks for the players on that computer, and online everybody changes theirs in the lobby. `{"do":"start","swords":["short","long"]}` does it for a script; there, seats without a name get the regular one.
 - **The long one costs weight, not speed.** Bots tested it on the big map (`spiders/notes/swords` in the project files). At full speed it wins 67% against the regular one, and slower turning alone hardly helps: a third of the speed still wins 55%. A thinner blade, a weaker leap, a slower charge or softer hits each leave it at 62 to 67%. Three times as heavy and with `strength` 60 instead of 105, it wins 48 to 52%: the weight makes a half turn take 0.58 s, it pulls its spider around, and it gives way in a clash. Bots mostly point a sword and close in, so reach counts for more than speed.
 - **The short one is fast on purpose.** At three times the speed it wins 63% for bots, because their thumbs keep up with it. People's don't, so it starts there. Turning that fast takes `strength` 647, which also bats other blades away.
 - **Colors:** the blade, its light and the ends of the legs are the sword's color, and the body is the player's.
@@ -338,6 +338,8 @@ The crate `net` does all of this, and the client uses it (section 10). Three cop
 ### Starting a match
 
 One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, the spiders and everyone's address. From then on every machine talks to every other one directly.
+
+Until the start, everybody can still pick another sword, and the opener another map. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
 
 Before the first frame, everyone sends everyone these five things: build version, data hash, match setup, the result of a short trial match, and who they've heard so far. That finds:
 
@@ -566,7 +568,8 @@ How it behaves, and why:
 - **After a match** the result stays for 8 seconds. Then the opener opens again and the others join again, all on their own, so they meet in the same lobby. Nobody can skip the first 1.5 seconds, because the others may still need our last inputs to see the same result.
 - **Files that change on disk** don't count until the match is over, or the computers would drift apart.
 - **No pause, slow motion or single frames online.** Start or Esc asks before it leaves, and the match goes on meanwhile. A spider whose gamepad is gone stands still, and a note says so.
-- **Guests in the lobby only wait**, and people press buttons while they do. So nothing is lit there, and A doesn't leave by accident. B does.
+- **In the lobby everybody sees every sword and the map.** Left and right change your own sword, for each player at each computer, and whoever opened the match has the map among the buttons. Your own screen shows your pick at once, without waiting for an answer. When the match starts, what the opener's computer knew at that moment counts for everyone, so somebody who changes their mind in the very last tenth of a second may get the sword from before. But never do two computers begin with different ones (section 7).
+- **Guests in the lobby only wait** apart from that, and people press buttons while they do. So nothing is lit there, and A doesn't leave by accident. B does.
 - **A winner is named only once that's certain.** The spiders on the screen may be a guess for a few frames, a result never is.
 
 **After a jump in a replay**, the drawing forgets everything that was flying around, and only shows who's down. Sparks and sounds come from frames that get played, never from ones that are skipped.

@@ -4,13 +4,13 @@
 use crate::check::Checking;
 use crate::lobby::{JoinedLobby, Me, Next, OpenLobby, Outgoing, Table};
 use crate::packet::{
-    BadPacket, LobbyEntry, LobbyMessage, MatchPlan, Packet, Problem, Refusal, readable,
+    BadPacket, Lobby, LobbyMessage, MatchPlan, Packet, Problem, Refusal, readable,
 };
 use crate::reason::EndReason;
 use crate::session::{Session, Update};
 use crate::settings::Settings;
 use crate::{MatchMessage, Transport};
-use sim::{GameData, Input};
+use sim::{GameData, Input, PlayerSetup};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -43,9 +43,9 @@ struct Playing {
 
 /// Where the game stands.
 pub enum Stage<'a> {
-    /// People are coming in. For someone who joined, the list is empty until
-    /// the opener answers.
-    Lobby(Vec<LobbyEntry>),
+    /// People are coming in and pick what they want. For someone who joined, nobody
+    /// is there until the opener answers.
+    Lobby(Lobby),
     /// Everyone is making sure that they can reach everyone and play the same game.
     Checking,
     Playing(&'a Session),
@@ -224,6 +224,23 @@ impl OnlineGame {
         }
     }
 
+    /// Other spiders for the players on this machine, in the lobby. From the start
+    /// on, what the opener knew last counts for everyone, and this does nothing.
+    pub fn set_players(&mut self, players: Vec<PlayerSetup>) {
+        match &mut self.state {
+            State::Open(lobby) => lobby.set_players(players),
+            State::Joined(lobby) => lobby.set_players(players),
+            _ => {}
+        }
+    }
+
+    /// Another map, in the lobby. Only for the one who opened it.
+    pub fn set_map(&mut self, map: String) {
+        if let State::Open(lobby) = &mut self.state {
+            lobby.set_map(map);
+        }
+    }
+
     /// Leaves, wherever the game stands. The others hear about it.
     pub fn leave(&mut self) {
         let mut out = Outgoing::new();
@@ -251,8 +268,8 @@ impl OnlineGame {
 
     pub fn stage(&self) -> Stage<'_> {
         match &self.state {
-            State::Open(lobby) => Stage::Lobby(lobby.lobby()),
-            State::Joined(lobby) => Stage::Lobby(lobby.lobby().to_vec()),
+            State::Open(lobby) => Stage::Lobby(lobby.lobby(0)),
+            State::Joined(lobby) => Stage::Lobby(lobby.lobby()),
             State::Checking(_) => Stage::Checking,
             State::Playing(playing) => match playing.session.end() {
                 Some(reason) => Stage::Ended(reason),

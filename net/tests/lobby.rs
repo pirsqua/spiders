@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{BAD, GOOD, Party, address, data, me, ms, sim_tests};
+use common::{BAD, GOOD, Party, address, data, holding, me, me_with, ms, sim_tests, sword_data};
 use net::packet::{LobbyMessage, MatchPlan, Packet};
 use net::{Conditions, FakeTransport, Me, OnlineGame, Settings, Stage, Transport};
 use sim::{GameData, Input};
@@ -38,7 +38,8 @@ fn everyone_gets_a_seat_in_the_order_they_came() {
     party.run(Duration::from_secs(1));
     for machine in &party.machines {
         let Stage::Lobby(lobby) = machine.game.stage() else { panic!("not in the lobby") };
-        let lobby: Vec<_> = lobby.iter().map(|it| (it.name.as_str(), it.players)).collect();
+        let lobby: Vec<_> =
+            lobby.machines.iter().map(|it| (it.name.as_str(), it.players.len())).collect();
         assert_eq!(lobby, [("Opener", 1), ("Ann", 2), ("Bo", 1)]);
     }
     party.machines[0].game.start();
@@ -46,6 +47,125 @@ fn everyone_gets_a_seat_in_the_order_they_came() {
     let seats: Vec<_> = party.machines.iter().map(|it| it.session().my_players()).collect();
     assert_eq!(seats, [0..1, 1..3, 3..4]);
     party.assert_in_sync(&[0, 1, 2]);
+}
+
+/// Someone opens a match with these data files and spiders, and others join with theirs.
+fn picking(conditions: Conditions, seed: u64, everyone: &[&[&str]]) -> Party {
+    let mut party = Party::new(seed, conditions);
+    for (i, spiders) in everyone.iter().enumerate() {
+        if i == 0 {
+            let transport = Box::new(party.network.connect(address(0)));
+            let (me, table) = (me_with("Opener", spiders), common::table(4));
+            let game = OnlineGame::open(transport, sword_data(), me, table, Settings::default());
+            let mut opener = common::Machine::new(game, 0, spiders.len());
+            opener.data = sword_data();
+            party.machines.push(opener);
+        } else {
+            party.join(me_with(&format!("Guest {i}"), spiders), sword_data(), Settings::default());
+            party.run_until("they're there", |party| party.in_lobby() == i + 1);
+        }
+    }
+    party
+}
+
+/// What this machine shows in the lobby: the map, and everybody's spider.
+fn seen_by(party: &Party, machine: usize) -> (String, Vec<String>) {
+    let Stage::Lobby(lobby) = party.machines[machine].game.stage() else {
+        panic!("{machine} isn't in the lobby");
+    };
+    let players = lobby.machines.iter().flat_map(|it| &it.players);
+    (lobby.map, players.map(|it| it.spider.clone()).collect())
+}
+
+/// What this machine plays with.
+fn played_by(party: &Party, machine: usize) -> (String, Vec<String>) {
+    let config = party.machines[machine].session().sim().config();
+    (config.map.clone(), config.players.iter().map(|it| it.spider.clone()).collect())
+}
+
+fn picks(map: &str, spiders: &[&str]) -> (String, Vec<String>) {
+    (map.into(), spiders.iter().map(|it| it.to_string()).collect())
+}
+
+#[test]
+fn everyone_sees_what_the_others_pick() {
+    let mut party = picking(BAD, 1, &[&["basic"], &["long", "short"]]);
+    party.run(Duration::from_secs(2));
+    for machine in 0..2 {
+        assert_eq!(seen_by(&party, machine), picks("first", &["basic", "long", "short"]));
+    }
+    // They go through all of them, and end somewhere else.
+    for spider in ["long", "short", "basic", "long"] {
+        party.machines[1].game.set_players(holding(&[spider, "basic"]));
+        // Their own screen doesn't wait for the opener.
+        assert_eq!(seen_by(&party, 1).1[1..], [spider, "basic"]);
+        party.run(ms(30));
+    }
+    party.machines[0].game.set_players(holding(&["short"]));
+    party.machines[0].game.set_map("bridge".into());
+    // The map belongs to the one who opened the match.
+    party.machines[1].game.set_map("first".into());
+    party.run(Duration::from_secs(2));
+    // Someone who comes late sees it as well.
+    party.join(me_with("Late", &["long"]), sword_data(), Settings::default());
+    party.run(Duration::from_secs(3));
+    let last = picks("bridge", &["short", "long", "basic", "long"]);
+    (0..3).for_each(|machine| assert_eq!(seen_by(&party, machine), last));
+    party.machines[0].game.start();
+    party.run(Duration::from_secs(5));
+    (0..3).for_each(|machine| assert_eq!(played_by(&party, machine), last));
+    party.assert_in_sync(&[0, 1, 2]);
+}
+
+/// The opener's word counts, whatever is still on its way.
+#[test]
+fn a_change_at_the_last_moment_is_the_same_for_everyone() {
+    let (mut before, mut after) = (0, 0);
+    for seed in 0..24 {
+        let mut party = picking(BAD, seed, &[&["basic"], &["basic"], &["basic"]]);
+        party.run(ms(400));
+        party.machines[1].game.set_players(holding(&["long"]));
+        // From nothing at all to longer than a packet needs.
+        party.run(ms(seed * 20));
+        party.machines[2].game.set_players(holding(&["short"]));
+        party.machines[0].game.set_players(holding(&["short"]));
+        party.machines[0].game.set_map("bridge".into());
+        party.machines[0].game.start();
+        // Too late, for all of them.
+        party.machines[0].game.set_players(holding(&["long"]));
+        party.machines[0].game.set_map("first".into());
+        party.run(ms(20));
+        party.machines[1].game.set_players(holding(&["short"]));
+        party.run(Duration::from_secs(4));
+        let played = played_by(&party, 0);
+        assert_eq!((played.0.as_str(), played.1[0].as_str()), ("bridge", "short"));
+        assert_eq!(played.1[2], "basic", "nobody could have known");
+        (1..3).for_each(|machine| assert_eq!(played_by(&party, machine), played));
+        assert!(party.assert_in_sync(&[0, 1, 2]) > 60);
+        match played.1[1].as_str() {
+            "basic" => before += 1,
+            "long" => after += 1,
+            other => panic!("{other}"),
+        }
+    }
+    assert!(before > 2 && after > 2, "both should happen here: {before}, {after}");
+}
+
+#[test]
+fn nobody_can_change_how_many_they_are_or_send_endless_names() {
+    let mut party = picking(GOOD, 1, &[&["basic"], &["long"]]);
+    party.machines[1].game.set_players(holding(&["long", "long", "long", "long"]));
+    party.machines[0].game.set_players(Vec::new());
+    party.run(Duration::from_secs(1));
+    assert_eq!(seen_by(&party, 0).1, ["basic", "long"]);
+    // The opener doesn't pass this on, so nobody's packets get too big.
+    let endless = "x".repeat(500);
+    party.machines[1].game.set_players(holding(&[&endless]));
+    party.run(Duration::from_secs(1));
+    assert_eq!(seen_by(&party, 0).1, ["basic", "long"]);
+    party.join(me_with("Bo", &[&endless]), sword_data(), Settings::default());
+    party.run(Duration::from_secs(1));
+    assert_eq!(party.in_lobby(), 2);
 }
 
 #[test]

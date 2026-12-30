@@ -218,6 +218,17 @@ fn a_replay_from_an_older_version_says_so() {
     assert!(second.contains("missing field"), "{second}");
 }
 
+/// Two places to start on the small map have moved since this match. A replay has
+/// its own copy of the map, so that changes nothing.
+#[test]
+fn a_replay_from_before_the_small_map_changed_plays_to_the_same_end() {
+    let bytes = include_bytes!("fixtures/before_places_moved.replay");
+    let mut playback = Playback::new(Replay::from_bytes(bytes).unwrap()).unwrap();
+    assert_eq!(playback.sim().config().map, "first");
+    assert_eq!(playback.replay().frames(), 2315);
+    playback.verify().unwrap();
+}
+
 /// All computers in an online match stop recording in the same frame, although
 /// some of them play on for longer.
 #[test]

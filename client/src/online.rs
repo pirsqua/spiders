@@ -8,7 +8,7 @@ use crate::game::blend;
 use crate::picks::Picks;
 use crate::recording::{self, Recording};
 use net::packet::{Difference, Problem};
-use net::{Departure, DriftReport, EndReason, LobbyEntry, Me, OnlineGame, Refusal};
+use net::{Departure, DriftReport, EndReason, Lobby, Me, OnlineGame, Refusal};
 use net::{Settings, Stage, Table, UdpTransport};
 use sim::{Event, EventKind, GameData, Input, Phase, View};
 use std::io::ErrorKind;
@@ -84,8 +84,8 @@ pub struct Online {
 /// Where things stand, for the screen.
 pub enum Now<'a> {
     LookingUp,
-    /// Empty until the opener has answered.
-    Lobby(Vec<LobbyEntry>),
+    /// Nobody is in it until the opener has answered.
+    Lobby(Lobby),
     Checking,
     Playing,
     Over(&'a str),
@@ -147,6 +147,17 @@ impl Online {
         self.game = Some(OnlineGame::join(Box::new(transport), data, self.me(), opener, settings));
     }
 
+    /// Somebody here wants something else. The others see it as long as the match
+    /// hasn't started. The map only counts from the one who opened it.
+    pub fn pick(&mut self, picks: &Picks) {
+        self.plan.picks = picks.clone();
+        let players = self.me().players;
+        if let Some(game) = &mut self.game {
+            game.set_players(players);
+            game.set_map(picks.map.clone());
+        }
+    }
+
     fn me(&self) -> Me {
         Me {
             name: self.plan.name.clone(),
@@ -175,7 +186,7 @@ impl Online {
         let Some(game) = &mut self.game else { return Vec::new() };
         let update = game.update(elapsed, inputs);
         let lobby = match game.stage() {
-            Stage::Lobby(lobby) => lobby.len(),
+            Stage::Lobby(lobby) => lobby.machines.len(),
             _ => 0,
         };
         let same = lobby == self.lobby.0;

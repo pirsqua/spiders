@@ -16,7 +16,7 @@ pub enum Screen {
     /// Who plays on this screen.
     JoinHere,
     /// Where they fight.
-    Map,
+    Map(Ahead),
     /// A match on this computer stands still.
     Paused,
     /// Name, and the address when joining.
@@ -35,6 +35,15 @@ pub enum Screen {
     Leave,
     /// Why there's no match, or not anymore.
     Over(String),
+}
+
+/// What comes after the map.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Ahead {
+    /// The match on this screen.
+    Match,
+    /// Back to the lobby, where everyone sees it.
+    Lobby,
 }
 
 /// The two ways into an online match.
@@ -56,8 +65,10 @@ pub enum Item {
     Quit,
     /// Everyone on this screen has what they want.
     StartHere,
-    /// One of the maps, and the match begins there.
+    /// One of the maps.
     Map(usize),
+    /// Leads to them from the lobby.
+    PickMap,
     /// Begins a new one, because somebody wants to join.
     OneMore,
     GoOn,
@@ -114,6 +125,8 @@ pub enum Press {
 pub enum Order {
     /// Begins a match on this screen, on the map that's picked.
     PlayHere,
+    /// The map that's picked is the one for everybody in the lobby.
+    TakeMap,
     /// Ends the pause.
     GoOn,
     /// The same players once more, from the first round on.
@@ -226,7 +239,7 @@ impl Menu {
             // do that. So nothing is lit there until somebody moves.
             self.at = match self.screen {
                 Screen::Lobby(Goal::Join) => NOWHERE,
-                Screen::Map => self.map,
+                Screen::Map(_) => self.map,
                 _ => 0,
             };
             self.note = None;
@@ -253,7 +266,7 @@ impl Menu {
     /// Picks this one, if it's there.
     pub fn pick_map(&mut self, id: &str) {
         self.map = self.choices.map_number(id).unwrap_or(0);
-        if self.screen == Screen::Map {
+        if matches!(self.screen, Screen::Map(_)) {
             self.at = self.map;
         }
     }
@@ -273,7 +286,7 @@ impl Menu {
                 play.into_iter().chain([Item::Volume, Item::Quit]).collect()
             }
             Screen::JoinHere => vec![Item::StartHere, Item::Back],
-            Screen::Map => {
+            Screen::Map(_) => {
                 (0..self.choices.maps.len()).map(Item::Map).chain([Item::Back]).collect()
             }
             Screen::Paused => {
@@ -290,7 +303,9 @@ impl Menu {
             Screen::Letters(_) => letters(),
             Screen::Replays => self.replay_items(),
             Screen::Players(_) => vec![Item::Connect, Item::Back],
-            Screen::Lobby(Goal::Open) => vec![Item::StartMatch, Item::LeaveMatch],
+            Screen::Lobby(Goal::Open) => {
+                vec![Item::StartMatch, Item::PickMap, Item::LeaveMatch]
+            }
             Screen::Lobby(Goal::Join) => vec![Item::LeaveMatch],
             Screen::Leave => vec![Item::Stay, Item::Volume, Item::LeaveMatch],
             Screen::Over(_) => vec![Item::Again, Item::Back],
@@ -369,7 +384,7 @@ impl Menu {
     /// Up and down go around. On the keypad they go from row to row.
     fn step(&mut self, by: isize) {
         // The maps are next to each other, and there's only one thing below them.
-        if self.screen == Screen::Map {
+        if matches!(self.screen, Screen::Map(_)) {
             let is_on_map = matches!(self.lit(), Some(Item::Map(_)));
             self.at = if is_on_map { self.items().len() - 1 } else { self.map };
             return;
@@ -381,7 +396,7 @@ impl Menu {
         match self.screen {
             Screen::Keypad | Screen::Letters(_) => self.move_by(by),
             Screen::Replays => self.turn_page(by),
-            Screen::Map if matches!(self.lit(), Some(Item::Map(_))) => {
+            Screen::Map(_) if matches!(self.lit(), Some(Item::Map(_))) => {
                 let count = self.choices.maps.len() as isize;
                 self.at = (self.at as isize + by).rem_euclid(count) as usize;
             }
@@ -419,10 +434,14 @@ impl Menu {
     fn pick(&mut self, item: Item) -> Option<Order> {
         match item {
             Item::PlayHere => self.show(Screen::JoinHere),
-            Item::StartHere => self.show(Screen::Map),
+            Item::StartHere => self.show(Screen::Map(Ahead::Match)),
+            Item::PickMap => self.show(Screen::Map(Ahead::Lobby)),
             Item::Map(map) => {
                 self.map = map;
-                return Some(Order::PlayHere);
+                return Some(match self.screen {
+                    Screen::Map(Ahead::Lobby) => Order::TakeMap,
+                    _ => Order::PlayHere,
+                });
             }
             Item::PickAgain => return Some(Order::PickAgain),
             Item::OneMore => return Some(Order::OneMore),
@@ -506,12 +525,20 @@ impl Menu {
         }
     }
 
+    /// From the map, for whoever opened the match. A stray press there doesn't start
+    /// it.
+    pub fn back_to_lobby(&mut self) {
+        self.show(Screen::Lobby(Goal::Open));
+        self.light(Item::PickMap);
+    }
+
     fn go_back(&mut self) -> Option<Order> {
         match self.screen {
             // Escape doesn't quit by accident, but it shows the way out.
             Screen::Start => self.at = self.items().len() - 1,
             Screen::Form(_) | Screen::Replays | Screen::JoinHere => self.show(Screen::Start),
-            Screen::Map => self.show(Screen::JoinHere),
+            Screen::Map(Ahead::Match) => self.show(Screen::JoinHere),
+            Screen::Map(Ahead::Lobby) => self.back_to_lobby(),
             Screen::Paused => return Some(Order::GoOn),
             Screen::Keypad => self.show(Screen::Form(Goal::Join)),
             Screen::Letters(goal) => {
@@ -602,7 +629,7 @@ mod tests {
         assert_eq!(menu.press(ENTER), None);
         assert_eq!(*menu.screen(), Screen::JoinHere);
         assert_eq!(menu.press(ENTER), None);
-        assert_eq!(*menu.screen(), Screen::Map);
+        assert_eq!(*menu.screen(), Screen::Map(Ahead::Match));
     }
 
     fn maps(ids: &[&str]) -> Choices {
@@ -615,7 +642,7 @@ mod tests {
         let mut menu = menu();
         menu.offer(maps(&["a", "b", "c"]));
         menu.pick_map("b");
-        menu.show(Screen::Map);
+        menu.show(Screen::Map(Ahead::Match));
         assert_eq!(menu.lit(), Some(Item::Map(1)));
         assert_eq!(menu.press(A), Some(Order::PlayHere));
         menu.press(Press::Right);
@@ -637,9 +664,27 @@ mod tests {
         menu.press(Press::Back);
         assert_eq!(*menu.screen(), Screen::JoinHere);
         menu.offer(maps(&[]));
-        menu.show(Screen::Map);
+        menu.show(Screen::Map(Ahead::Match));
         menu.press(Press::Right);
         assert_eq!(menu.items(), [Item::Back]);
+    }
+
+    #[test]
+    fn whoever_opened_the_match_picks_the_map_in_the_lobby() {
+        let mut menu = menu();
+        menu.offer(maps(&["a", "b"]));
+        menu.show(Screen::Lobby(Goal::Open));
+        menu.press(Press::Down);
+        assert_eq!(menu.press(A), None);
+        assert_eq!(*menu.screen(), Screen::Map(Ahead::Lobby));
+        menu.press(Press::Right);
+        assert_eq!((menu.press(A), menu.map), (Some(Order::TakeMap), 1));
+        menu.press(Press::Back);
+        // Not on the button that starts the match.
+        assert_eq!(*menu.screen(), Screen::Lobby(Goal::Open));
+        assert_eq!(menu.lit(), Some(Item::PickMap));
+        menu.show(Screen::Lobby(Goal::Join));
+        assert_eq!(menu.items(), [Item::LeaveMatch], "guests can't");
     }
 
     #[test]
@@ -815,7 +860,8 @@ mod tests {
         let ways_out = [
             (Screen::Form(Goal::Join), None, Screen::Start),
             (Screen::JoinHere, None, Screen::Start),
-            (Screen::Map, None, Screen::JoinHere),
+            (Screen::Map(Ahead::Match), None, Screen::JoinHere),
+            (Screen::Map(Ahead::Lobby), None, Screen::Lobby(Goal::Open)),
             (Screen::Paused, Some(Order::GoOn), Screen::Paused),
             (Screen::Keypad, None, Screen::Form(Goal::Join)),
             (Screen::Letters(Goal::Open), None, Screen::Form(Goal::Open)),

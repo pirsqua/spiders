@@ -13,7 +13,7 @@ pub const MAX_PACKET: usize = 1200;
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
 /// that they can't talk, instead of misreading each other.
-const FORMAT: u8 = 1;
+const FORMAT: u8 = 2;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;
@@ -50,12 +50,17 @@ pub enum LobbyMessage {
         name: String,
         build: String,
         data: u64,
+        /// They can still pick something else, so this can change.
         players: Vec<PlayerSetup>,
+        /// Goes up with every change, because packets overtake each other.
+        change: u32,
     },
-    /// The answer, also again and again: who's in the lobby so far.
+    /// The answer, also again and again: what the match looks like so far.
     Welcome {
         visit: u64,
-        lobby: Vec<LobbyEntry>,
+        lobby: Lobby,
+        /// The same for the lobby.
+        change: u32,
     },
     Refused {
         visit: u64,
@@ -75,12 +80,29 @@ pub enum LobbyMessage {
     },
 }
 
+/// The match that would start now.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lobby {
+    /// In the order of their seats. Empty until the opener has answered.
+    pub machines: Vec<LobbyEntry>,
+    /// The map that the opener picked.
+    pub map: String,
+    /// Which of the machines the receiver is.
+    pub you: usize,
+}
+
+impl Lobby {
+    pub fn players(&self) -> usize {
+        self.machines.iter().map(|machine| machine.players.len()).sum()
+    }
+}
+
 /// One machine in the lobby.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LobbyEntry {
     pub name: String,
-    /// How many people play on it.
-    pub players: usize,
+    /// One for everyone who plays on it.
+    pub players: Vec<PlayerSetup>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

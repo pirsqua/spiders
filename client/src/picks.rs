@@ -120,6 +120,11 @@ impl Choices {
         self.swords.iter().find(|sword| sword.id == id)
     }
 
+    /// The sword of a spider file.
+    pub fn held_by(&self, spider: &str) -> Option<&Sword> {
+        self.swords.iter().find(|sword| spider_with(&sword.id) == spider)
+    }
+
     /// The sword so many places after this one. It goes around at both ends.
     pub fn next_sword(&self, id: &str, by: isize) -> Option<&Sword> {
         let at = self.swords.iter().position(|sword| sword.id == id).unwrap_or(0);

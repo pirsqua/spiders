@@ -5,9 +5,8 @@ use crate::address::Address;
 use crate::controls::{Device, Pick, Push, Seats};
 use crate::couch;
 use crate::hands::{Hands, Knob};
-use crate::menu::{Goal, Item, Menu, Order, Press, Screen};
+use crate::menu::{Ahead, Goal, Item, Menu, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
-use crate::picks::Picks;
 use crate::watch::Watching;
 use crate::{Clock, Options, Session, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
@@ -113,7 +112,7 @@ fn follow_presses(
         follow_match(session, seats, &presses, &knobs, interrupted);
         return presses.into_iter().map(|(_, press)| press).collect();
     }
-    if is_joining(&before) || before == Screen::Map {
+    if is_joining(&before) || before == Screen::Map(Ahead::Match) {
         seats.forget_lost();
     }
     let pressed = presses.iter().map(|(_, press)| press.clone()).collect();
@@ -123,6 +122,9 @@ fn follow_presses(
             continue;
         }
         if is_joining(&before) && joins_or_leaves(session, seats, device, &press) {
+            continue;
+        }
+        if matches!(before, Screen::Lobby(_)) && picks_in_lobby(session, seats, device, &press) {
             continue;
         }
         // Whoever plays with something else from now on says so with it.
@@ -136,8 +138,15 @@ fn follow_presses(
             }
             Some(order) => carry_out(order, session, seats),
         }
-        if before == Screen::JoinHere && *session.menu.screen() == Screen::Map {
-            session.screen_for = TIME_TO_LOOK - TIME_FOR_MAP;
+        match session.menu.screen() {
+            Screen::Map(Ahead::Match) if before == Screen::JoinHere => {
+                session.screen_for = TIME_TO_LOOK - TIME_FOR_MAP;
+            }
+            // The light begins on the one that everybody sees.
+            Screen::Map(Ahead::Lobby) if matches!(before, Screen::Lobby(_)) => {
+                session.menu.pick_map(&session.picks.map);
+            }
+            _ => {}
         }
         // Whoever goes back starts over, also with who plays.
         if is_joining(&before) && matches!(session.menu.screen(), Screen::Start | Screen::Form(_)) {
@@ -192,6 +201,38 @@ fn joins_or_leaves(
     }
 }
 
+/// In the lobby, left and right are for everybody's own sword. Says whether that
+/// was all this press did.
+fn picks_in_lobby(session: &mut Session, seats: &mut Seats, device: Device, press: &Press) -> bool {
+    let by = match press {
+        Press::Left => -1,
+        Press::Right => 1,
+        _ => return false,
+    };
+    let has_seat = seats.push_in_lobby(device, by, &session.menu.choices);
+    if has_seat {
+        keep_picks(session, seats);
+    }
+    has_seat
+}
+
+/// What's picked now counts for the match and for the next time, and online for the
+/// others too.
+fn keep_picks(session: &mut Session, seats: &mut Seats) {
+    session.picks.swords = seats.swords();
+    seats.last_swords.clone_from(&session.picks.swords);
+    if let Some(remembered) = &mut session.remembered {
+        remembered.keep_picks(&session.picks);
+    }
+    if let Some(online) = &mut session.online {
+        online.pick(&session.picks);
+    }
+    if let Some(plan) = &mut session.plan {
+        // For the next match in the same lobby.
+        plan.picks = session.picks.clone();
+    }
+}
+
 /// What people press while there's no menu, and what isn't for their spider.
 fn follow_match(
     session: &mut Session,
@@ -240,6 +281,13 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
             session.menu.note = Some("Press A on a gamepad, or Space, to say who plays.".into());
         }
         Order::PlayHere | Order::Restart => play_here(session, seats),
+        Order::TakeMap => {
+            if let Some(map) = session.menu.choices.maps.get(session.menu.map) {
+                session.picks.map = map.id.clone();
+                keep_picks(session, seats);
+            }
+            session.menu.back_to_lobby();
+        }
         Order::PickAgain => {
             show_a_fight(session);
             session.menu.show(Screen::JoinHere);
@@ -252,7 +300,7 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
         }
         Order::GoOn => couch::go_on(session),
         Order::Connect(goal) => {
-            session.picks.swords = seats.swords();
+            keep_picks(session, seats);
             connect_from_menu(session, goal, seats.devices.len());
         }
         Order::StartMatch => {
@@ -281,11 +329,8 @@ fn play_here(session: &mut Session, seats: &mut Seats) {
             session.menu.note = Some(note);
             return;
         }
-        session.picks = Picks { map: map.id.clone(), swords: seats.swords() };
-        seats.last_swords = session.picks.swords.clone();
-        if let Some(remembered) = &mut session.remembered {
-            remembered.keep_picks(&session.picks);
-        }
+        session.picks.map = map.id.clone();
+        keep_picks(session, seats);
     }
     session.game.paused = false;
     // Someone who plays alone gets a second spider to practice on.
@@ -407,6 +452,8 @@ fn follow_online(session: &mut Session, demo: bool, skip_result: bool) {
         online.start_match();
     }
     let screen = match online.now() {
+        // The others may come and go meanwhile.
+        Now::Lobby(_) if *session.menu.screen() == Screen::Map(Ahead::Lobby) => return,
         Now::LookingUp | Now::Lobby(_) | Now::Checking => Screen::Lobby(goal(&online.plan)),
         Now::Playing if *session.menu.screen() == Screen::Leave => Screen::Leave,
         Now::Playing => Screen::Closed,

@@ -37,7 +37,7 @@ mod transport;
 pub use fake::{Conditions, FakeNetwork, FakeTransport};
 pub use game::{OnlineGame, Stage};
 pub use lobby::{Me, Table};
-pub use packet::{Drift, LobbyEntry, MatchMessage, Refusal};
+pub use packet::{Drift, Lobby, LobbyEntry, MatchMessage, Refusal};
 pub use reason::EndReason;
 pub use report::DriftReport;
 pub use rollback::Types;

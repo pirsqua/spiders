@@ -5,8 +5,9 @@
 use crate::controls::{Device, Seats};
 use crate::files::DataFolder;
 use crate::hints::Tool;
-use crate::menu::{Goal, Item, Screen};
+use crate::menu::{Ahead, Goal, Item, Screen};
 use crate::neon::Eye;
+use crate::online::Now;
 use crate::picks::Picks;
 use crate::pretend::{Driver, PretendPads};
 use crate::remembered::Remembered;
@@ -154,7 +155,7 @@ impl Computer {
         }
         self.wait(1.0);
         self.tap(numbers[0], PadButton::Start);
-        assert_eq!(*self.screen(), Screen::Map);
+        assert_eq!(*self.screen(), Screen::Map(Ahead::Match));
         self.wait(0.5);
         self.tap(numbers[0], PadButton::Start);
         assert_eq!(*self.screen(), Screen::Closed);
@@ -219,7 +220,7 @@ fn an_evening_on_one_couch() {
     couch.tap(0, PadButton::A);
     // Both said "go on" at the same time, and that was all they said.
     couch.tap(1, PadButton::A);
-    assert_eq!(*couch.screen(), Screen::Map);
+    assert_eq!(*couch.screen(), Screen::Map(Ahead::Match));
     couch.wait(0.5);
 
     // The button that begins the match is still down when it runs.
@@ -471,6 +472,16 @@ fn until(both: &mut [Computer; 2], what: &str, done: impl Fn(&[Computer; 2]) -> 
     panic!("not after a long time either: {what}, but {screens:?}");
 }
 
+/// Everybody's sword and the map, as this computer shows them in the lobby.
+fn seen_in_lobby(computer: &Computer) -> (Vec<String>, String) {
+    let online = computer.session().online.as_ref().unwrap();
+    let Now::Lobby(lobby) = online.now() else { return Default::default() };
+    let choices = &computer.session().menu.choices;
+    let players = lobby.machines.iter().flat_map(|machine| &machine.players);
+    let sword = |player: &sim::PlayerSetup| choices.held_by(&player.spider).unwrap().id.clone();
+    (players.map(sword).collect(), lobby.map)
+}
+
 fn is_playing(computer: &Computer) -> bool {
     computer.session().online.as_ref().is_some_and(|online| online.is_playing())
 }
@@ -509,8 +520,22 @@ fn an_evening_between_two_homes() {
     until(&mut both, "everyone is there", |both| {
         both[0].session().online.as_ref().unwrap().can_start()
     });
+    // Bo wants the short sword, and Ann another map and the long one. That doesn't
+    // start the match.
+    both[1].tap(0, PadButton::Left);
+    both[0].tap(0, PadButton::Right);
+    both[0].pick(0, Item::PickMap);
+    assert_eq!(*both[0].screen(), Screen::Map(Ahead::Lobby));
+    both[0].tap(0, PadButton::Right);
+    both[0].tap(0, PadButton::A);
+    assert_eq!(*both[0].screen(), Screen::Lobby(Goal::Open));
+    assert_eq!(both[0].session().menu.lit(), Some(Item::PickMap));
+    let picked = (vec!["long".to_string(), "short".to_string()], "first".to_string());
+    until(&mut both, "both see it", |both| both.iter().all(|it| seen_in_lobby(it) == picked));
+    both[0].tap(0, PadButton::Up);
     both[0].tap(0, PadButton::A);
     until(&mut both, "the match runs", |both| both.iter().all(is_playing));
+    both.iter().for_each(|computer| assert_eq!(played_with(computer), picked));
 
     // Bo's gamepad is gone, and nobody waits for that.
     both[1].pull_out(0);
@@ -538,6 +563,9 @@ fn an_evening_between_two_homes() {
     until(&mut both, "both are in the lobby again", |both| {
         let in_lobby = |it: &Computer| matches!(it.screen(), Screen::Lobby(_));
         both.iter().all(in_lobby) && both[0].session().online.as_ref().unwrap().can_start()
+    });
+    until(&mut both, "both see the same again", |both| {
+        both.iter().all(|it| seen_in_lobby(it) == picked)
     });
     let seats = &both[1].seats().devices;
     assert!(matches!(seats[..], [Device::Gamepad(_)]), "the same gamepad still plays");

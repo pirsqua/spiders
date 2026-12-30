@@ -116,7 +116,7 @@ fn play(mut game: OnlineGame, options: &Options) -> Result<(), String> {
             println!("{} is gone since frame {}", gone.name, gone.frame);
         }
         let everyone_is_here = match game.stage() {
-            Stage::Lobby(lobby) => lobby.len() == options.machines,
+            Stage::Lobby(lobby) => lobby.machines.len() == options.machines,
             Stage::Checking => false,
             Stage::Playing(session) => {
                 if bots.is_empty() {

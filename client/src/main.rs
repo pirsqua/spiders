@@ -181,7 +181,8 @@ impl Session {
 /// match. `--film folder from to` saves every frame between two seconds and the
 /// sound to it, and the game waits for each of them, so a slow computer films
 /// smoothly too.
-/// All of these skip the menu.
+/// All of these skip the menu, but together with `--control` a film begins there,
+/// and a script can go through it with pretend gamepads.
 ///
 /// `--open 7777` and `--join address` go straight to an online match, under the
 /// name from `--name`. With `--demo` nobody has to press anything: the opener
@@ -226,6 +227,9 @@ impl Options {
     }
 
     fn skip_menu(&self) -> bool {
+        if self.control && self.film.is_some() {
+            return false;
+        }
         self.demo
             || self.players.is_some()
             || self.seed.is_some()

@@ -131,6 +131,16 @@ impl Seats {
         }
     }
 
+    /// In the lobby there's nothing else to change. Says whether that device has a
+    /// seat.
+    pub fn push_in_lobby(&mut self, device: Device, by: isize, choices: &Choices) -> bool {
+        let player = self.devices.iter().position(|other| *other == device);
+        if let Some(player) = player {
+            self.change_sword(player, by, choices);
+        }
+        player.is_some()
+    }
+
     /// Someone who sits here pushes the stick or presses an arrow. Says whether
     /// that device has a seat.
     pub fn push(&mut self, device: Device, to: Push, choices: &Choices) -> bool {

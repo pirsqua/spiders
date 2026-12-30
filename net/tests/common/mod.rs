@@ -51,8 +51,11 @@ pub fn me(name: &str, players: usize) -> Me {
 
 /// Someone whose players hold these spiders, so these swords.
 pub fn me_with(name: &str, spiders: &[&str]) -> Me {
-    let players = spiders.iter().map(|spider| PlayerSetup { spider: spider.to_string() }).collect();
-    Me { name: name.into(), build: BUILD.into(), players }
+    Me { name: name.into(), build: BUILD.into(), players: holding(spiders) }
+}
+
+pub fn holding(spiders: &[&str]) -> Vec<PlayerSetup> {
+    spiders.iter().map(|spider| PlayerSetup { spider: spider.to_string() }).collect()
 }
 
 /// The real feel file and all three swords, on the small map.
@@ -64,6 +67,7 @@ pub fn sword_data() -> GameData {
         ("spiders/long.toml", include_str!("../../../data/spiders/long.toml")),
         ("weapons/blade.toml", include_str!("../../../data/weapons/blade.toml")),
         ("maps/first.toml", include_str!("../../../data/maps/first.toml")),
+        ("maps/bridge.toml", include_str!("../../../data/maps/bridge.toml")),
     ])
     .unwrap()
 }
@@ -266,7 +270,7 @@ impl Party {
 
     pub fn in_lobby(&self) -> usize {
         match self.machines[0].game.stage() {
-            Stage::Lobby(lobby) => lobby.len(),
+            Stage::Lobby(lobby) => lobby.machines.len(),
             _ => 0,
         }
     }

@@ -2,7 +2,7 @@
 //! keyboard, or a gamepad with what's on its own buttons. `look.rs` draws them.
 
 use crate::controls::{Device, Seats};
-use crate::menu::{Item, Menu, Screen};
+use crate::menu::{Ahead, Goal, Item, Menu, Screen};
 use bevy::prelude::*;
 
 /// What was used last.
@@ -144,7 +144,8 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
         ],
         Screen::Keypad | Screen::Letters(_) => vec![choose, ok("write"), back("back")],
         Screen::Replays => vec![choose, ok("watch"), back("back")],
-        Screen::Map => vec![choose, ok("fight here"), back("back")],
+        Screen::Map(Ahead::Match) => vec![choose, ok("fight here"), back("back")],
+        Screen::Map(Ahead::Lobby) => vec![choose, ok("take this one"), back("back")],
         Screen::JoinHere | Screen::Players(_) => {
             vec![hint([tool.either("Space", "A")], "go on"), back("leave")]
         }
@@ -152,16 +153,18 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
             vec![choose, ok("go"), hint([tool.either("Esc", "Start")], "play on")]
         }
         Screen::Leave => vec![choose, ok("go"), back("keep playing")],
-        Screen::Lobby(_) if menu.lit().is_none() => vec![back("leave")],
-        Screen::Lobby(_) => vec![ok("go"), back("leave")],
+        Screen::Lobby(Goal::Join) if menu.lit().is_none() => {
+            vec![change_picks(tool, "other sword"), back("leave")]
+        }
+        Screen::Lobby(_) => vec![choose, ok("go"), back("leave")],
         Screen::Over(_) => vec![choose, ok("go"), back("menu")],
     }
 }
 
-/// How a player gets another sword or head.
-pub fn change_picks(tool: Tool) -> Hint {
+/// How a player gets another sword, or whatever else there is.
+pub fn change_picks(tool: Tool, what: &str) -> Hint {
     let turn = if tool.is_gamepad() { Button::Stick("L") } else { Button::Key("Arrows") };
-    hint([turn], "sword and head")
+    hint([turn], what)
 }
 
 /// How somebody who isn't playing yet gets in. There's only one keyboard, so once

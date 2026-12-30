@@ -88,7 +88,9 @@ For 2 to 4 players. Everyone needs the same version of the game and the same
 2. The lobby then shows an address. Tell it to the others.
 3. The others pick **Join an online match**, type the address and press Space or A
    as well. The game remembers the address for the next time.
-4. When everyone is in the list, the one who opened the match starts it.
+4. In the lobby, everyone sees everybody's sword and the map. Left and right change
+   your own sword until the match starts, and the one who opened it picks the map.
+5. When everyone is in the list, the one who opened the match starts it.
 
 After a match, everyone comes back to the same lobby. Start or Esc asks whether you
 want to leave, and the match goes on meanwhile.

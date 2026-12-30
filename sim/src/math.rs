@@ -41,6 +41,11 @@ pub fn limit(v: Vec2, max: f32) -> Vec2 {
     if length > max { v * (max / length) } else { v }
 }
 
+/// How much of `whole` this is, from 0 to 1. It's all of it when there's no whole.
+pub fn share(part: f32, whole: f32) -> f32 {
+    if whole > 0.0 { (part / whole).clamp(0.0, 1.0) } else { 1.0 }
+}
+
 /// The point on the line from `a` to `b` that's closest to `p`.
 pub fn closest_on_segment(a: Vec2, b: Vec2, p: Vec2) -> Vec2 {
     let along = b - a;

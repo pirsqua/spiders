@@ -14,7 +14,7 @@
 radius     = 0.30     # size of the part that can be hit
 weight     = 1.0      # compared with [blade] weight: heavier means less recoil
 gravity    = 20.0     # how fast it falls. Earth is 9.8, games usually use more
-max_speed  = 40.0     # nothing makes a spider go faster than this
+max_speed  = 48.0     # nothing makes a spider go faster than this
 hits       = 1        # hits it takes before it's knocked out
 hit_grace  = 0.5      # seconds of safety after a hit that didn't knock it out
 
@@ -40,20 +40,28 @@ early      = 0.10     # a jump pressed this long before landing still counts
 [air]
 accel      = 11.0     # steering in the air
 speed      = 15.0     # steering can't push past this, but a web can
-dive       = 15.0     # how much faster it falls with the stick down
+plunge     = 0.7      # falling builds up: this much more gravity on the way down.
+                      # 0 falls as evenly as it rises
+plunge_speed = 8.0    # all of that is there once it falls this fast
+dive       = 10.0     # how much faster it falls with the stick down
 drag       = 0.03     # share of the speed lost each second
 
 [web]
 max_length = 32.0     # how far a web can shoot
 min_length = 0.5      # it doesn't pull closer than this
 tug        = 3.0      # speed towards the anchor when it sticks, if you had less
-pull       = 51.0     # how hard it pulls, the same at any length. 0 is a plain rope
-pull_speed = 33.0     # it doesn't pull faster than this
+pull       = 30.0     # how hard it pulls when it sticks. 0 is a plain rope
+whip       = 4.0      # how much of that comes on top while it winds up. 4 means
+                      # five times as hard in the end, 0 is a steady pull
+whip_time  = 0.4      # seconds until it's wound up
+pull_speed = 42.0     # it doesn't pull faster than this
+catch      = 0.5      # when it catches a spider that flies away from the anchor,
+                      # this share goes into the swing. 0 only stops it
 arrive     = 15.0     # slower than this at the anchor, the legs grab the wall
 stiffness  = 420.0    # lower is stretchier
 damping    = 10.0     # lower is bouncier
 stretch    = 0.6      # the most it can stretch
-swing      = 11.0     # how hard the stick pushes along the swing
+swing      = 16.0     # how hard the stick pushes along the swing
 least      = 0.25     # seconds a web lasts after a short tap, unless the next one goes out
 wait       = 0.15     # seconds from one web to the next, always the same
 

@@ -1,6 +1,9 @@
 # A frozen copy for the tests, so that tuning data/feel.toml never breaks one.
 # Only change it when a test needs a new value.
 #
+# Whatever makes speed grow unevenly is off here, so that tests can count on
+# even numbers. The matches in same_result.rs turn it on, see WHIP in common.
+#
 # Every number that changes how the game feels lives in this one file.
 #
 # Save it while the offline game is running and the new values apply at once.
@@ -39,6 +42,8 @@ early      = 0.10     # a jump pressed this long before landing still counts
 [air]
 accel      = 34.0     # steering in the air
 speed      = 9.0      # steering can't push past this, but a swing can
+plunge     = 0.0      # how much more gravity there is on the way down. 0 is the same
+plunge_speed = 8.0    # all of that is there once it falls this fast
 dive       = 12.0     # how much faster it falls with the stick down
 drag       = 0.10     # share of the speed lost each second
 
@@ -46,8 +51,11 @@ drag       = 0.10     # share of the speed lost each second
 max_length = 24.0     # how far a web can shoot
 min_length = 1.4      # it doesn't pull closer than this
 tug        = 3.0      # speed towards the anchor when it sticks, if you had less
-pull       = 40.0     # how hard it pulls, the same at any length. 0 is a plain rope
+pull       = 40.0     # how hard it pulls when it sticks. 0 is a plain rope
+whip       = 0.0      # how much of that comes on top while it winds up. 0 is a steady pull
+whip_time  = 0.2      # seconds until it's wound up
 pull_speed = 30.0     # it doesn't pull faster than this
+catch      = 0.0      # share of the speed away from the anchor that goes into the swing
 arrive     = 15.0     # slower than this at the anchor, the legs grab the wall
 stiffness  = 420.0    # lower is stretchier
 damping    = 10.0     # lower is bouncier

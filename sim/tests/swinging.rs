@@ -1,6 +1,6 @@
 mod common;
 
-use common::{input, run, scene, spider, web_input};
+use common::{WHIP, input, run, scene, spider, web_input};
 use sim::{Buttons, EventKind, Vec2};
 
 const HOLD: u16 = Buttons::WEB;
@@ -31,11 +31,18 @@ fn a_swing_keeps_its_height() {
 /// You need to be able to keep the weapon on an enemy while you web away.
 #[test]
 fn a_web_never_moves_the_weapon() {
-    let mut sim = scene([60.0, 24.0], &[[20.0, 0.0]], "", "");
+    weapon_stays_while_webbing("");
+    weapon_stays_while_webbing(WHIP);
+}
+
+fn weapon_stays_while_webbing(feel: &str) {
+    let mut sim = scene([110.0, 16.0], &[[45.0, 0.0]], "", feel);
     let to_the_enemy = Vec2::X;
     // It starts pointing at the middle of the room, so let it turn first.
     run(&mut sim, 30, &[input([0.0, 0.0], [1.0, 0.0], 0)]);
     let mut stuck = 0;
+    // Hitting a wall that fast shakes the blade for a moment. The web doesn't.
+    let (mut before, mut shaken) = (Vec2::ZERO, 0);
     for frame in 0..240 {
         // Shoots, gets pulled and lets go, again and again, to the upper left.
         let buttons = if frame % 55 < 40 { HOLD } else { 0 };
@@ -50,10 +57,12 @@ fn a_web_never_moves_the_weapon() {
         assert_eq!(spider.aim, to_the_enemy);
         let blade = (spider.blade.tip - spider.blade.handle).normalize();
         let off = blade.dot(to_the_enemy).clamp(-1.0, 1.0).acos();
-        assert!(off < 0.06, "the blade was {off} off in frame {frame}");
+        shaken = if (spider.velocity - before).length() > 8.0 { 12 } else { shaken - 1 };
+        before = spider.velocity;
+        assert!(off < 0.06 || shaken > 0, "the blade was {off} off in frame {frame}");
     }
     assert!(stuck >= 3, "only {stuck} webs");
-    assert!(spider(&sim, 0).at.x < 0.0, "it should be far away by now");
+    assert!(spider(&sim, 0).at.x < 25.0, "it should be far away by now");
 }
 
 #[test]
@@ -66,6 +75,58 @@ fn letting_go_keeps_the_speed() {
     assert!(events.contains(&EventKind::WebReleased { spider: 0 }));
     let change = (spider(&sim, 0).velocity - before).length();
     assert!(change < 1.0, "speed changed by {change}");
+}
+
+/// The whip: with every tenth of a second it gains more speed than before.
+#[test]
+fn a_pull_gets_stronger_while_it_winds_up() {
+    let up = web_input([0.0, 0.0], [0.0, -1.0], [0.0, 1.0], HOLD);
+    let gains = |feel: &str| {
+        let mut sim = scene([60.0, 60.0], &[[0.0, 10.0]], "", feel);
+        run(&mut sim, 1, &[up]);
+        let mut speed = spider(&sim, 0).velocity.y;
+        let mut gains = Vec::new();
+        for _ in 0..3 {
+            run(&mut sim, 6, &[up]);
+            let now = spider(&sim, 0).velocity.y;
+            gains.push(now - speed);
+            speed = now;
+        }
+        gains
+    };
+    let steady = gains("");
+    assert!((steady[2] - steady[0]).abs() < 0.5, "{steady:?}");
+    let whip = gains(WHIP);
+    assert!(whip[1] > whip[0] + 1.2 && whip[2] > whip[1] + 1.2, "{whip:?}");
+}
+
+/// A spider flies away from the anchor, and the web gets tight. How fast is it
+/// afterwards?
+#[test]
+fn a_web_that_catches_a_fast_spider_whips_it_around() {
+    let after = |catch: &str| {
+        let feel =
+            format!("[feel.body]\ngravity = 0.0\n[feel.web]\nmax_length = 90.0\ncatch = {catch}");
+        let mut sim = scene([160.0, 40.0], &[[-8.0, 0.0]], "", &feel);
+        // One web gets it going to the right.
+        let mut fast = 0.0;
+        for _ in 0..60 {
+            run(&mut sim, 1, &[input([0.0, 0.0], [1.0, 0.0], HOLD)]);
+            fast = spider(&sim, 0).velocity.x;
+        }
+        assert!(fast > 25.0, "{fast}");
+        run(&mut sim, 1, &[input([0.0, 0.0], [1.0, 0.0], 0)]);
+        // The next one sticks to the floor behind it.
+        run(&mut sim, 9, &[input([0.0, 0.0], [-1.0, -0.6], HOLD)]);
+        let spider = spider(&sim, 0);
+        let anchor = spider.web.expect("the second web is out");
+        let towards = (anchor - spider.at).normalize();
+        assert!(spider.velocity.dot(towards) > -3.0, "it still flies away: {spider:?}");
+        spider.velocity.length()
+    };
+    let (stopped, whipped) = (after("0.0"), after("0.6"));
+    assert!(whipped > stopped + 4.0, "{stopped} without, {whipped} with");
+    assert!(whipped < 30.0, "it can't get faster than it was: {whipped}");
 }
 
 #[test]

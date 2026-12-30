@@ -38,9 +38,14 @@ pub fn scene(room: [f32; 2], spawns: &[[f32; 2]], solids: &str, changes: &str) -
     Sim::new(&config("test", spawns.len(), 1), &data(&map, changes)).unwrap()
 }
 
+/// Pulls and falls that get stronger, about like in the real game.
+pub const WHIP: &str = "[feel.air]\nplunge = 0.7\n\
+    [feel.web]\npull = 34.0\nwhip = 3.0\nwhip_time = 0.3\npull_speed = 42.0\ncatch = 0.6\n\
+    [feel.body]\nmax_speed = 48.0";
+
 /// A match on the frozen copy of the real map.
 pub fn real_match(players: usize, seed: u64) -> Sim {
-    Sim::new(&config("first", players, seed), &data(EMPTY_MAP, "")).unwrap()
+    Sim::new(&config("first", players, seed), &data(EMPTY_MAP, WHIP)).unwrap()
 }
 
 const EMPTY_MAP: &str = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";

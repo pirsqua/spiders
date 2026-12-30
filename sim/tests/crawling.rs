@@ -112,6 +112,25 @@ fn a_jump_pressed_just_after_leaving_an_edge_counts() {
     assert!(events.contains(&EventKind::Jumped { spider: 0 }), "{events:?}");
 }
 
+/// It hangs at the top for a moment, and then it drops.
+#[test]
+fn a_fall_builds_up() {
+    let gains = |plunge: &str| {
+        let feel = format!("[feel.air]\nplunge = {plunge}\ndrag = 0.0");
+        let mut sim = scene([20.0, 60.0], &[[0.0, 25.0]], "", &feel);
+        let mut speeds = vec![0.0];
+        for _ in 0..4 {
+            run(&mut sim, 9, &[input([0.0, 0.0], [0.0, -1.0], 0)]);
+            speeds.push(-spider(&sim, 0).velocity.y);
+        }
+        [speeds[1] - speeds[0], speeds[4] - speeds[3]]
+    };
+    let [first, last] = gains("0.0");
+    assert!((first - last).abs() < 0.3, "{first} and {last}");
+    let [first, last] = gains("0.7");
+    assert!(last > first * 1.3, "{first} and {last}");
+}
+
 #[test]
 fn the_stick_makes_a_fall_faster_but_never_slower() {
     let fall = |stick: [f32; 2]| {

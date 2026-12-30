@@ -67,6 +67,16 @@ fn the_feel_file_in_body_widths() {
     run(&mut sim, 24, &[input(REST, DOWN, 0)]);
     say("falling", (from - spider(&sim, 0).velocity.y) / 0.4 / bw, "bw/s2");
 
+    // A long fall from rest, like one of 20 bw in a clip.
+    let mut sim = room([0.0, 28.0]);
+    let (from, mut frames) = (spider(&sim, 0).at.y, 0);
+    while from - spider(&sim, 0).at.y < 20.0 * bw && frames < 600 {
+        run(&mut sim, 1, &[input(REST, DOWN, 0)]);
+        frames += 1;
+    }
+    say("falling 20 bw: time", frames as f32 * FRAME, "s");
+    say("falling 20 bw: speed at the end", -spider(&sim, 0).velocity.y / bw, "bw/s");
+
     // Standing and jumping.
     let sim = standing();
     let height = spider(&sim, 0).at.y - FLOOR;
@@ -140,6 +150,44 @@ fn the_feel_file_in_body_widths() {
         say(&format!("web of {length} bw: time to the anchor"), frames as f32 * FRAME, "s");
         say(&format!("web of {length} bw: top speed"), fastest / bw, "bw/s");
     }
+
+    // How a pull feels: what it gains in each tenth of a second. The same number
+    // again and again looks like a machine, growing numbers look like a whip.
+    let mut sim = room([0.0, CEILING - 50.0 * bw]);
+    let mut before = 0.0;
+    let mut gains = Vec::new();
+    for _ in 0..6 {
+        run(&mut sim, 6, &[web_input(REST, UP, UP, Buttons::WEB)]);
+        let speed = spider(&sim, 0).velocity.y;
+        gains.push(format!("{:.0}", (speed - before) / bw));
+        before = speed;
+    }
+    println!("gained in each tenth of a second of a pull:  {} bw/s", gains.join("  "));
+
+    // Flying away from the anchor, and the web gets tight. The clip had 56 bw/s
+    // before that, 48 right after it and more than 70 at the end.
+    let mut sim = room([-168.5, FLOOR + 18.0]);
+    let mut speed = 0.0;
+    let mut frames = 0;
+    while speed < 56.0 && frames < 120 {
+        run(&mut sim, 1, &[web_input(REST, UP, [-1.0, 0.0], Buttons::WEB)]);
+        speed = -spider(&sim, 0).velocity.x / bw;
+        frames += 1;
+    }
+    say("flying away: speed", spider(&sim, 0).velocity.length() / bw, "bw/s");
+    run(&mut sim, 1, &[input(REST, UP, 0)]);
+    let back = [38.0 * bw, FLOOR - spider(&sim, 0).at.y];
+    let mut speeds = Vec::new();
+    for _ in 0..24 {
+        run(&mut sim, 1, &[web_input(DOWN, UP, back, Buttons::WEB)]);
+        speeds.push(spider(&sim, 0).velocity.length() / bw);
+    }
+    say("caught by a web: speed after 0.12 s", speeds[7], "bw/s");
+    say(
+        "caught by a web: top speed after that",
+        speeds[7..].iter().copied().fold(0.0, f32::max),
+        "bw/s",
+    );
 
     // One swing from rest, with the web up and to the side.
     let mut sim = room([0.0, CEILING - 12.0 * bw]);

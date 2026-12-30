@@ -167,8 +167,8 @@ The "has left" bit travels as an input, so a replay reproduces a disconnect exac
 - **Body:** one round collider that doesn't spin. The legs are drawn by the client and have no physics. That keeps the state small and rollback cheap. Gravity is part of each spider's own values, not of the world.
 - **Crawling:** the sim finds the nearest point of every solid within reach. A spring holds the body at leg height from it, and the stick moves the spider along it. Floors, walls, ceilings and corners all work the same way. In a corner, the legs take the surface that lets the spider go where the stick points.
 - **Jumping:** away from the surface, tilted by the stick. A jump still counts a moment after leaving an edge, or a moment before landing.
-- **In the air:** the stick pushes to the side, and pushing down makes the fall faster.
-- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it pulls the spider in while the button is held. The pull is the same at any length, up to a top speed, like a winch. The web is also a rope that never gets longer, so a fast spider swings around the anchor instead of flying off. Releasing it keeps the momentum. The legs let go while a web is out, and take over by themselves once the spider arrives at the anchor and isn't just passing by. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned. A short tap lasts a quarter of a second, so it gives a real pull, unless the next web goes out before that.
+- **In the air:** the stick pushes to the side, and pushing down makes the fall faster. Falling isn't even: at the top the spider hangs for a moment, and the faster it falls, the harder it's pulled down, up to 1.7 times (`plunge`). Jumps rise as before.
+- **Web:** press to shoot, in its own direction and not where the weapon points. If it hits a solid within range, it pulls the spider in while the button is held. The pull is the same for a short and a long web, but it winds up: within 0.4 seconds it gets five times as strong (`whip`), up to a top speed. The web is also a rope that never gets longer, so a fast spider swings around the anchor instead of flying off. When it gets tight on a spider that flies away from the anchor, half of that energy goes into the swing (`catch`), so it whips the spider around instead of only stopping it. Releasing it keeps the momentum. The legs let go while a web is out, and take over by themselves once the spider arrives at the anchor and isn't just passing by. The rope is our own few lines of math rather than a Rapier joint, so every part of it can be tuned. A short tap lasts a quarter of a second, so it gives a real pull, unless the next web goes out before that.
 - **A web at any time:** every press gives one, whether the spider stands, crawls, jumps, charges, leaps or still hangs on another web. The only limit is a short wait, 0.15 seconds from one shot to the next, always the same. The owner wants it that way, for quick movement. A press that comes too soon isn't lost: that web goes as soon as it can, to where the stick was. A new web doesn't add its first tug to speed that the spider already has, so hammering the button isn't faster than holding it.
 - **Blade:** a separate body on a free hinge, turned towards the aim with limited strength. Because it's a real object, blades clash, block each other and get knocked aside. When a wall is closer than the blade is long, it leans over, and it swings around the free side instead of through the floor. Whatever changes the spider's speed carries the blade along, so that a web or a jump doesn't twist it.
 - **Leap:** holding attack pulls the blade in. Letting go snaps it out, which stabs, and throws the spider where the blade points. The longer the charge, the faster, until the blade is all the way in. It comes on top of the speed the spider had, so a leap right after a jump goes much further.
@@ -207,8 +207,9 @@ A taste of `feel.toml`:
 ```toml
 [web]
 max_length = 32.0     # how far a web can shoot
-pull       = 51.0     # how hard it pulls, the same at any length. 0 is a plain rope
-pull_speed = 33.0     # it doesn't pull faster than this
+pull       = 30.0     # how hard it pulls when it sticks. 0 is a plain rope
+whip       = 4.0      # how much of that comes on top while it winds up
+pull_speed = 42.0     # it doesn't pull faster than this
 wait       = 0.15     # seconds from one web to the next, always the same
 
 [crawl]
@@ -231,14 +232,26 @@ On 28 December 2026 I measured SpiderHeck's movement in public clips, frame by f
 | | SpiderHeck | Ours |
 |---|---|---|
 | Body, compared with the height of the picture | 2.1 to 2.6% | 2.8% |
-| Falling | 27 to 37 bw/s² | 33 |
+| Falling | 27 to 37 bw/s² in three clips, 46 to 56 in a fourth | 33 at the top, up to 57 |
+| Falling 20 bw from rest | 0.94 s, ends at 43 to 50 bw/s (the fourth clip) | 0.92 s, 47 bw/s |
 | Crawling | 11 to 12 bw/s | 11.5 |
 | A short jump | 3.7 to 4.2 bw high, 0.5 s to the top | 4.1 bw, 0.48 s |
-| Pull of a web | 76 to 90 bw/s², the same at any length | 85 |
-| Top speed on a web | 50 to 55 bw/s | 55 |
+| Pull of a web | 76 to 100 bw/s², the same at any length | 50 at first, 250 after 0.4 s, on purpose |
+| Time for a web of 33 bw | 0.79 s | 0.85 s |
+| Top speed on a web | 42 to 62 bw/s in the clips, 79 in a swing | 70 |
+| Speed when a web catches a spider that flies away | 56 bw/s before, 48 after | 61 before, 64 after |
 | Steering in the air | 15 to 23 bw/s² | 18 |
 | Longest web | at least 53 bw | 53 |
 | Length of the blade | 8 bw | 6.5, because our room is smaller |
+
+**Why our web and our falls aren't even.** At first both had the same steady strength as in the clips, and still looked flat next to them. Two things were behind that:
+
+- **Our room is small**, 60 bw wide against more than 100. In matches between bots, half of all pulls were over after 14 bw, at 34 bw/s, and half of all falls after 5 bw. In the clips, webs are 11 to 53 bw long and end at 42 to 79 bw/s. So ours only ever showed the slow beginning, and with a steady pull every tenth of a second adds the same speed. That's what looks like a machine.
+- **A tight web killed the speed.** In one clip a spider flies away from its anchor at 56 bw/s, the web gets tight, and a tenth of a second later it goes down and around at 48. Ours had less than half of its speed left on some webs.
+
+So the pull starts softer than before and ends much harder. Each tenth of a second now adds more than the last one: 6, 7, 8, 10, 13, 15 bw/s straight up, where it was 9, 7, 5, 5, 5, 5. Pulls of 8 bw or more take as long as before (0.63 s in the middle) and end at 51 bw/s instead of 38. The camera has nothing to do with it: on the screen, speed grows just as it does in the room, with or without looking ahead.
+
+The numbers of the fourth clip may be up to a third too high, because crawling is about a sixth faster in it than in the others, so it may run too fast. Matches between bots last as long as before.
 
 **The blade** is 3.9 m long and starts 1.3 m from the middle of the body, so it reaches 5.2 m. On the screen that's 1.6 times as long as a spider is wide with its legs, about the same as in pictures of SpiderHeck. What follows from it: whoever gets closer than about 0.9 m is too close for the blade to hit, near a wall or a platform the blade leans away from further out, and no two places to start may be closer than 7 m (`sim/tests/start.rs`). It weighs less and gets a stronger push than the shorter one had, so a quarter turn still takes 0.2 s, and matches between bots take as long as before.
 

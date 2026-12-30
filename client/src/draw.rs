@@ -52,8 +52,9 @@ pub fn colors(player: usize) -> Colors {
     Colors { body: PLAYERS[i].1, blade: BLADES[i] }
 }
 
-/// How long a fresh web trembles, in seconds.
-const TREMBLE: f32 = 0.45;
+/// How long a fresh web trembles, in seconds. Then it's as straight as a ruler,
+/// before its pull gets really strong (`whip_time` in the feel file).
+const TREMBLE: f32 = 0.24;
 /// How fast the end of a blade has to move past its spider before the blade
 /// starts to shine more, and when it's at its brightest, in meters per second.
 const SWING: [f32; 2] = [8.0, 32.0];

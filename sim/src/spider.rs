@@ -293,7 +293,7 @@ impl Spider {
         let position = self.position(world);
         let mut velocity = self.velocity(world);
         if self.limp {
-            velocity.y -= self.feel.body.gravity * STEP;
+            velocity = self.fall(velocity);
             self.set_velocity(world, velocity);
             return;
         }
@@ -319,7 +319,7 @@ impl Spider {
             if self.grip.take().is_some() {
                 self.timers.late = math::frames(self.feel.jump.late);
             }
-            velocity.y -= self.feel.body.gravity * STEP;
+            velocity = self.fall(velocity);
             velocity = self.steer_in_air(velocity);
             velocity = self.pull_web(position, velocity);
         }
@@ -372,6 +372,18 @@ impl Spider {
         away * speed_away + along * speed_along
     }
 
+    /// Gravity. The faster it falls already, the harder it's pulled down, up to a
+    /// limit. So it hangs in the air for a moment at the top, and then it drops.
+    fn fall(&self, mut velocity: Vec2) -> Vec2 {
+        let feel = &self.feel.air;
+        let mut gravity = self.feel.body.gravity;
+        if feel.plunge > 0.0 && velocity.y < 0.0 {
+            gravity *= 1.0 + feel.plunge * math::share(-velocity.y, feel.plunge_speed);
+        }
+        velocity.y -= gravity * STEP;
+        velocity
+    }
+
     fn steer_in_air(&self, velocity: Vec2) -> Vec2 {
         let feel = &self.feel.air;
         let mut velocity = velocity * (1.0 - feel.drag * STEP).max(0.0);
@@ -389,8 +401,9 @@ impl Spider {
         velocity
     }
 
-    /// The web winds itself up with the same strength at any length, like a
-    /// winch. It's also a stretchy rope that never gets longer than it was, and
+    /// The web winds itself up like a winch, just as hard on a long web as on a
+    /// short one. It starts softly and gets stronger for a moment: that's the
+    /// whip. It's also a stretchy rope that never gets longer than it was, and
     /// that's what turns a fast pass into a swing.
     fn pull_web(&mut self, position: Vec2, mut velocity: Vec2) -> Vec2 {
         let Some(web) = &mut self.web else { return velocity };
@@ -400,8 +413,13 @@ impl Spider {
 
         if feel.pull > 0.0 {
             if distance > feel.min_length {
+                let mut pull = feel.pull;
+                if feel.whip > 0.0 {
+                    pull *=
+                        1.0 + feel.whip * math::share(f32::from(web.age) * STEP, feel.whip_time);
+                }
                 let missing = (feel.pull_speed - velocity.dot(towards)).max(0.0);
-                velocity += towards * missing.min(feel.pull * STEP);
+                velocity += towards * missing.min(pull * STEP);
             }
             web.length = web.length.min(distance.max(feel.min_length));
         }
@@ -418,7 +436,31 @@ impl Spider {
             let speed_out = -velocity.dot(towards);
             let pull = feel.stiffness * stretched + feel.damping * speed_out;
             velocity += towards * (pull.max(0.0) * STEP);
+            if feel.catch > 0.0 {
+                velocity = catch(velocity, towards, speed_out, feel.catch);
+            }
         }
         velocity
     }
 }
+
+/// A tight web stops a spider that flies away from the anchor. Without this, all
+/// of that speed would be lost. Here a share of it goes into the swing instead,
+/// so a web that catches a fast spider whips it around. It only makes a turn
+/// faster that's there already, because a web can't decide which way to go.
+fn catch(velocity: Vec2, towards: Vec2, speed_out: f32, share: f32) -> Vec2 {
+    let still_out = (-velocity.dot(towards)).max(0.0);
+    let lost = speed_out * speed_out - still_out * still_out;
+    if speed_out <= 0.0 || lost <= 0.0 {
+        return velocity;
+    }
+    let along = math::quarter_turn(towards);
+    let swing = velocity.dot(along);
+    let faster = libm::sqrtf(swing * swing + share * lost);
+    // Never more than this much faster in one step.
+    let faster = faster.min(swing.abs() * MOST_CATCH);
+    velocity + along * (faster - swing.abs()) * swing.signum()
+}
+
+/// How much faster `catch` can make a swing in one step, as a factor.
+const MOST_CATCH: f32 = 1.25;

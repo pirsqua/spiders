@@ -143,10 +143,10 @@ fn matches_the_known_numbers() {
         got.push((players, format!("{all:016x}")));
     }
     let known = [
-        (1, "87f250d071a1bdc5"),
-        (2, "687dc70d821a3227"),
-        (4, "1cc00cd4efbb9c7a"),
-        (8, "07514f3964072cbc"),
+        (1, "92eba4697dd4ba13"),
+        (2, "3c82108e42418138"),
+        (4, "0eba3894f3f4776e"),
+        (8, "2dd6c6980d927faf"),
     ];
     let known: Vec<_> = known.iter().map(|(n, hash)| (*n, hash.to_string())).collect();
     assert_eq!(got, known);

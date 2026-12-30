@@ -54,7 +54,12 @@ fn folder(name: &str) -> PathBuf {
 
 fn config(players: usize, seed: u64) -> MatchConfig {
     let player = PlayerSetup { spider: "basic".into() };
-    MatchConfig { seed, mode: Mode::Versus, map: "first".into(), players: vec![player; players] }
+    MatchConfig {
+        seed,
+        mode: Mode::Versus,
+        map: harness::data::MAP.into(),
+        players: vec![player; players],
+    }
 }
 
 fn data() -> GameData {

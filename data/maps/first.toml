@@ -1,4 +1,4 @@
-# The first map: one closed room with a crossbeam, two shelves and two ramps.
+# The small map: one closed room with a crossbeam, two shelves and two ramps.
 #
 # "room" is the open space inside, centered on 0, 0. The four outer walls are
 # added around it. x goes right and y goes up, in meters.
@@ -10,7 +10,7 @@ room = [36.0, 20.0]
 # or more, so nobody can be hit before they move: floor, shelves and ceiling.
 spawns = [
   [-15.5, -9.25], [15.5, -9.25], [-5.2, -9.25], [5.2, -9.25],
-  [-13.0, 3.1], [13.0, 3.1], [-8.5, 9.25], [8.5, 9.25],
+  [-13.8, 3.1], [13.8, 3.1], [-7.8, 9.25], [7.8, 9.25],
 ]
 
 [[solid]]                 # crossbeam in the middle

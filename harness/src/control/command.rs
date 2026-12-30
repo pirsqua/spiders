@@ -3,6 +3,7 @@
 
 use super::feel::Change;
 use super::pad::{Pad, PadButton};
+use crate::data::MAP;
 use serde_json::{Map, Value};
 use sim::{AIM_STEPS, Buttons, Input, Vec2};
 use std::ops::RangeInclusive;
@@ -131,7 +132,7 @@ pub fn read(line: &str) -> Result<Command, String> {
 fn read_start(fields: &mut Fields) -> Result<Start, String> {
     let players = fields.whole("players", 1..=MOST_PLAYERS, Some(2))? as usize;
     let seed = fields.whole("seed", 0..=u64::MAX, Some(1))?;
-    let map = if fields.has("map") { fields.text("map")? } else { "first".into() };
+    let map = if fields.has("map") { fields.text("map")? } else { MAP.into() };
     let mut bots = Vec::new();
     for number in fields.list("bots")? {
         let number = number.as_u64().filter(|number| *number < players as u64);
@@ -320,8 +321,7 @@ mod tests {
 
     #[test]
     fn commands_have_usual_values() {
-        let start =
-            Start { players: 2, seed: 1, map: "first".into(), bots: vec![], feel: Vec::new() };
+        let start = Start { players: 2, seed: 1, map: MAP.into(), bots: vec![], feel: Vec::new() };
         assert_eq!(read(r#"{"do":"start"}"#), Ok(Command::Start(start)));
         assert_eq!(read(r#"{"do":"step"}"#), Ok(Command::Step { frames: 1, until: None }));
         let until = Some(Until { event: "landed".into(), player: Some(1) });

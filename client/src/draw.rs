@@ -3,6 +3,7 @@
 
 use crate::clarity::Mark;
 use crate::effects::Effects;
+use crate::girders;
 use crate::haze::Haze;
 use crate::heads::head_of;
 use crate::lamps::Lamp;
@@ -484,6 +485,7 @@ impl Stage {
         self.valley = Valley::new(room);
         self.lamps_on_map = Lamp::under_platforms(&self.walls, room);
         self.map.clear();
+        girders::paint(&girders::hang(&self.walls, room), &mut self.map);
         for lamp in &self.lamps_on_map {
             lamp.paint_cone(&mut self.map, &self.walls);
         }
@@ -740,7 +742,7 @@ mod tests {
     use crate::files::DataFolder;
     use crate::game::versus;
     use harness::bots::Bot;
-    use sim::Sim;
+    use sim::{MatchConfig, Sim};
 
     /// Two spiders that stand somewhere, and what the drawing knows about them.
     fn stage() -> (Stage, View) {
@@ -764,14 +766,17 @@ mod tests {
             (4, 4, 1.6, 0.128),
         ] {
             let mut sim = Sim::new(&versus(players, seed), &data).unwrap();
-            let room = sim.room();
+            let (room, solids) = (sim.room(), sim.solids());
             let mut bots: Vec<Bot> = (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
-            let mut stage = Stage { walls: Walls::new(&sim.solids(), room), ..Stage::default() };
+            let mut stage = Stage { walls: Walls::new(&solids, room), ..Stage::default() };
             stage.lens.wants_free = strip;
             for _ in 0..60 * 25 {
                 let view = sim.view();
-                let inputs: Vec<_> =
-                    bots.iter_mut().enumerate().map(|(i, bot)| bot.next(&view, i)).collect();
+                let inputs: Vec<_> = bots
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(i, bot)| bot.next(&view, &solids, i))
+                    .collect();
                 sim.step(&inputs);
                 let view = sim.view();
                 stage.react(sim.events(), &view);
@@ -794,6 +799,56 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// How wide the picture is in fights between bots, in body widths (0.6 meters),
+    /// to compare with footage. `cargo test --release -p client camera_numbers --
+    /// --ignored --nocapture` prints it.
+    #[test]
+    #[ignore]
+    fn camera_numbers() {
+        let data = DataFolder::find().unwrap().read().unwrap();
+        for players in 2..=4 {
+            let mut wide = Vec::new();
+            let mut zoom = Vec::new();
+            for seed in 1..=16 {
+                let mut sim = Sim::new(&versus(players, seed), &data).unwrap();
+                let (room, solids) = (sim.room(), sim.solids());
+                let mut bots: Vec<Bot> =
+                    (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
+                let mut stage = Stage::default();
+                for _ in 0..60 * 60 {
+                    let view = sim.view();
+                    let bots = bots.iter_mut().enumerate();
+                    let inputs: Vec<_> = bots.map(|(i, bot)| bot.next(&view, &solids, i)).collect();
+                    sim.step(&inputs);
+                    let view = sim.view();
+                    stage.remember(&view, &[], 1.0 / 60.0);
+                    let before = stage.lens.wide;
+                    stage.look(&view, room, 16.0 / 9.0, 1.0 / 60.0, &data.camera);
+                    if view.phase == Phase::Fight {
+                        wide.push(stage.lens.wide / 0.6);
+                        zoom.push((stage.lens.wide / before).ln() * 6000.0);
+                    }
+                }
+            }
+            for numbers in [&mut wide, &mut zoom] {
+                numbers.sort_by(f32::total_cmp);
+            }
+            let share =
+                |numbers: &[f32], share: f32| numbers[(numbers.len() as f32 * share) as usize];
+            println!(
+                "{players} players: {:.0} to {:.0} bw wide, usually {:.0} to {:.0}, middle {:.0}. \
+                 Zoom in {:.0} and out {:.0} percent per second",
+                share(&wide, 0.0),
+                share(&wide, 0.9999),
+                share(&wide, 0.1),
+                share(&wide, 0.9),
+                share(&wide, 0.5),
+                -share(&zoom, 0.01),
+                share(&zoom, 0.99),
+            );
         }
     }
 
@@ -847,9 +902,17 @@ mod tests {
     /// or the winner's blade: all pictures with words, those where they would if
     /// they always stood at the top, and those where they do. The last number is
     /// how many wins that were. `restless` winners go on jumping and swinging.
-    fn covered(players: usize, seed: u64, aspect: f32, restless: bool, seconds: u32) -> [u32; 4] {
+    fn covered(
+        map: &str,
+        players: usize,
+        seed: u64,
+        aspect: f32,
+        restless: bool,
+        seconds: u32,
+    ) -> [u32; 4] {
         let data = DataFolder::find().unwrap().read().unwrap();
-        let mut sim = Sim::new(&versus(players, seed), &data).unwrap();
+        let config = MatchConfig { map: map.into(), ..versus(players, seed) };
+        let mut sim = Sim::new(&config, &data).unwrap();
         let (room, solids) = (sim.room(), sim.solids());
         let mut bots: Vec<Bot> = (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
         let mut stage = Stage { walls: Walls::new(&solids, room), ..Stage::default() };
@@ -857,7 +920,7 @@ mod tests {
         for _ in 0..60 * seconds {
             let view = sim.view();
             let mut inputs: Vec<_> =
-                bots.iter_mut().enumerate().map(|(i, bot)| bot.next(&view, i)).collect();
+                bots.iter_mut().enumerate().map(|(i, bot)| bot.next(&view, &solids, i)).collect();
             if is_over(&view) && !restless {
                 inputs.iter_mut().for_each(|input| input.buttons = 0);
             }
@@ -891,16 +954,21 @@ mod tests {
     /// pictures if they always stood at the top, and they do in 4%. With restless
     /// winners it's 19% and 5%. In 20 matches it can be 7%, by chance alone, and in 4
     /// even 10%, so fewer than 20 don't say much.
+    ///
+    /// Those numbers are from the small map. On the big one a winner is seldom under
+    /// the words at all, about 4% at the top, so there's less to win by moving them.
     #[test]
     fn words_after_a_win_rarely_cover_the_winner() {
-        for restless in [false, true] {
+        for (map, restless) in
+            [("first", false), ("first", true), ("bridge", false), ("bridge", true)]
+        {
             let matches = (0..5u64).flat_map(|round| {
                 [(2, 1, 16.0 / 9.0), (3, 2, 1.6), (4, 3, 16.0 / 9.0), (2, 4, 21.0 / 9.0)]
                     .map(|(players, seed, aspect)| (players, seed + 4 * round, aspect))
             });
             let matches: Vec<_> = matches
                 .map(|(players, seed, aspect)| {
-                    std::thread::spawn(move || covered(players, seed, aspect, restless, 40))
+                    std::thread::spawn(move || covered(map, players, seed, aspect, restless, 40))
                 })
                 .collect();
             let mut all = [0; 4];
@@ -908,8 +976,11 @@ mod tests {
                 all.iter_mut().zip(one.join().unwrap()).for_each(|(all, one)| *all += one);
             }
             let [pictures, before, now, wins] = all;
-            println!("{wins} wins, {pictures} pictures, covered in {before} before and {now} now");
-            assert!(wins > 40 && now * 10 < pictures && now * 2 < before, "{all:?}");
+            println!(
+                "{map}: {wins} wins, {pictures} pictures, covered in {before} before and {now} now"
+            );
+            let is_worth_it = if map == "first" { now * 2 < before } else { now <= before };
+            assert!(wins > 40 && now * 10 < pictures && is_worth_it, "{map}: {all:?}");
         }
     }
 

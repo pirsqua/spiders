@@ -27,14 +27,24 @@ pub struct Walls {
     pub edges: Vec<Edge>,
     /// The corners of all solids.
     pub corners: Vec<Vec2>,
+    /// How much thicker the edges are than in a room of 20 meters. In a bigger one
+    /// the camera is further away.
+    thick: f32,
 }
 
+/// Two sides that lean less than this against each other, as a cosine, are a bend
+/// in the ground. More is a corner.
+const BEND: f32 = 0.7;
 /// Longest piece of an edge, in meters.
 const PIECE: f32 = 0.5;
 
 impl Walls {
     pub fn new(solids: &[SolidView], room: Vec2) -> Self {
-        let mut walls = Walls { solids: solids.to_vec(), ..Walls::default() };
+        let mut walls = Walls {
+            solids: solids.to_vec(),
+            thick: (room.y / 20.0).clamp(1.0, 1.9),
+            ..Walls::default()
+        };
         for solid in solids {
             let up = quarter_turn(solid.right);
             for (out, along, depth, half) in [
@@ -44,15 +54,21 @@ impl Walls {
                 (-up, solid.right, solid.half_size.y, solid.half_size.x),
             ] {
                 let middle = solid.at + out * depth;
-                walls.corners.push(middle + quarter_turn(out) * half);
+                let corner = middle + quarter_turn(out) * half;
+                // Not where it goes on into the next box of the same island.
+                if walls.surface_around(corner + (corner - solid.at).normalize() * 0.05).is_none() {
+                    walls.corners.push(corner);
+                }
                 let pieces = (2.0 * half / PIECE).ceil().max(1.0) as i32;
                 let place = |i: i32| middle + along * half * (2.0 * i as f32 / pieces as f32 - 1.0);
                 for i in 0..pieces {
-                    let ends = [place(i), place(i + 1)];
                     // Leave out what's hidden behind another wall or far outside.
-                    let front = (ends[0] + ends[1]) / 2.0 + out * 0.01;
-                    let seen = front.abs().cmple(room / 2.0).all();
-                    if seen && walls.surface_around(front).is_none() {
+                    let is_seen = |at: Vec2| {
+                        let front = at + out * 0.01;
+                        front.abs().cmple(room / 2.0).all() && walls.surface_around(front).is_none()
+                    };
+                    let (from, to) = (place(i), place(i + 1));
+                    if let Some(ends) = seen_part(from, to, is_seen) {
                         walls.edges.push(Edge { ends, out });
                     }
                 }
@@ -79,7 +95,7 @@ impl Walls {
                 let tooth = chance((place / STEP).round() as i32 as u32);
                 let thick = 0.066 + 0.030 * wander(place * 0.8, 1) + 0.040 * (tooth - 0.5);
                 let chip = if tooth > 0.90 { 0.045 } else { 0.0 };
-                (thick + chip).max(0.030)
+                (thick + chip).max(0.030) * self.thick
             };
             let glow = EMBER_SIDE.mix(SKY_SIDE, 0.5 + 0.5 * edge.out.y);
             let stroke = |ink: Ink| {
@@ -132,7 +148,7 @@ impl Walls {
         for _ in 0..4 {
             let along = Vec2::new(out.y, -out.x) * far.signum();
             // A bit above the surface, or it would bump into its own wall.
-            let free = self.distance(at + out * 0.02, along, left);
+            let (free, next) = self.first_side(at + out * 0.02, along, left);
             let half =
                 if along.dot(on.right).abs() > 0.5 { on.half_size.x } else { on.half_size.y };
             let end = (half - (at - on.at).dot(along)).max(0.0);
@@ -143,17 +159,21 @@ impl Walls {
                 break;
             }
             if end <= free {
-                // Around the end.
-                out = along;
-                left *= 0.6;
+                if let Some(next) = self.goes_on(at, out, far.signum()) {
+                    // The island bends a bit here, and its next box begins.
+                    (on, out) = next;
+                } else {
+                    // Around the end.
+                    out = along;
+                    left *= 0.6;
+                }
             } else {
-                let ahead = at + along * 0.02 + out * 0.02;
-                let away = |solid: &SolidView| surface(solid, ahead).0.distance(ahead);
-                let is_other = |solid: &&SolidView| !std::ptr::eq(*solid, on);
-                let others = self.solids.iter().filter(is_other);
-                on = others.min_by(|a, b| away(a).total_cmp(&away(b)))?;
-                out = face(on, -along);
-                left = 0.25 + left * 1.1;
+                let (solid, way) = next?;
+                // Up a wall, or only up a slope.
+                if way.dot(out) < BEND {
+                    left = 0.25 + left * 1.1;
+                }
+                (on, out) = (solid, way);
             }
         }
         Some((at, out))
@@ -168,9 +188,45 @@ impl Walls {
         self.solids.iter().find_map(inside)
     }
 
+    /// The side of another box that goes on from this point on a surface, more or
+    /// less in the same direction. `way` is 1 for clockwise and -1 for the other way.
+    fn goes_on(&self, at: Vec2, out: Vec2, way: f32) -> Option<(&SolidView, Vec2)> {
+        const CLOSE: f32 = 0.04;
+        let sides = self.solids.iter().flat_map(|solid| {
+            let up = quarter_turn(solid.right);
+            let half = solid.half_size;
+            [
+                (up, half.y, half.x),
+                (-up, half.y, half.x),
+                (solid.right, half.x, half.y),
+                (-solid.right, half.x, half.y),
+            ]
+            .map(|(out, depth, half)| (solid, out, depth, half))
+        });
+        let fits = |(solid, side, depth, half): &(&SolidView, Vec2, f32, f32)| {
+            let from = at - solid.at;
+            let along = from.dot(Vec2::new(side.y, -side.x) * way);
+            (from.dot(*side) - depth).abs() < CLOSE
+                && (-half - CLOSE..half - 2.0 * CLOSE).contains(&along)
+                && side.dot(out) > BEND
+        };
+        let best = sides.filter(fits).max_by(|a, b| a.1.dot(out).total_cmp(&b.1.dot(out)));
+        best.map(|(solid, side, ..)| (solid, side))
+    }
+
     /// How far it is to the first wall in this direction, at most `max`.
     pub fn distance(&self, from: Vec2, direction: Vec2, max: f32) -> f32 {
-        let mut nearest = max;
+        self.first_side(from, direction, max).0
+    }
+
+    /// The same, with the box that's in the way and the side of it that gets hit.
+    fn first_side(
+        &self,
+        from: Vec2,
+        direction: Vec2,
+        max: f32,
+    ) -> (f32, Option<(&SolidView, Vec2)>) {
+        let (mut nearest, mut hit) = (max, None);
         for solid in &self.solids {
             let up = quarter_turn(solid.right);
             let apart = from - solid.at;
@@ -179,13 +235,20 @@ impl Walls {
             // When the line enters and leaves the box, sideways and upwards.
             let a = (-solid.half_size - start) / along;
             let b = (solid.half_size - start) / along;
-            let enters = a.min(b).max_element();
+            let enters = a.min(b);
             let leaves = a.max(b).min_element();
-            if leaves > enters.max(0.0) {
-                nearest = nearest.min(enters.max(0.0));
+            let far = enters.max_element().max(0.0);
+            if leaves > far && far < nearest {
+                nearest = far;
+                let side = if enters.x > enters.y {
+                    -solid.right * along.x.signum()
+                } else {
+                    -up * along.y.signum()
+                };
+                hit = Some((solid, side));
             }
         }
-        nearest
+        (nearest, hit)
     }
 
     /// A point on the way from one place to another, just before the first wall.
@@ -193,6 +256,26 @@ impl Walls {
         let length = from.distance(to);
         let direction = (to - from) / length.max(1.0e-4);
         from + direction * (self.distance(from, direction, length) - 0.06).clamp(0.0, length)
+    }
+}
+
+/// The part of a line that's seen, when at most one of its ends is hidden.
+fn seen_part(from: Vec2, to: Vec2, is_seen: impl Fn(Vec2) -> bool) -> Option<[Vec2; 2]> {
+    let border = |mut seen: Vec2, mut hidden: Vec2| {
+        for _ in 0..8 {
+            let middle = (seen + hidden) / 2.0;
+            *(if is_seen(middle) { &mut seen } else { &mut hidden }) = middle;
+        }
+        seen
+    };
+    match (is_seen(from), is_seen(to)) {
+        (true, true) => Some([from, to]),
+        (true, false) => Some([from, border(from, to)]),
+        (false, true) => Some([border(to, from), to]),
+        (false, false) => {
+            let middle = (from + to) / 2.0;
+            is_seen(middle).then(|| [border(middle, from), border(middle, to)])
+        }
     }
 }
 
@@ -262,6 +345,44 @@ mod tests {
         assert_eq!((point, out), (Vec2::new(2.0, 0.1), Vec2::X));
         assert!(walls.surface_around(Vec2::new(2.1, 0.1)).is_none());
         assert_eq!(walls.nearest(Vec2::new(0.5, 4.0)), Some(Vec2::new(0.5, 1.0)));
+    }
+
+    /// Two boxes whose tops meet at 0, 0 and bend by about 11 degrees each: a
+    /// hill for `up` = 1 and a dent for -1.
+    fn bent(up: f32) -> Walls {
+        let solid = |side: f32| {
+            let right = Vec2::new(1.0, -0.2 * side * up).normalize();
+            let below = Vec2::new(right.y, -right.x);
+            SolidView { at: right * 3.0 * side + below, half_size: Vec2::new(3.0, 1.0), right }
+        };
+        Walls::new(&[solid(-1.0), solid(1.0)], Vec2::new(20.0, 10.0))
+    }
+
+    #[test]
+    fn feet_walk_over_a_bend_in_the_ground() {
+        for up in [1.0, -1.0] {
+            let walls = bent(up);
+            let from = Vec2::new(-1.0, -0.2 * up);
+            let (_, out) = walls.side_at(from).unwrap();
+            let (at, out) = walls.foothold(from, out, 2.0).unwrap();
+            // Still on top, on the other box, and hardly any shorter.
+            assert!(out.y > 0.9 && out.x * up > 0.1, "{out}");
+            assert!(at.x > 0.8 && (at.y + 0.2 * up * at.x).abs() < 0.05, "{at}");
+            // And back again.
+            let (at, _) = walls.foothold(at, out, -2.0).unwrap();
+            assert!(at.distance(from) < 0.1, "{at}");
+        }
+    }
+
+    #[test]
+    fn edges_stop_where_the_next_box_begins() {
+        let walls = bent(1.0);
+        for edge in &walls.edges {
+            for end in edge.ends {
+                let front = end + edge.out * 0.03;
+                assert!(walls.surface_around(front).is_none(), "{end}");
+            }
+        }
     }
 
     #[test]

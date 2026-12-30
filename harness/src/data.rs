@@ -3,6 +3,9 @@
 use sim::GameData;
 use std::path::Path;
 
+/// The map that matches are played on when nobody asks for another one.
+pub const MAP: &str = "bridge";
+
 pub fn read(folder: &Path) -> Result<GameData, String> {
     let mut files = Vec::new();
     for inner in ["", "maps", "spiders", "weapons"] {

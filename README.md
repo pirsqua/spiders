@@ -143,8 +143,9 @@ plays one frame, T is slow motion and R begins a new match. F1 turns them off ag
 
 Online, a change counts from the next match on, and everyone needs the same file.
 
-`data/maps/first.toml` works too. A changed map shows up in the next round, or
-right away with R or **Start over** in the pause menu.
+`data/maps/bridge.toml` works too. A changed map shows up in the next round, or
+right away with R or **Start over** in the pause menu. There's a second, smaller map:
+start the game with `--map first` to play on it. Online, whoever opens the match picks.
 
 ## Let a script or an agent play
 

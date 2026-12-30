@@ -44,6 +44,8 @@ impl Valley {
         let mut valley = Valley::default();
         let half = room / 2.0;
         let at = |x: f32, y: f32| Vec2::new(x, y) * half;
+        // It was drawn for a room of 20 meters. In a higher one, all of it grows.
+        let grow = half.y / 10.0;
         let [far, middle, near] = &mut valley.layers;
 
         paint_sky(far, half);
@@ -72,9 +74,9 @@ impl Valley {
             inks: [MIDDLE, MIDDLE_INSIDE],
         };
         giant.paint(middle);
-        let snapped = mast(middle, at(0.70, -0.95), at(0.64, 0.62), at(0.90, 0.24));
-        cable(middle, giant.focus(), snapped, 0.34 * half.y);
-        cable(middle, snapped, at(1.25, 0.80), 0.22 * half.y);
+        let snapped = mast(middle, at(0.70, -0.95), at(0.64, 0.62), at(0.90, 0.24), grow);
+        cable(middle, giant.focus(), snapped, 0.34 * half.y, grow);
+        cable(middle, snapped, at(1.25, 0.80), 0.22 * half.y, grow);
 
         // One lies in the ground, half buried.
         let fallen = Dish {
@@ -122,7 +124,7 @@ fn paint_sky(painter: &mut Painter, half: Vec2) {
     }
     for n in 0..22 {
         let spot = Vec2::new(chance(n) * 2.0 - 1.0, 0.45 + 0.6 * chance(n + 40)) * half;
-        let size = 0.022 + 0.030 * chance(n + 80).powi(3);
+        let size = (0.022 + 0.030 * chance(n + 80).powi(3)) * half.y / 10.0;
         painter.circle(spot, size, Ink(0.5, 0.55, 0.8, 0.0).bright(0.35 + chance(n + 120)));
     }
 }
@@ -207,25 +209,27 @@ impl Dish {
 
 /// A mast that has snapped: from its foot to the break, and its top hangs down
 /// from there to `end`. Returns the break.
-fn mast(painter: &mut Painter, foot: Vec2, snap: Vec2, end: Vec2) -> Vec2 {
-    painter.taper(foot, snap, 0.95, 0.34, MIDDLE);
-    painter.taper(snap + Vec2::new(-0.1, 0.1), end, 0.34, 0.14, MIDDLE);
+fn mast(painter: &mut Painter, foot: Vec2, snap: Vec2, end: Vec2, grow: f32) -> Vec2 {
+    painter.taper(foot, snap, 0.95 * grow, 0.34 * grow, MIDDLE);
+    let top = snap + Vec2::new(-0.1, 0.1) * grow;
+    painter.taper(top, end, 0.34 * grow, 0.14 * grow, MIDDLE);
     let up = (snap - foot).normalize_or_zero();
     let side = Vec2::new(up.y, -up.x);
     for (share, wide) in [(0.62, 2.3), (0.80, 1.5)] {
         let middle = foot.lerp(snap, share);
-        painter.taper(middle - side * wide, middle + side * wide, 0.12, 0.12, MIDDLE);
+        let (side, thick) = (side * wide * grow, 0.12 * grow);
+        painter.taper(middle - side, middle + side, thick, thick, MIDDLE);
     }
     snap
 }
 
 /// A cable that sags by `sag` meters in its middle.
-fn cable(painter: &mut Painter, from: Vec2, to: Vec2, sag: f32) {
+fn cable(painter: &mut Painter, from: Vec2, to: Vec2, sag: f32, grow: f32) {
     let points: Vec<_> = (0..=24)
         .map(|i| {
             let share = i as f32 / 24.0;
             let low = 4.0 * share * (1.0 - share) * sag;
-            (from.lerp(to, share) - Vec2::Y * low, 0.09, MIDDLE)
+            (from.lerp(to, share) - Vec2::Y * low, 0.09 * grow, MIDDLE)
         })
         .collect();
     painter.ribbon(&points, false);

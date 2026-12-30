@@ -6,7 +6,9 @@ use crate::paint::{Ink, wander};
 use crate::walls::Walls;
 use sim::Vec2;
 
-/// Size of a grid cell in meters.
+/// Size of a grid cell in meters, in a room of 36 by 20. In a bigger one the cells
+/// grow with it, up to 1.7 times: the camera is further away there, and with small
+/// ones the smoke of the big map would take five times as long to work out.
 const CELL: f32 = 0.32;
 /// Rounds of evening out the pressure. More looks more like a real fluid and
 /// costs more time.
@@ -14,6 +16,8 @@ const ROUNDS: usize = 9;
 
 #[derive(Default)]
 pub struct Haze {
+    /// Size of one cell.
+    cell: f32,
     room: Vec2,
     wide: usize,
     high: usize,
@@ -32,12 +36,14 @@ pub struct Haze {
 
 impl Haze {
     pub fn new(room: Vec2, walls: &Walls) -> Self {
+        let cell = CELL * (room.x * room.y / 720.0).sqrt().clamp(1.0, 1.7);
         // One extra cell all around, inside the outer walls.
-        let wide = (room.x / CELL).ceil().max(4.0) as usize + 2;
-        let high = (room.y / CELL).ceil().max(4.0) as usize + 2;
+        let wide = (room.x / cell).ceil().max(4.0) as usize + 2;
+        let high = (room.y / cell).ceil().max(4.0) as usize + 2;
         let count = wide * high;
         let mut haze = Haze {
-            room: Vec2::new(wide as f32, high as f32) * CELL,
+            cell,
+            room: Vec2::new(wide as f32, high as f32) * cell,
             wide,
             high,
             speed: vec![Vec2::ZERO; count],
@@ -76,7 +82,7 @@ impl Haze {
     /// The middle of a cell. Rows go from the bottom up.
     fn place(&self, i: usize) -> Vec2 {
         let cell = Vec2::new((i % self.wide) as f32, (i / self.wide) as f32);
-        (cell + 0.5) * CELL - self.room / 2.0
+        (cell + 0.5) * self.cell - self.room / 2.0
     }
 
     fn near(&self, at: Vec2, reach: f32, mut each: impl FnMut(usize, Vec2, f32)) {
@@ -84,7 +90,7 @@ impl Haze {
         if self.solid.is_empty() {
             return;
         }
-        let cell = |at: Vec2| (at + self.room / 2.0) / CELL;
+        let cell = |at: Vec2| (at + self.room / 2.0) / self.cell;
         let low = cell(at - reach).max(Vec2::ONE).as_uvec2();
         let high = cell(at + reach).max(Vec2::ONE).as_uvec2();
         for y in low.y as usize..=(high.y as usize).min(self.high - 2) {
@@ -230,7 +236,7 @@ impl Haze {
     /// A value between the four nearest cells.
     fn read<T: Blend>(&self, values: &[T], at: Vec2) -> T {
         let most = Vec2::new(self.wide as f32 - 1.01, self.high as f32 - 1.01);
-        let cell = ((at + self.room / 2.0) / CELL - 0.5).clamp(Vec2::ZERO, most);
+        let cell = ((at + self.room / 2.0) / self.cell - 0.5).clamp(Vec2::ZERO, most);
         let (x, y) = (cell.x as usize, cell.y as usize);
         let share = cell - Vec2::new(x as f32, y as f32);
         let i = y * self.wide + x;

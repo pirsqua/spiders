@@ -13,6 +13,7 @@ mod effects;
 mod files;
 mod flow;
 mod game;
+mod girders;
 mod hands;
 mod haze;
 mod heads;
@@ -385,6 +386,7 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
             }
             "--join" => options.join = Some(words.next().unwrap_or_default()),
             "--name" => options.name = words.next(),
+            "--map" => game::choose_map(words.next().unwrap_or_default()),
             "--replay" => options.replay = Some(words.next().unwrap_or_default()),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());
@@ -624,7 +626,8 @@ fn play(
     };
     let nobody_plays = session.is_show();
     let inputs = if options.demo || nobody_plays {
-        let all = bot_inputs(&mut session.bots, &view, session.seed);
+        let solids = session.shown().sim().solids();
+        let all = bot_inputs(&mut session.bots, &view, &solids, session.seed);
         all.into_iter().skip(first).take(players_here).collect()
     } else if session.menu.is_open() {
         // Someone thinks about leaving. Their spider keeps its weapon up.
@@ -678,13 +681,18 @@ fn play(
 
 /// What the bots do. There's one for every player, also for those who sit
 /// somewhere else.
-fn bot_inputs(bots: &mut Vec<Bot>, view: &sim::View, seed: u64) -> Vec<sim::Input> {
+fn bot_inputs(
+    bots: &mut Vec<Bot>,
+    view: &sim::View,
+    solids: &[sim::SolidView],
+    seed: u64,
+) -> Vec<sim::Input> {
     let players = view.players.len();
     for player in bots.len()..players {
         bots.push(Bot::new(seed.wrapping_mul(1000).wrapping_add(player as u64 + 1)));
     }
     let all = bots.iter_mut().take(players).enumerate();
-    all.map(|(player, bot)| bot.next(view, player)).collect()
+    all.map(|(player, bot)| bot.next(view, solids, player)).collect()
 }
 
 /// How long before the next round the winner's name leaves, in frames, so that

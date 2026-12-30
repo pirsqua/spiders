@@ -2,7 +2,7 @@
 //! and the sim can't tell them from one. They also play the fight behind the
 //! menu, so they shouldn't look too stupid.
 
-use sim::{AIM_STEPS, Buttons, Input, Phase, SpiderView, Vec2, View};
+use sim::{AIM_STEPS, Buttons, Input, Phase, SolidView, SpiderView, Vec2, View};
 
 /// How far away somebody is who's worth a leap, in meters.
 const LEAP_FROM: f32 = 2.5;
@@ -45,12 +45,13 @@ impl Bot {
         (self.random >> 32) as u32 % end
     }
 
-    pub fn next(&mut self, view: &View, player: usize) -> Input {
+    /// `solids` is what the map is made of.
+    pub fn next(&mut self, view: &View, solids: &[SolidView], player: usize) -> Input {
         let me = view.players[player].spider.map(|spider| &view.spiders[spider]);
         let other = nearest(view, player);
         let way = me.zip(other).map_or(Vec2::X, |(me, other)| other.at - me.at);
         if view.frame >= self.until {
-            self.think(way, view.frame);
+            self.think(me, way, solids, view.frame);
         }
         let mut input = self.plan;
         input.aim = match (me, other) {
@@ -65,7 +66,7 @@ impl Bot {
         input
     }
 
-    fn think(&mut self, way: Vec2, now: u32) {
+    fn think(&mut self, me: Option<&SpiderView>, way: Vec2, solids: &[SolidView], now: u32) {
         self.until = now + 8 + self.below(40);
         let mut buttons = if self.below(3) == 0 { Buttons::JUMP } else { 0 };
         // Far away, a web is the fastest way. But it lets go now and then, or it
@@ -74,11 +75,54 @@ impl Bot {
         if (is_far && self.below(5) > 0) || self.below(4) == 0 {
             buttons |= Buttons::WEB;
         }
-        // Mostly up, and a bit towards the other one.
-        let web = Vec2::new(way.x.signum() * self.below(10) as f32 / 10.0, 0.8);
+        let found = me.filter(|_| is_far).and_then(|me| self.find_web(me, way, solids));
+        let web = match found {
+            Some((web, far)) => {
+                // A long web takes a moment to pull somebody in.
+                self.until = self.until.max(now + (far * 1.5) as u32);
+                web
+            }
+            // Mostly up, and a bit towards the other one.
+            None => Vec2::new(way.x.signum() * self.below(10) as f32 / 10.0, 0.8),
+        };
         let walk = Vec2::new(way.x.signum(), way.y.signum() * 0.5);
         let walk = if self.below(6) == 0 { -walk } else { walk };
         self.plan = Input::new(walk, Input::steps(way, 0), Input::steps(web, 0), buttons);
+    }
+
+    /// Looks around for something to web to that brings it closer, and says which
+    /// way and how far away it is. When a wall is in between, it looks for a place
+    /// from where the other one can be seen.
+    fn find_web(
+        &mut self,
+        me: &SpiderView,
+        way: Vec2,
+        solids: &[SolidView],
+    ) -> Option<(Vec2, f32)> {
+        const LOOKS: u16 = 24;
+        let towards = way / way.length().max(0.01);
+        let straight = if sees(solids, me.at, me.at + way) { 1.0 } else { 0.4 };
+        let first = self.below(u32::from(AIM_STEPS)) as u16;
+        let mut best = (f32::MIN, None);
+        for i in 0..LOOKS {
+            // The sim's own sine, so that a match goes the same way everywhere.
+            let web = (first + i * (AIM_STEPS / LOOKS)) % AIM_STEPS;
+            let look = Input { web, ..Input::default() }.web_direction();
+            let Some(far) = first_wall(solids, me.at, look, me.web_range) else { continue };
+            if far < 3.0 {
+                continue;
+            }
+            let there = me.at + look * (far - 0.8);
+            let helps = if sees(solids, there, me.at + way) { 0.6 } else { 0.0 };
+            let score = look.dot(towards) * straight
+                + look.y * 0.3
+                + helps
+                + self.below(100) as f32 / 200.0;
+            if score > best.0 {
+                best = (score, Some((look, far)));
+            }
+        }
+        best.1
     }
 
     /// Whether it holds the attack button in this frame.
@@ -131,6 +175,27 @@ impl Bot {
     }
 }
 
+fn sees(solids: &[SolidView], from: Vec2, to: Vec2) -> bool {
+    let way = to - from;
+    let far = way.length();
+    far < 0.01 || first_wall(solids, from, way / far, far).is_none()
+}
+
+/// How far it is to the first wall in this direction, if there is one.
+fn first_wall(solids: &[SolidView], from: Vec2, direction: Vec2, range: f32) -> Option<f32> {
+    let hits = solids.iter().filter_map(|solid| {
+        let up = Vec2::new(-solid.right.y, solid.right.x);
+        let turned = |v: Vec2| Vec2::new(v.dot(solid.right), v.dot(up));
+        let (start, along) = (turned(from - solid.at), turned(direction));
+        // When the line enters and leaves the box, sideways and upwards.
+        let a = (-solid.half_size - start) / along;
+        let b = (solid.half_size - start) / along;
+        let enters = a.min(b).max_element().max(0.0);
+        (a.max(b).min_element() > enters && enters < range).then_some(enters)
+    });
+    hits.min_by(f32::total_cmp)
+}
+
 /// The nearest spider that's still standing, besides this player's own.
 fn nearest(view: &View, player: usize) -> Option<&SpiderView> {
     let me = view.players[player].spider?;
@@ -144,6 +209,7 @@ fn nearest(view: &View, player: usize) -> Option<&SpiderView> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data::MAP;
     use sim::{EventKind, MatchConfig, Mode, PlayerSetup, Sim};
 
     /// Whoever hangs around forever isn't much of an opponent.
@@ -153,16 +219,17 @@ mod tests {
         let data = crate::data::read(data.as_ref()).unwrap();
         for (players, seed) in [(2, 1), (2, 6), (3, 7), (4, 5)] {
             let setup = vec![PlayerSetup { spider: "basic".into() }; players];
-            let config =
-                MatchConfig { seed, mode: Mode::Versus, map: "first".into(), players: setup };
+            let config = MatchConfig { seed, mode: Mode::Versus, map: MAP.into(), players: setup };
             let mut sim = Sim::new(&config, &data).unwrap();
+            let solids = sim.solids();
             let mut bots: Vec<_> = (1..=players as u64).map(Bot::new).collect();
             let mut leaps = 0;
             while !matches!(sim.view().phase, Phase::MatchOver { .. }) {
                 assert!(sim.frame() < 5 * 60 * 60, "{players} players, seed {seed}: no end");
                 let view = sim.view();
                 let bots = bots.iter_mut().enumerate();
-                let inputs: Vec<_> = bots.map(|(player, bot)| bot.next(&view, player)).collect();
+                let inputs: Vec<_> =
+                    bots.map(|(player, bot)| bot.next(&view, &solids, player)).collect();
                 sim.step(&inputs);
                 // A tap also counts as a leap, but it's a very short one.
                 let far = |kind| matches!(kind, EventKind::Leapt { power, .. } if power > 0.4);

@@ -289,7 +289,7 @@ pub mod tests {
         let mut recorder = Recorder::new(about, sim.config(), &data).unwrap();
         let mut bots = Vec::new();
         for _ in 0..FRAMES {
-            let inputs = bot_inputs(&mut bots, &sim.view(), 1);
+            let inputs = bot_inputs(&mut bots, &sim.view(), &sim.solids(), 1);
             sim.step(&inputs);
             recorder.add(&inputs, sim.hash());
         }

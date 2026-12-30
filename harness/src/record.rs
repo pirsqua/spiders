@@ -46,8 +46,12 @@ fn record(options: &Options) -> Result<(Vec<u8>, u32), String> {
     let data = data::read(Path::new(&options.data))?;
     let setup = PlayerSetup { spider: "basic".into() };
     let players_setup = vec![setup; players];
-    let config =
-        MatchConfig { seed, mode: Mode::Versus, map: "first".into(), players: players_setup };
+    let config = MatchConfig {
+        seed,
+        mode: Mode::Versus,
+        map: harness::data::MAP.into(),
+        players: players_setup,
+    };
     let mut sim = Sim::new(&config, &data).map_err(|error| error.to_string())?;
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let about = About {
@@ -57,9 +61,11 @@ fn record(options: &Options) -> Result<(Vec<u8>, u32), String> {
     };
     let mut recorder = Recorder::new(about, &config, &data).map_err(|error| error.to_string())?;
     let mut bots: Vec<Bot> = (1..=players as u64).map(|i| Bot::new(seed * 1000 + i)).collect();
+    let solids = sim.solids();
     while sim.frame() < seconds.saturating_mul(FRAMES_PER_SECOND) && !recorder.is_finished() {
         let view = sim.view();
-        let inputs = bots.iter_mut().enumerate().map(|(player, bot)| bot.next(&view, player));
+        let inputs =
+            bots.iter_mut().enumerate().map(|(player, bot)| bot.next(&view, &solids, player));
         let inputs: Vec<_> = inputs.collect();
         sim.step(&inputs);
         recorder.add(&inputs, sim.hash());

@@ -5,6 +5,7 @@ use crate::recording::Recording;
 use sim::{BladeView, SpiderView};
 use sim::{Event, GameData, Input, MatchConfig, Mode, Phase, PlayerSetup, SetupError, Sim};
 use sim::{Snapshot, View};
+use std::sync::OnceLock;
 
 pub const FRAME: f32 = 1.0 / sim::FRAMES_PER_SECOND as f32;
 
@@ -164,10 +165,19 @@ impl Game {
     }
 }
 
+/// The name after `--map`, for the whole evening.
+static MAP: OnceLock<String> = OnceLock::new();
+
+/// Plays on another map from now on. Only the first call counts.
+pub fn choose_map(name: String) {
+    MAP.get_or_init(|| name);
+}
+
 /// The only setup there is so far. Online, the one who opens the match picks it.
 pub fn versus(players: usize, seed: u64) -> MatchConfig {
     let player = PlayerSetup { spider: "basic".into() };
-    MatchConfig { seed, mode: Mode::Versus, map: "first".into(), players: vec![player; players] }
+    let map = MAP.get().map_or(harness::data::MAP, String::as_str).into();
+    MatchConfig { seed, mode: Mode::Versus, map, players: vec![player; players] }
 }
 
 /// A picture between two frames. `share` goes from 0, the first one, to 1.

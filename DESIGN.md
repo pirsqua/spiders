@@ -196,7 +196,8 @@ TOML, because it's plain text, allows comments and reads much like a Python conf
 ```
 data/
   feel.toml            every number that affects how the game feels
-  maps/first.toml      shapes, spawn points, surfaces
+  maps/bridge.toml     the big map that matches start on: shapes, floor, places to start
+  maps/first.toml      the small one from before
   weapons/blade.toml   name, how it's held, picture and sound names
   spiders/basic.toml   name, colors, and any differences from feel.toml
   modifiers/           empty until we add the first one
@@ -242,20 +243,41 @@ On 28 December 2026 I measured SpiderHeck's movement in public clips, frame by f
 | Speed when a web catches a spider that flies away | 56 bw/s before, 48 after | 61 before, 64 after |
 | Steering in the air | 15 to 23 bw/s² | 18 |
 | Longest web | at least 53 bw | 53 |
-| Length of the blade | 8 bw | 6.5, because our room is smaller |
+| Length of the blade | 8 bw | 8 |
 
 **Why our web and our falls aren't even.** At first both had the same steady strength as in the clips, and still looked flat next to them. Two things were behind that:
 
-- **Our room is small**, 60 bw wide against more than 100. In matches between bots, half of all pulls were over after 14 bw, at 34 bw/s, and half of all falls after 5 bw. In the clips, webs are 11 to 53 bw long and end at 42 to 79 bw/s. So ours only ever showed the slow beginning, and with a steady pull every tenth of a second adds the same speed. That's what looks like a machine.
+- **Our room was small** then, 60 bw wide against more than 100. In matches between bots, half of all pulls were over after 14 bw, at 34 bw/s, and half of all falls after 5 bw. In the clips, webs are 11 to 53 bw long and end at 42 to 79 bw/s. So ours only ever showed the slow beginning, and with a steady pull every tenth of a second adds the same speed. That's what looks like a machine.
 - **A tight web killed the speed.** In one clip a spider flies away from its anchor at 56 bw/s, the web gets tight, and a tenth of a second later it goes down and around at 48. Ours had less than half of its speed left on some webs.
 
 So the pull starts softer than before and ends much harder. Each tenth of a second now adds more than the last one: 6, 7, 8, 10, 13, 15 bw/s straight up, where it was 9, 7, 5, 5, 5, 5. Pulls of 8 bw or more take as long as before (0.63 s in the middle) and end at 51 bw/s instead of 38. The camera has nothing to do with it: on the screen, speed grows just as it does in the room, with or without looking ahead.
 
 The numbers of the fourth clip may be up to a third too high, because crawling is about a sixth faster in it than in the others, so it may run too fast. Matches between bots last as long as before.
 
-**The blade** is 3.9 m long and starts 1.3 m from the middle of the body, so it reaches 5.2 m. On the screen that's 1.6 times as long as a spider is wide with its legs, about the same as in pictures of SpiderHeck. What follows from it: whoever gets closer than about 0.9 m is too close for the blade to hit, near a wall or a platform the blade leans away from further out, and no two places to start may be closer than 7 m (`sim/tests/start.rs`). It weighs less and gets a stronger push than the shorter one had, so a quarter turn still takes 0.2 s, and matches between bots take as long as before.
+**The blade** is 4.8 m long and starts 1.3 m from the middle of the body, so it reaches 6.1 m. That's 8 bw, as long as SpiderHeck's, and possible since the big map. Bots have about 30% more close fights with it there than with one of 6.5 bw. What follows from it: whoever gets closer than about 0.9 m is too close for the blade to hit, near a wall or a platform the blade leans away from further out, and no two places to start may be closer than 8 m (`sim/tests/start.rs`). It gets as much more strength as it's harder to turn, so a quarter turn still takes 0.2 s.
 
 The clips don't show everything. The charged leap comes from a player's guide that gives the rule but no number, so **its numbers are guesses**: how long a full charge takes and how fast it throws the spider. That a web lasts at least a quarter of a second is from the same guide. The guide also says that the wait between webs grows in the air there. Ours doesn't, on purpose.
+
+### The big map
+
+Level and feel hang together: a web needs 14 bw to get fast, a fall needs 5, and in a room of 60 by 33 bw half of them ended before that. So on 30 December 2026 the map and the values were changed together.
+
+**What SpiderHeck does**, measured in pictures of its levels: 120 to 160 bw wide and 70 to 90 high, 5 to 12 thick islands of 17 to 34 bw, 15 to 30 bw of air between them, mirrored, and nearly never a floor.
+
+**How ours was chosen.** Ten plain layouts, thousands of rounds between bots that see late and aim badly, and a list of what counts as fun that was written down before: speed, big swings, curves, long falls, chases, close fights, near misses, and whether the whole level gets used. The winner has a long island in the middle with a gap on both sides, islands above and below, and a floor. Then it got its own shape: The Broken Bridge, 130 by 74 bw.
+
+| Bots, per minute, with 2, 3 and 4 players | The small map, blade of 6.5 bw | The Broken Bridge, blade of 8 bw |
+|---|---|---|
+| Close fights: two clashes within 2 seconds | 10.5, 13.8, 17.7 | 8.0, 10.0, 12.4 |
+| Chases: one after the other for 0.8 s, both faster than 15 bw/s | 0.7, 1.5, 2.2 | 1.4, 3.0, 4.1 |
+| Falls of 12 bw or more, per spider | 1.0 on average | 2.6 on average |
+| Half of the time faster than | 21 bw/s | 29 bw/s |
+
+- **What it costs:** about a quarter of the close fights. The longer blade and gaps that are 7% smaller won back nearly half of what the bigger room took.
+- **It works with other blades, too.** With one that's 25% shorter and three times as fast, or one that's 25% longer, all places to start stay about as fair, and bots meet as often as before or more.
+- **An uneven island** is a few boxes that overlap. Where two go on into each other, their upper corners meet. The sim only knows boxes, so nothing in it had to change.
+- **The floor is a setting of the map.** `floor = "open"` takes it away, and whoever falls out is knocked out, like in SpiderHeck. For bots that added nothing, and 15% of the rounds of two ended by accident, so it's `"solid"` for now.
+- `client --map first` plays on the small map, and `{"do":"start","map":"first"}` does it for a script.
 
 ### Where the camera's numbers come from
 
@@ -263,14 +285,15 @@ On 29 December 2026 I measured SpiderHeck's camera, too: 5.5 seconds of a duel, 
 
 | | SpiderHeck | Ours |
 |---|---|---|
-| Width of the picture in a duel | 61 to 97 bw | 24 to 64 bw, because our room is smaller |
-| Widest compared with closest | 1.6 times | 2.7 times |
-| Fastest zoom in, in a normal fight | 94% per second | 93% |
-| Fastest zoom out, in a normal fight | 103% per second | 162% |
-| Changes of direction | 1 per second | 0.55 |
+| Width of the picture in a duel | 61 to 97 bw | 46 to 136 bw, and 65 to 117 most of the time |
+| Width with four | 110 to 190 bw | 45 to 136 bw, and 74 to 131 most of the time |
+| Fastest zoom in, in a duel | 94% per second | 103% |
+| Fastest zoom out, in a duel | 103% per second | 131% |
 | Somebody partly outside of the picture | seen once | never |
 
-Where ours is different, that's on purpose. Theirs let somebody hang half over the edge once, and ours never may. In our small room a long blade needs half of the height, so spiders cross the picture faster, and the camera has to be quicker on its way out. To make up for that it looks ahead, moves only the edge where something happens, and is calmer on its way in.
+Ours are from fights between bots on the big map: `cargo test --release -p client camera_numbers -- --ignored --nocapture`.
+
+Where ours is different, that's on purpose. Theirs let somebody hang half over the edge once, and ours never may, so it has to be quicker on its way out. To make up for that it looks ahead, moves only the edge where something happens, and is calmer on its way in. It also comes closer than theirs when two fight close together. It never shows less than 24 m, or nobody would see what there is to web to.
 
 ## 6. Extensions we design for now
 
@@ -434,7 +457,7 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 
 | Command | Does |
 |---|---|
-| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"first","feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the first map and the values from the files |
+| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"first","feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the big map and the values from the files |
 | `{"do":"step","frames":10}` | Plays exactly that many frames, 1 if it doesn't say |
 | `{"do":"step","until":"knocked_out","frames":3600}` | Plays until something happens, but not longer than this. With `"player":2` it has to happen to that player. `event` in the answer says what it was, or `null` |
 | `{"do":"input","player":0,"input":{"move":[1,0],"aim":[0,1],"web":[1,1],"hold":["jump","web","use"]}}` | Holds this until the next one. What's left out is at rest |
@@ -580,7 +603,7 @@ cargo run -p client --release -- --judge with without
 
 Where both films look the same, something covers a spider or it has the color of what's behind it. The answer lists every picture where that happens to more than half of a body or blade. A new effect shouldn't make that list longer.
 
-The fight takes place in a valley full of dead machines at dusk: a giant radio dish that still leans over to listen, a mast that has snapped, smaller dishes on the hills, and one that lies half buried in the ground.
+The fight takes place in a valley full of dead machines at dusk: a giant radio dish that still leans over to listen, a mast that has snapped, smaller dishes on the hills, and one that lies half buried in the ground. All of it grows with the room. The islands hang on old girders (`girders.rs`). They're only a picture: nobody can stand on them, no web sticks to them, and they stay darker than any edge that counts.
 
 How a picture comes together, all in `client/src`:
 

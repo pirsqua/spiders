@@ -458,12 +458,15 @@ mod tests {
 
     /// Time passes a little faster than the real one, but the packets are real.
     fn run_until(all: &mut [Online], what: &str, done: impl Fn(&[Online]) -> bool) {
+        // Everyone holds the blade up. Along the ground it would lean on a slope, and
+        // then a small mistake in where it aims makes no difference.
+        let up = Input { aim: sim::AIM_STEPS / 4, ..Input::default() };
         for _ in 0..10_000 {
             if done(all) {
                 return;
             }
             for one in all.iter_mut() {
-                one.update(Duration::from_millis(16), &[Input::default()]);
+                one.update(Duration::from_millis(16), &[up]);
             }
             std::thread::sleep(Duration::from_millis(1));
         }

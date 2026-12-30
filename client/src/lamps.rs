@@ -37,9 +37,17 @@ impl Lamp {
             let one: &[f32] = if solid.at.x < 0.0 { &[0.30] } else { &[-0.30] };
             let (places, ink) = if long > 7.0 { (two, VIOLET) } else { (one, BLUE) };
             for place in places {
-                let below = Vec2::new(place * solid.half_size.x, -solid.half_size.y);
-                let lean = 0.32 * place.signum();
-                lamps.push(Lamp { at: solid.at + below, angle: lean - 1.571, ink });
+                let up = Vec2::new(-solid.right.y, solid.right.x);
+                let below = solid.right * place * solid.half_size.x - up * solid.half_size.y;
+                let at = solid.at + below;
+                // Some boxes stick in the floor, or in the next box of their island.
+                let front = at - up * 0.1;
+                let is_free =
+                    front.abs().cmplt(room / 2.0).all() && walls.surface_around(front).is_none();
+                if is_free {
+                    let lean = 0.32 * place.signum();
+                    lamps.push(Lamp { at, angle: lean - 1.571, ink });
+                }
             }
         }
         lamps

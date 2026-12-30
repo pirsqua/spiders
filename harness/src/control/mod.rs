@@ -174,7 +174,7 @@ impl Control {
     /// It's nothing at the end of a replay.
     pub fn play_frame(&mut self, table: &mut impl Table) -> Option<Vec<Value>> {
         let inputs = match table.kind() {
-            Kind::Script => Some(self.inputs(&table.sim()?.view())),
+            Kind::Script => Some(self.inputs(table.sim()?)),
             _ => None,
         };
         let events = table.play_frame(inputs.as_deref())?;
@@ -193,10 +193,11 @@ impl Control {
         self.log.add(events, view);
     }
 
-    fn inputs(&mut self, view: &View) -> Vec<Input> {
+    fn inputs(&mut self, sim: &Sim) -> Vec<Input> {
+        let (view, solids) = (sim.view(), sim.solids());
         let input = |(player, seat): (usize, &mut Seat)| match seat {
             Seat::Held(input) => *input,
-            Seat::Bot(bot) => bot.next(view, player),
+            Seat::Bot(bot) => bot.next(&view, &solids, player),
         };
         self.seats.iter_mut().enumerate().map(input).collect()
     }

@@ -152,7 +152,8 @@ impl Computer {
 
     /// What a bot would do with a gamepad.
     fn let_bot_play(&mut self, bot: &mut Bot, number: usize, player: usize) {
-        let input = bot.next(&self.session().shown().view(), player);
+        let shown = self.session().shown();
+        let input = bot.next(&shown.view(), &shown.sim().solids(), player);
         let buttons = [
             (Buttons::JUMP, PadButton::LB),
             (Buttons::WEB, PadButton::RB),

@@ -86,6 +86,11 @@ struct Foot {
     from: Vec2,
     to: Vec2,
     step: f32,
+    /// Away from the surface that it stands on. In a corner that's not the one below
+    /// the body.
+    out: Vec2,
+    /// From 0 to 1: how little room there is between the body and a wall on its side.
+    cramped: f32,
     /// From -1 to 1: which side of the leg the knee is on.
     knee: f32,
 }
@@ -121,7 +126,8 @@ pub struct Body {
 
 impl Body {
     pub fn new(spider: &SpiderView, seed: u32) -> Self {
-        let foot = Foot { at: spider.at, from: spider.at, to: spider.at, step: 1.0, knee: 1.0 };
+        let at = spider.at;
+        let foot = Foot { at, from: at, to: at, step: 1.0, out: Vec2::Y, cramped: 0.0, knee: 1.0 };
         let facing = if spider.aim.x < 0.0 { -1.0 } else { 1.0 };
         Body {
             head: 0,
@@ -201,7 +207,10 @@ impl Body {
             (None, None, Some(anchor)) => (anchor - spider.at).normalize_or(Vec2::Y),
             _ => Vec2::Y,
         };
-        self.up = (self.up + (up - self.up) * share).normalize_or(up);
+        // Easing never gets from one side to exactly the other, like from the air
+        // to the ceiling. So it starts with a small push to the side.
+        let push = if self.up.dot(up) < -0.95 { self.right() * 0.3 } else { Vec2::ZERO };
+        self.up = (self.up + push + (up - self.up) * share).normalize_or(up);
         let right = self.right();
         let standing = spider.grip.is_some() || landing.is_some();
         let before = self.facing;
@@ -283,20 +292,26 @@ impl Body {
         };
         for i in 0..self.feet.len() {
             let (way, apart) = (self.way(i), self.apart(i));
-            let wanted = spider.grip.and_then(|(_, out)| {
+            let wanted = spider.grip.and_then(|(at, out)| {
                 // Reach ahead of where the body is going.
                 let lead = (spider.velocity * 0.055).clamp_length_max(0.42 * size);
-                let below = spider.at + (right * way * apart - out * 0.47) * size + lead;
-                let most = self.pieces(i).iter().sum::<f32>() * 0.98 * size;
-                let at = walls.nearest(below)?;
-                // Past the end of a platform, the feet line up along its edge
-                // instead of all standing on the same corner.
-                let past = at.distance(below) > 0.3 * size;
-                let inward = right * way * -0.17 * (i / 2) as f32 * size;
-                let at = if past { walls.nearest(at + inward)? } else { at };
-                Some(at).filter(|at| at.distance(spider.at) < most)
+                let far = way * apart * size + lead.dot(right);
+                let most = self.pieces(i).iter().sum::<f32>() * 0.95 * size;
+                // What it can't reach there, it finds closer by.
+                [1.0, 0.8, 0.6, 0.4].into_iter().find_map(|share| {
+                    let foothold = walls.foothold(at, out, far * share)?;
+                    Some(foothold).filter(|(at, _)| at.distance(spider.at) < most)
+                })
             });
-            let Some(wanted) = wanted else {
+            let up = wanted.map_or(self.up, |(_, out)| out);
+            let room = walls.distance(spider.at, right * way, 1.3 * size) / size;
+            let cramped = ((1.3 - room) / 0.5).clamp(0.0, 1.0) * (1.0 - self.loose());
+            let foot = &mut self.feet[i];
+            foot.cramped += (cramped - foot.cramped) * (1.0 - (-20.0 * seconds).exp());
+            // Easing never gets from one side to exactly the other.
+            let near = if foot.out.dot(up) < -0.5 { up } else { foot.out };
+            foot.out = (near + (up - near) * (1.0 - (-26.0 * seconds).exp())).normalize_or(up);
+            let Some((wanted, _)) = wanted else {
                 let goal = self.foot_in_the_air(spider, walls, landing, i);
                 let foot = &mut self.feet[i];
                 foot.at += spider.velocity * seconds;
@@ -322,10 +337,15 @@ impl Body {
         }
         for i in 0..self.feet.len() {
             let hip = self.hip(spider, i);
-            let line = self.feet[i].at - hip;
+            let foot = &self.feet[i];
+            // Around a corner it matters more where the ankle is.
+            let along = Vec2::new(foot.out.y, -foot.out.x);
+            let turned = along.dot(self.up).abs() * (1.0 - self.loose());
+            let line = foot.at + self.steep(i) * self.seen(spider, i)[2] * turned - hip;
             // A folded leg goes out to the side, and the others go up.
             let wide = right * self.way(i);
-            let standing = if self.is_folded(i) { wide } else { self.up + wide * 0.35 };
+            let standing = if self.is_folded(i) { wide } else { self.up + foot.out + wide * 0.35 }
+                .lerp(self.up + foot.out, foot.cramped);
             // In the air the knees point out and forward.
             let above = if self.trail_angle(i) < 0.0 { 1.0 } else { -1.0 };
             let flying =
@@ -443,24 +463,40 @@ impl Body {
         }
     }
 
+    /// How long its pieces look, in meters. In a tight corner a leg doesn't fold up
+    /// like a ruler: it turns away in depth, so it looks shorter.
+    fn seen(&self, spider: &SpiderView, i: usize) -> [f32; 3] {
+        let (size, foot) = (spider.radius / NORMAL, &self.feet[i]);
+        let pieces = self.pieces(i).map(|long| long * size);
+        let far = foot.at.distance(self.hip(spider, i)) + 0.25 * size;
+        let fits = (1.15 * far / pieces.iter().sum::<f32>()).clamp(0.45, 1.0);
+        pieces.map(|long| long * (1.0 + (fits - 1.0) * foot.cramped))
+    }
+
+    /// The way up along the needle of a leg that stands. It comes down steeply, and the
+    /// folded one lies almost flat. On a wall in front of the spider the needle comes
+    /// from above, because the body is below.
+    fn steep(&self, i: usize) -> Vec2 {
+        let out = self.feet[i].out;
+        let wide = Vec2::new(out.y, -out.x) * self.way(i);
+        let climbs = wide.dot(self.up).max(0.0);
+        let folded = if self.is_folded(i) { 1.0 - self.feet[i].cramped } else { 0.0 };
+        let steep = out * 0.90 + wide * (1.10 * climbs - 0.42);
+        steep.lerp(wide * 0.95 + out * 0.22, folded)
+    }
+
     /// Hip, knee, ankle and foot of a leg.
     fn leg(&self, spider: &SpiderView, i: usize) -> [Vec2; 4] {
-        let size = spider.radius / NORMAL;
-        let [thigh, shin, needle] = self.pieces(i).map(|long| long * size);
+        let [thigh, shin, needle] = self.seen(spider, i);
         let (hip, foot) = (self.hip(spider, i), self.feet[i].at);
-        // On the ground the needle comes down steeply, and the folded one lies
-        // almost flat. In the air it goes on where the leg goes, a bit bent.
-        let wide = self.right() * self.way(i);
-        let standing = if self.is_folded(i) {
-            wide * 0.95 + self.up * 0.22
-        } else {
-            self.up * 0.90 - wide * 0.42
-        };
+        // In the air it goes on where the leg goes, a bit bent.
         let back = (hip - foot).normalize_or(self.up);
         let flying = back + Vec2::new(back.y, -back.x) * 0.55 * self.feet[i].knee;
-        let steep = standing.lerp(flying, self.loose()).normalize_or(back);
+        let steep = self.steep(i).lerp(flying, self.loose()).normalize_or(back);
         let (knee, ankle) = bend(hip, foot + steep * needle, thigh, shin, self.feet[i].knee);
-        [hip, knee, ankle, ankle + (foot - ankle).normalize_or(-steep) * needle]
+        // Where there's little room it ends at the surface and not behind it.
+        let end = (foot - ankle).clamp_length_max(needle);
+        [hip, knee, ankle, ankle + if end.length() > needle * 0.5 { end } else { -steep * needle }]
     }
 
     /// Shoulder, elbow, wrist and hand of the arm that holds the blade.
@@ -646,6 +682,83 @@ mod tests {
             // At a run, three legs always stand.
             assert!(!(30..120).contains(&frame) || feet_on_the_floor >= 3, "{frame}");
         }
+    }
+
+    #[test]
+    fn in_a_corner_the_feet_go_up_the_wall_and_never_into_it() {
+        let aim = Vec2::new(1.0, 0.6).normalize();
+        let place = |at: Vec2| {
+            let blade =
+                BladeView { handle: at + aim * 1.3, tip: at + aim * 5.2, width: 0.13, charge: 0.0 };
+            SpiderView {
+                at,
+                velocity: Vec2::ZERO,
+                radius: NORMAL,
+                aim,
+                grip: Some((Vec2::new(at.x, 0.0), Vec2::Y)),
+                reach: 0.85,
+                web: None,
+                web_range: 20.0,
+                web_wait: 0.0,
+                blade,
+                hits_left: 1,
+                limp: false,
+            }
+        };
+        let solid = |at: Vec2, half_size: Vec2| SolidView { at, half_size, right: Vec2::X };
+        // A floor that ends on the right at 6, and a wall on the left at 0.
+        let floor = solid(Vec2::new(-7.0, -1.0), Vec2::new(13.0, 1.0));
+        let wall = solid(Vec2::new(-1.0, 5.0), Vec2::new(1.0, 10.0));
+        let solids = [floor, wall];
+        let walls = Walls::new(&solids, Vec2::new(60.0, 40.0));
+        for (x, sides) in [(0.30, Vec2::X), (0.80, Vec2::X), (5.98, Vec2::X)] {
+            for seed in 0..6 {
+                let spider = place(Vec2::new(x, 0.47));
+                let mut body = Body::new(&spider, seed);
+                for _ in 0..60 {
+                    body.update(&spider, &walls, 1.0 / 60.0);
+                }
+                // Three legs or so have to go around the corner.
+                let around = body.feet.iter().filter(|foot| foot.out.dot(sides) > 0.9).count();
+                assert!((2..=4).contains(&around), "{x} {seed}: {around}");
+                for (i, leg) in body.legs(&spider).into_iter().take(LEGS.len()).enumerate() {
+                    for joint in leg {
+                        let deep = |solid: &SolidView| {
+                            (solid.half_size - (joint - solid.at).abs()).min_element()
+                        };
+                        let most = solids.iter().map(deep).fold(f32::MIN, f32::max);
+                        assert!(most < 0.09, "{x} {seed}: leg {i} is {most} in the wall");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_turns_over_when_it_starts_at_the_ceiling() {
+        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16, charge: 0.0 };
+        let spider = SpiderView {
+            at: Vec2::ZERO,
+            velocity: Vec2::ZERO,
+            radius: NORMAL,
+            aim: Vec2::X,
+            grip: Some((Vec2::Y * 0.47, -Vec2::Y)),
+            reach: 0.85,
+            web: None,
+            web_range: 20.0,
+            web_wait: 0.0,
+            blade,
+            hits_left: 1,
+            limp: false,
+        };
+        let ceiling =
+            SolidView { at: Vec2::Y * 1.47, half_size: Vec2::new(20.0, 1.0), right: Vec2::X };
+        let walls = Walls::new(&[ceiling], Vec2::new(60.0, 20.0));
+        let mut body = Body::new(&spider, 1);
+        for _ in 0..40 {
+            body.update(&spider, &walls, 1.0 / 60.0);
+        }
+        assert!(body.up.dot(-Vec2::Y) > 0.99, "{}", body.up);
     }
 
     #[test]

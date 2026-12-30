@@ -66,7 +66,8 @@ fn drawing(letter: char) -> &'static str {
         'P' => "00 40 46 d6 g9 gh dk 0k, 4a 4g cg ca",
         'Q' => "00 k0 k4 g4 gk 3k 0h, 44 4g cg c4",
         'R' => "00 40 47 77 b0 g0 c7 d7 ga gh dk 0k, 4b 4g cg cb",
-        'S' => "00 c0 f3 fc 4c 4g fg fk 3k 0h 08 b8 b4 04",
+        // Its middle is slanted, or it would be a 5.
+        'S' => "00 c0 f3 f9 4d 4g fg fk 3k 0h 0b b7 b4 04",
         'T' => "60 a0 ag gg gk 0k 0g 6g",
         'U' => "00 d0 g3 gk ck c4 44 4k 0k",
         'V' => "70 b0 ik dk 97 5k 0k",

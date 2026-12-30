@@ -117,6 +117,48 @@ impl Walls {
         points.min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)))
     }
 
+    /// Walks along the outside of the walls, up a wall in a corner and around the end
+    /// of a shelf. It starts at a point on a surface with its way out, and goes
+    /// clockwise around the solid for a positive `far`. Gives the point where it ends
+    /// and the way out there. It's made for feet: none of them stands right in a
+    /// corner, and around an end they don't reach as far.
+    pub fn foothold(&self, from: Vec2, out: Vec2, far: f32) -> Option<(Vec2, Vec2)> {
+        let away = |solid: &SolidView| surface(solid, from).0.distance(from);
+        let mut on = self.solids.iter().min_by(|a, b| away(a).total_cmp(&away(b)))?;
+        let mut out = face(on, out);
+        let mut at = from;
+        let mut left = far.abs();
+        // Nobody has legs for more corners than this.
+        for _ in 0..4 {
+            let along = Vec2::new(out.y, -out.x) * far.signum();
+            // A bit above the surface, or it would bump into its own wall.
+            let free = self.distance(at + out * 0.02, along, left);
+            let half =
+                if along.dot(on.right).abs() > 0.5 { on.half_size.x } else { on.half_size.y };
+            let end = (half - (at - on.at).dot(along)).max(0.0);
+            let step = left.min(free).min(end);
+            at += along * step;
+            left -= step;
+            if left <= 0.0 {
+                break;
+            }
+            if end <= free {
+                // Around the end.
+                out = along;
+                left *= 0.6;
+            } else {
+                let ahead = at + along * 0.02 + out * 0.02;
+                let away = |solid: &SolidView| surface(solid, ahead).0.distance(ahead);
+                let is_other = |solid: &&SolidView| !std::ptr::eq(*solid, on);
+                let others = self.solids.iter().filter(is_other);
+                on = others.min_by(|a, b| away(a).total_cmp(&away(b)))?;
+                out = face(on, -along);
+                left = 0.25 + left * 1.1;
+            }
+        }
+        Some((at, out))
+    }
+
     /// For a point inside a wall: the way out, as a point and a direction.
     pub fn surface_around(&self, at: Vec2) -> Option<(Vec2, Vec2)> {
         let inside = |solid: &SolidView| {
@@ -152,6 +194,13 @@ impl Walls {
         let direction = (to - from) / length.max(1.0e-4);
         from + direction * (self.distance(from, direction, length) - 0.06).clamp(0.0, length)
     }
+}
+
+/// Which of its four sides looks most into a direction.
+fn face(solid: &SolidView, out: Vec2) -> Vec2 {
+    let up = quarter_turn(solid.right);
+    let sides = [solid.right, up, -solid.right, -up];
+    sides.into_iter().max_by(|a, b| a.dot(out).total_cmp(&b.dot(out))).unwrap_or(up)
 }
 
 /// The nearest point on the outside of a box, the direction away from the box

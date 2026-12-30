@@ -287,7 +287,7 @@ Level and feel hang together: a web needs 14 bw to get fast, a fall needs 5, and
 
 The second big map has the same size, 130 by 74 bw, and another idea: three long decks, each open at the other end, so the way through goes back and forth like a mountain road. That's good for chases, and it leaves two corners at the far right that nobody visits. So two "secret" tunnels lead there, out of the corner at the top through the upper deck, and through the lower deck into the corner at the bottom. Their two ends in between face each other, so one can drop straight from the first tunnel into the second.
 
-**How the tunnels were chosen.** Bots played 27 variants of seven kinds: straight, bent, steep, short, long, one, two. Every shortcut costs some chases, because whoever runs has another way out. This one gets used the most for what it costs, and nobody wins by hiding in it. Each tunnel is 5 bw wide. A long sword fits lengthwise, but nobody can swing all the way around in there.
+**How the tunnels were chosen.** Bots played 27 variants of seven kinds: straight, bent, steep, short, long, one, two. Every shortcut costs some chases, because whoever runs has another way out. This one keeps nine chases out of ten, has the fairest places to start and gives nobody a win for hiding in it. By the numbers alone a few others are as good, so the two ends that face each other decided it. Each tunnel is 5 bw wide. A long sword fits lengthwise, but nobody can swing all the way around in there.
 
 | Bots, average over 2, 3 and 4 players | |
 |---|---|

@@ -15,7 +15,7 @@ use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
 use crate::scenery::scenery;
 use crate::sign::{self, Entrance, Score, Sign, paint_score};
-use crate::sparks::{Burst, METAL};
+use crate::sparks::{Burst, METAL, STEEL};
 use crate::spider::{Body, Colors};
 use crate::tunnel::Tunnels;
 use crate::valley::Backdrop;
@@ -80,6 +80,12 @@ const SWING: [f32; 2] = [8.0, 32.0];
 /// Blades that stay locked clash again and again. After a pause this long, the
 /// next one is a full blow again, in seconds.
 const BREATH: f32 = 0.6;
+/// How much a fresh blow of steel on steel fills the air with its color. 1 is as bright
+/// as the color itself.
+const CLASH_FILLS: f32 = 0.7;
+/// The same for a blade that rests, and what a swing adds to that. And how far.
+const BLADE_FILLS: [f32; 2] = [0.08, 0.13];
+const BLADE_FLOODS: f32 = 3.2;
 /// How many lights a blade is made of, on its way to the light picture.
 const BLADE_LAMPS: u32 = 5;
 /// How brightly a body and a web shine on what's around them, and how far, in meters.
@@ -350,7 +356,9 @@ impl Stage {
                 effects.sparks.strike(at, count, 24.0 + 12.0 * hard, Vec2::ZERO, &clear);
                 effects.star(at, HOT.mix(WHITE, 0.6).bright(4.0), 1.2 + 1.2 * fresh);
                 let light = (0.2 + 0.8 * fresh) * (0.75 + 0.25 * hard);
-                effects.flash(at, HOT.bright(6.0 * light), 12.0, 0.24);
+                // Only a fresh blow fills the air, or locked blades would flicker.
+                let fills = STEEL.deep().bright(CLASH_FILLS * light * fresh * fresh);
+                effects.flood(at, HOT.bright(6.0 * light), 12.0, 0.24, fills);
                 self.haze.blast(at, 2.2, 12.0, Ink::default());
                 self.lens.hit(0.10 + 0.22 * fresh);
             }
@@ -452,6 +460,10 @@ impl Stage {
         // From back to front. Nothing that's only for show may cover a spider
         // that's still fighting, so all of it comes first. That goes for the big
         // words as well: whoever just won stands in front of them.
+        self.effects.paint_floods(&mut painter, &self.walls);
+        for light in self.blade_air(view) {
+            light.fill_point(&mut painter, &self.walls);
+        }
         self.lava.paint(&mut painter);
         self.effects.paint_behind(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
@@ -653,7 +665,9 @@ impl Stage {
                 .map(|(i, (spider, memory))| (owner(view, i), spider, memory))
         };
         for (_, spider, _) in fighters() {
-            paint_shade(painter, spider);
+            let lights = self.effects.floods().chain(self.blade_air(view));
+            let flooded: f32 = lights.map(|light| light.fills(spider.at, &self.walls)).sum();
+            paint_shade(painter, spider, flooded.min(1.0));
         }
         // Everything soft first, so that nobody's glow lies on somebody else.
         for (player, spider, memory) in fighters() {
@@ -831,13 +845,7 @@ impl Stage {
             let blade = &spider.blade;
             let power = self.memories.get(i).map_or(0.0, |memory| memory.power);
             let strong = 0.62 * (1.0 + 0.9 * power) * (1.0 + 0.6 * blade.charge);
-            for lamp in 0..BLADE_LAMPS {
-                let share = (lamp as f32 + 0.6) / BLADE_LAMPS as f32;
-                let wanted = blade.handle.lerp(blade.tip, share);
-                let at = match self.walls.surface_around(wanted) {
-                    Some(_) => self.walls.until_wall(spider.at, wanted),
-                    None => wanted,
-                };
+            for at in self.blade_lamps(spider) {
                 let ink = colors.blade.deep().even().bright(strong);
                 Light { at, ink, reach: 6.5 + 1.5 * power }.paint_point(painter, &self.walls);
             }
@@ -845,6 +853,32 @@ impl Stage {
                 self.shine_along_web(painter, spider.at, anchor, body, memory.web_age);
             }
         }
+    }
+
+    /// Places along a blade, and none of them inside a wall.
+    fn blade_lamps(&self, spider: &SpiderView) -> impl Iterator<Item = Vec2> {
+        let (at, blade) = (spider.at, &spider.blade);
+        (0..BLADE_LAMPS).map(move |lamp| {
+            let share = (lamp as f32 + 0.6) / BLADE_LAMPS as f32;
+            let wanted = blade.handle.lerp(blade.tip, share);
+            match self.walls.surface_around(wanted) {
+                Some(_) => self.walls.until_wall(at, wanted),
+                None => wanted,
+            }
+        })
+    }
+
+    /// Every blade fills the air next to it with its color, and more in a swing. Not right
+    /// at the hand, so that nobody stands in their own light.
+    fn blade_air(&self, view: &View) -> impl Iterator<Item = Light> {
+        let armed = view.spiders.iter().enumerate().filter(|(_, spider)| !spider.limp);
+        armed.flat_map(move |(i, spider)| {
+            let power = self.memories.get(i).map_or(0.0, |memory| memory.power);
+            let ink = fighter_colors(&self.looks, &self.swords, owner(view, i)).blade;
+            let ink = ink.deep().even().bright(BLADE_FILLS[0] + BLADE_FILLS[1] * power);
+            let lamps = self.blade_lamps(spider).skip(1);
+            lamps.map(move |at| Light { at, ink, reach: BLADE_FLOODS })
+        })
     }
 
     /// A web shines along its whole length, strongest where it sticks, and all of it
@@ -955,10 +989,12 @@ impl Stage {
 /// Takes the light out of whatever is right behind a spider and its blade. In
 /// the dark you don't notice it, and in front of an explosion it's what keeps
 /// them easy to see.
-fn paint_shade(painter: &mut Painter, spider: &SpiderView) {
-    let dark = Ink(0.0, 0.0, 0.0, 0.66);
+fn paint_shade(painter: &mut Painter, spider: &SpiderView, flooded: f32) {
+    // While a blow or an explosion fills the air with light, it takes more.
+    let dark = Ink(0.0, 0.0, 0.0, 0.66 + 0.18 * flooded);
     // Its own light is brightest right there, so there's more to take away.
-    painter.shade(spider.at, spider.radius * 3.0, Ink(0.0, 0.0, 0.0, 0.80));
+    let wide = 3.0 + 1.6 * flooded;
+    painter.shade(spider.at, spider.radius * wide, Ink(0.0, 0.0, 0.0, 0.80 + 0.14 * flooded));
     let (from, to) = (spider.blade.handle, spider.blade.tip);
     let wide = 0.95;
     painter.ribbon_shade(&[
@@ -1258,6 +1294,38 @@ mod tests {
         effects.dimmed = 1.0;
         assert_eq!(effects.falls_on(Vec2::new(-5.0, 0.0), &walls), 0.0);
         assert_eq!(effects.lights().count(), 0);
+    }
+
+    #[test]
+    fn an_explosion_fills_the_air_up_to_the_walls_and_only_as_much_as_people_want() {
+        let half_size = Vec2::new(0.5, 3.0);
+        let wall = SolidView { at: Vec2::ZERO, half_size, right: Vec2::X };
+        let walls = Walls::new(&[wall], Vec2::splat(20.0));
+        let mut effects = Effects::default();
+        effects.flood(Vec2::new(-3.0, 0.0), HOT, 12.0, 0.4, Ink(1.0, 0.5, 0.0, 1.0));
+        let filled = |effects: &Effects, x: f32| {
+            effects.floods().map(|flood| flood.fills(Vec2::new(x, 0.0), &walls)).sum::<f32>()
+        };
+        assert!(filled(&effects, -5.0) > 0.5 && filled(&effects, -5.0) > filled(&effects, -8.0));
+        assert_eq!(filled(&effects, 3.0), 0.0);
+        effects.dimmed = 0.6;
+        assert!((0.2..0.4).contains(&filled(&effects, -5.0)));
+        effects.dimmed = 1.0;
+        assert_eq!(filled(&effects, -5.0), 0.0);
+    }
+
+    #[test]
+    fn locked_blades_hardly_fill_the_air() {
+        let (mut stage, view) = stage();
+        let at = view.spiders[0].at + Vec2::Y;
+        let mut clash = |pause: f32| {
+            stage.memories.iter_mut().for_each(|memory| memory.quiet = pause);
+            stage.react_to(EventKind::Clash { spiders: [0, 1], at, speed: 20.0 }, &view);
+            stage.effects.floods().last().unwrap().ink.0
+        };
+        let (fresh, locked) = (clash(2.0), clash(8.0 / 60.0));
+        // Seven times a second, so nobody may notice it.
+        assert!(fresh > 0.4 && locked < 0.05 * fresh, "{fresh} and {locked}");
     }
 
     /// In how many pictures of a real match the words after a win cover the winner

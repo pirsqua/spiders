@@ -39,6 +39,8 @@ struct Flash {
     at: Vec2,
     ink: Ink,
     reach: f32,
+    /// The color that it fills the air around it with. Black is none.
+    fills: Ink,
     age: f32,
     life: f32,
 }
@@ -74,6 +76,10 @@ struct Blast {
     age: f32,
 }
 const BLAST_LIFE: f32 = 0.24;
+/// How much an explosion fills the air with the color of whoever blew up, and how far,
+/// as a share of the reach of its light.
+const BLAST_FILLS: f32 = 1.0;
+const FLOODS: f32 = 0.7;
 
 /// Wet paint on its way to a wall.
 #[derive(Clone)]
@@ -222,7 +228,27 @@ impl Effects {
     }
 
     pub fn flash(&mut self, at: Vec2, ink: Ink, reach: f32, life: f32) {
-        self.flashes.push(Flash { at, ink, reach, age: 0.0, life });
+        self.flashes.push(Flash { at, ink, reach, fills: Ink::default(), age: 0.0, life });
+    }
+
+    /// One that also fills the air with its color.
+    pub fn flood(&mut self, at: Vec2, ink: Ink, reach: f32, life: f32, fills: Ink) {
+        self.flashes.push(Flash { at, ink, reach, fills, age: 0.0, life });
+    }
+
+    /// The air that the brightest moments fill with their color. It's behind everything
+    /// else, and gone in a split second.
+    pub fn paint_floods(&self, painter: &mut Painter, walls: &Walls) {
+        self.floods().for_each(|flood| flood.fill(painter, walls, 0.35));
+    }
+
+    pub fn floods(&self) -> impl Iterator<Item = Light> + '_ {
+        let floods = self.flashes.iter().filter(|flash| flash.fills != Ink::default());
+        floods.map(|flash| {
+            let left = 1.0 - flash.age / flash.life;
+            let ink = flash.fills.bright(left * left * (1.0 - self.dimmed));
+            Light { at: flash.at, ink, reach: flash.reach * FLOODS }
+        })
     }
 
     pub fn star(&mut self, at: Vec2, ink: Ink, size: f32) {
@@ -249,7 +275,8 @@ impl Effects {
         self.blasts.push(Blast { at, colors, size: 5.0, seed: self.count, age: 0.0 });
         // For a moment it's the brightest lamp in the room, and everything that
         // stands near it throws a shadow.
-        self.flash(at, colors.body.mix(WHITE, 0.15).bright(5.0), 18.0, 0.40);
+        let fills = colors.body.deep().deep().bright(BLAST_FILLS);
+        self.flood(at, colors.body.mix(WHITE, 0.15).bright(5.0), 18.0, 0.40, fills);
         lens.hit(0.75);
         haze.blast(at, 4.2, 26.0, colors.body.bright(0.05));
 

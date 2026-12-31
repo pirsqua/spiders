@@ -25,6 +25,12 @@ const AHEAD: f32 = 0.42;
 
 @fragment
 fn fragment(in: Corner) -> @location(0) vec4<f32> {
+    // Air that a lamp fills with its color: `lit` is the distance from the lamp, as a
+    // share of its reach.
+    if in.color.a < 0.0 {
+        let left = 1.0 - min(dot(in.lit, in.lit), 1.0);
+        return vec4(in.color.rgb * left * left, 0.0);
+    }
     var at = in.world.xy;
     if in.lit.y < 8.0 {
         at += AHEAD * vec2(cos(in.lit.y), sin(in.lit.y));

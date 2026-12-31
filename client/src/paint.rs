@@ -108,6 +108,9 @@ pub struct Painter {
     now_lit: [f32; 2],
 }
 
+/// In place of how much it covers: the other two numbers of this corner are its distance
+/// from a lamp.
+const FILLS: f32 = -1.0;
 /// Shines by itself.
 const NEON: [f32; 2] = [0.0, 9.0];
 
@@ -172,6 +175,14 @@ impl Painter {
         for i in 0..count {
             self.triangles.extend([first, first + 1 + i, first + 1 + (i + 1) % count]);
         }
+    }
+
+    /// Colored air around a lamp, up to where its rays end. It's strongest at the lamp
+    /// and fades out softly (`neon.wgsl`).
+    pub fn fill(&mut self, at: Vec2, reach: f32, ink: Ink, rays: &[Vec2]) {
+        let before = self.now_lit;
+        self.lamp(at, reach, Ink(ink.0, ink.1, ink.2, FILLS), rays);
+        self.now_lit = before;
     }
 
     /// A shape without dents, as a fan of triangles around its first corner.

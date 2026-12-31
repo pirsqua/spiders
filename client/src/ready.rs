@@ -109,6 +109,7 @@ mod tests {
                 kind: sim::ItemKind::Sword,
                 shots_left: 0,
                 butt: Vec2::ZERO,
+                fuse: None,
             },
             hits_left: 1,
             limp: false,

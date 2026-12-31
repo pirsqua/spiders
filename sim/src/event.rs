@@ -84,6 +84,24 @@ pub enum EventKind {
         spider: usize,
         item: usize,
     },
+    /// A grenade was armed. It blows up when its fuse runs out.
+    Armed {
+        spider: usize,
+        item: usize,
+    },
+    /// A grenade stuck to a blade, the item `on`.
+    Stuck {
+        item: usize,
+        on: usize,
+    },
+    /// A grenade blew up. `by` armed it.
+    Blast {
+        item: usize,
+        at: Vec2,
+        by: Option<usize>,
+        /// How far it knocks out.
+        reach: f32,
+    },
     /// A weapon was worn out and broke.
     Broke {
         item: usize,

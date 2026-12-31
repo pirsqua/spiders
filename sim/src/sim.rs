@@ -1,6 +1,6 @@
 //! The match as a whole: one call moves it forward by one frame.
 
-use crate::data::{BladeFeel, Feel, GameData, Guns, Map, RoundRules, SpawnRules};
+use crate::data::{Arsenal, Feel, GameData, Map, RoundRules, SpawnRules};
 use crate::event::{Event, EventKind};
 use crate::input::{Buttons, Input};
 use crate::lava::{Burn, Lava};
@@ -142,8 +142,7 @@ pub(crate) struct Rules {
     pub map: Map,
     pub lava: Lava,
     round: RoundRules,
-    pub guns: Guns,
-    spear: BladeFeel,
+    pub arsenal: Arsenal,
     spawns: SpawnRules,
     /// One per player.
     spiders: Vec<(Feel, WeaponKind)>,
@@ -201,8 +200,12 @@ impl Rules {
         Ok(Rules {
             map: map.clone(),
             lava: Lava::new(map, data),
-            guns: Guns { pistol: data.pistol.clone(), shotgun: data.shotgun.clone() },
-            spear: data.spear.clone(),
+            arsenal: Arsenal {
+                pistol: data.pistol.clone(),
+                shotgun: data.shotgun.clone(),
+                spear: data.spear.clone(),
+                grenade: data.grenade.clone(),
+            },
             spawns: data.spawns.clone(),
             round,
             spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
@@ -336,12 +339,15 @@ impl Sim {
             let (feel, _) = &self.rules.spiders[item.origin.min(self.rules.spiders.len() - 1)];
             let values = match item.kind {
                 weapons::Kind::Sword => feel.blade.clone(),
-                weapons::Kind::Spear => self.rules.spear.clone(),
+                weapons::Kind::Spear => self.rules.arsenal.spear.clone(),
+                weapons::Kind::Grenade { .. } => {
+                    weapons::grenade_values(&self.rules.arsenal.grenade, &feel.blade)
+                }
                 weapons::Kind::Pistol { .. } => {
-                    weapons::gun_values(&self.rules.guns.pistol, &feel.blade)
+                    weapons::gun_values(&self.rules.arsenal.pistol, &feel.blade)
                 }
                 weapons::Kind::Shotgun { .. } => {
-                    weapons::gun_values(&self.rules.guns.shotgun, &feel.blade)
+                    weapons::gun_values(&self.rules.arsenal.shotgun, &feel.blade)
                 }
             };
             item.retune(&mut self.state.world, &values);
@@ -380,8 +386,7 @@ impl Sim {
             let mut spider = Spider::new(&mut state.world, feel, places[i], aim);
             let me = state.spiders.len();
             let holder = (me, spider.body);
-            let (guns, spear) = (&self.rules.guns, &self.rules.spear);
-            let make = Make { kind: *weapon, origin: i, feel, guns, spear };
+            let make = Make { kind: *weapon, origin: i, feel, arsenal: &self.rules.arsenal };
             let item = Item::held(make, &mut state.world, holder, places[i], aim);
             spider.holding = Some(state.items.len());
             spider.last_held = spider.holding;
@@ -422,6 +427,7 @@ impl Sim {
         let weights = [
             (WeaponKind::Pistol, usize::from(rules.pistols)),
             (WeaponKind::Shotgun, usize::from(rules.shotguns)),
+            (WeaponKind::Grenade, usize::from(rules.grenades)),
             (WeaponKind::Spear, usize::from(rules.spears)),
             (WeaponKind::Blade, usize::from(rules.swords)),
         ];
@@ -439,8 +445,7 @@ impl Sim {
         let place = self.rules.map.spawns[state.rng.below(self.rules.map.spawns.len())];
         let at = place + Vec2::Y * 2.5;
         let feel = &self.rules.spiders[origin].0;
-        let (guns, spear) = (&self.rules.guns, &self.rules.spear);
-        let make = Make { kind, origin, feel, guns, spear };
+        let make = Make { kind, origin, feel, arsenal: &self.rules.arsenal };
         let item = Item::new(make, &mut state.world, None, at, Vec2::X);
         events.push(EventKind::Spawned { item: state.items.len(), at });
         state.items.push(item);
@@ -467,7 +472,7 @@ impl Sim {
             }
             let State { spiders, world, items, shots, .. } = &mut self.state;
             let pressed = spiders[spider].start_frame(spider, input, world, items, events);
-            let arms = Arms { guns: &self.rules.guns, shots };
+            let arms = Arms { arsenal: &self.rules.arsenal, shots };
             weapons::hands(spider, (&input, pressed), spiders, items, arms, world, events);
         }
     }
@@ -480,6 +485,7 @@ impl Sim {
         weapons::move_loose(spiders, items, world, events);
         let before = Before::new(world, spiders, items);
         world.step(&mut self.scratch);
+        weapons::grenade::follow(world, items);
         if matches!(phase, Phase::GetReady { .. }) {
             return;
         }
@@ -500,6 +506,15 @@ impl Sim {
             if self.state.spiders[target].take_hit() {
                 self.knock_out(target, Some(by), false, events);
             }
+        }
+        let State { spiders, world, items, .. } = &mut self.state;
+        let rules = &self.rules.arsenal.grenade;
+        weapons::grenade::stick(world, items, events);
+        weapons::grenade::sink(world, spiders, items, &self.rules.lava, events);
+        let blasted = weapons::grenade::blasts(world, spiders, items, rules, events);
+        // A blast knocks out everybody it reaches at once, whatever the spider's hits.
+        for (target, by) in blasted {
+            self.knock_out(target, by, false, events);
         }
     }
 

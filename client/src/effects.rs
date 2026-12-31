@@ -311,6 +311,32 @@ impl Effects {
         }
     }
 
+    /// A grenade going off: a knockout's blast as big as the reach it knocks out
+    /// in, with its light, smoke and shake, and debris flung out further. The flash
+    /// and shake settings turn it down like a knockout's.
+    pub fn grenade_blast(
+        &mut self,
+        at: Vec2,
+        colors: Colors,
+        reach: f32,
+        haze: &mut Haze,
+        lens: &mut Lens,
+    ) {
+        self.count = self.count.wrapping_add(5);
+        self.blasts.push(Blast { at, colors, size: reach, seed: self.count, age: 0.0 });
+        let fills = colors.body.deep().bright(BLAST_FILLS);
+        self.flood(at, colors.body.mix(WHITE, 0.2).bright(5.5), reach * 4.5, 0.40, fills);
+        lens.hit(0.9);
+        haze.blast(at, reach, 34.0, colors.body.bright(0.05));
+        self.sparks.strike(at, 34, 46.0, Vec2::ZERO, &[]);
+        for (ink, count, speed, life) in
+            [(colors.body, 30, 40.0, 0.9), (WHITE.mix(colors.body, 0.3), 14, 30.0, 1.1)]
+        {
+            let burst = Burst { at, ink, count, speed, towards: Vec2::ZERO, width: 0.07, life };
+            self.sparks.burst(burst, METAL);
+        }
+    }
+
     fn splat(&mut self, at: Vec2, size: f32, ink: Ink, walls: &Walls) {
         let Some((point, out)) = walls.side_at(at) else { return };
         let along = Vec2::new(-out.y, out.x);

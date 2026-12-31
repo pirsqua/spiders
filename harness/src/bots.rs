@@ -91,6 +91,22 @@ impl Bot {
             input.buttons |= Buttons::GRAB;
         }
         input.aim = match (me, other) {
+            (Some(me), Some(other)) if me.blade.kind == ItemKind::Grenade => {
+                // A little above the other one, since it falls on the way, and a
+                // throw once it points there from not too close.
+                let far = (other.at - me.at).length();
+                let way = other.at - me.at + Vec2::Y * (far * 0.2);
+                let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
+                let aimed = pointing.dot(way.normalize_or_zero()) > 0.97;
+                if view.phase == Phase::Fight
+                    && aimed
+                    && (5.0..14.0).contains(&far)
+                    && view.frame.is_multiple_of(20)
+                {
+                    input.buttons |= Buttons::THROW;
+                }
+                Input::steps(way, self.plan.aim)
+            }
             (Some(me), Some(other)) if me.blade.kind.is_gun() => {
                 let shotgun = me.blade.kind == ItemKind::Shotgun;
                 let far = (other.at - me.at).length();

@@ -1,0 +1,8 @@
+# What the grenade is called and what it looks like. How it handles is in
+# feel.toml under [grenade], because it changes hands.
+
+name = "Grenade"
+kind = "grenade"      # which rules in sim/src/weapons it uses
+held = "aimed"        # sits where the right stick points
+picture = "grenade"
+sound = "grenade"

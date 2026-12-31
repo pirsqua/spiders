@@ -6,6 +6,7 @@ use crate::clarity::Mark;
 use crate::comfort::Comfort;
 use crate::effects::Effects;
 use crate::girders;
+use crate::grenade;
 use crate::gun;
 use crate::haze::Haze;
 use crate::lamps::Lamp;
@@ -454,6 +455,12 @@ impl Stage {
                     effects.explosion(spider.at, colors_of(i), way, &legs, haze, lens);
                 }
             }
+            EventKind::Blast { at, by, reach, .. } => {
+                // In the color of whoever armed it, like a knockout's.
+                let colors = by.map_or(Colors { body: grenade::GLOW, blade: WHITE }, colors_of);
+                let (haze, lens) = (&mut self.haze, &mut self.lens);
+                effects.grenade_blast(at, colors, reach, haze, lens);
+            }
             EventKind::MatchOver { winner } => effects.fireworks(looks.colors(winner)),
             EventKind::RoundOver { winner: Some(player) } => {
                 let spider = view.players.get(player).and_then(|player| player.spider);
@@ -800,6 +807,10 @@ impl Stage {
             let Some(memory) = self.items.get(i) else { continue };
             let ink = self.swords.get(item.blade.sword).copied().unwrap_or(SWORDS[1].1);
             let flies = item.thrown_by.is_some() || item.called_by.is_some();
+            if item.blade.kind == ItemKind::Grenade {
+                grenade::paint(painter, &item.blade, 0.8);
+                continue;
+            }
             if item.blade.kind.is_gun() {
                 painter.glow(
                     item.blade.handle.lerp(item.blade.tip, 0.4),

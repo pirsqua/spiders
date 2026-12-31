@@ -103,8 +103,10 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
                 sim::ItemKind::Spear => "spear",
                 sim::ItemKind::Pistol => "pistol",
                 sim::ItemKind::Shotgun => "shotgun",
+                sim::ItemKind::Grenade => "grenade",
             },
             "shots_left": item.blade.shots_left,
+            "fuse": item.blade.fuse.map(number),
             "sword_of": item.blade.sword,
             "held_by": owner(item.holder),
             "thrown_by": owner(item.thrown_by),
@@ -250,6 +252,14 @@ fn event(event: &Event, view: &View) -> Value {
             ("recalled", json!({ "player": owner(spider), "item": item }))
         }
         EventKind::Broke { item, at } => ("broke", json!({ "item": item, "at": pair(at) })),
+        EventKind::Armed { spider, item } => {
+            ("armed", json!({ "player": owner(spider), "item": item }))
+        }
+        EventKind::Stuck { item, on } => ("stuck", json!({ "item": item, "on": on })),
+        EventKind::Blast { item, at, by, .. } => {
+            let by = by.and_then(owner);
+            ("blast", json!({ "item": item, "at": pair(at), "by": by }))
+        }
         EventKind::Spawned { item, at } => ("spawned", json!({ "item": item, "at": pair(at) })),
         EventKind::Shot { spider, at, towards, .. } => {
             ("shot", json!({ "player": owner(spider), "at": pair(at), "towards": pair(towards) }))

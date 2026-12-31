@@ -232,6 +232,25 @@ impl Blade {
         body.set_angvel(spin, true);
     }
 
+    /// Stuck to something: it touches nothing, and whatever it's stuck to moves it.
+    pub fn stick(&mut self, world: &mut World) {
+        if let Some(collider) = world.colliders.get_mut(self.collider) {
+            collider.set_collision_groups(InteractionGroups::none());
+        }
+    }
+
+    /// Off what it was stuck to: it falls again, and the map stops it.
+    pub fn unstick(&mut self, world: &mut World) {
+        if let Some(collider) = world.colliders.get_mut(self.collider) {
+            collider.set_collision_groups(group::LIMP_THING);
+        }
+    }
+
+    /// How long it is now.
+    pub fn length(&self) -> f32 {
+        self.length
+    }
+
     /// Takes this share of it away. Says whether that broke it.
     pub fn wear(&mut self, share: f32) -> bool {
         self.wear = (self.wear - share).max(0.0);

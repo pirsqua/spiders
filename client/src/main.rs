@@ -18,6 +18,7 @@ mod flow;
 mod game;
 mod girders;
 mod glow;
+mod grenade;
 mod gun;
 mod hands;
 mod haze;

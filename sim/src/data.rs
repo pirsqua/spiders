@@ -32,6 +32,8 @@ pub struct GameData {
     pub pistol: GunRules,
     /// The shotgun, from `[shotgun]`, the same for everybody too.
     pub shotgun: GunRules,
+    /// The grenade, from `[grenade]`, the same for everybody too.
+    pub grenade: GrenadeRules,
     /// The spear, from `[spear]`: changes to `[blade]`, like a sword's, but the same
     /// for everybody.
     pub spear: BladeFeel,
@@ -206,11 +208,35 @@ pub struct GunRules {
     pub spread: f32,
 }
 
-/// Both guns, as the rules of a match keep them.
+/// The grenade. Its first values say how it's held, like a sword's, and the rest
+/// how it blows up. What each one means is in data/feel.toml.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrenadeRules {
+    pub length: f32,
+    pub width: f32,
+    pub hold: f32,
+    pub weight: f32,
+    pub turn_speed: f32,
+    pub turn_snap: f32,
+    pub strength: f32,
+    pub bounce: f32,
+    pub throw_speed: f32,
+    pub throw_spin: f32,
+    pub fuse: f32,
+    pub reach: f32,
+    pub push: f32,
+    pub push_speed: f32,
+    pub chain: f32,
+}
+
+/// The weapons that are the same for everybody, as the rules of a match keep them.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Guns {
+pub struct Arsenal {
     pub pistol: GunRules,
     pub shotgun: GunRules,
+    pub spear: BladeFeel,
+    pub grenade: GrenadeRules,
 }
 
 /// Weapons that appear around the map during a round.
@@ -222,6 +248,7 @@ pub struct SpawnRules {
     pub most: u8,
     pub pistols: u8,
     pub shotguns: u8,
+    pub grenades: u8,
     pub spears: u8,
     pub swords: u8,
 }
@@ -485,6 +512,7 @@ pub enum WeaponKind {
     Pistol,
     Shotgun,
     Spear,
+    Grenade,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -605,6 +633,7 @@ impl GameData {
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
         let file = read_feel_file(feel_file.1.as_ref())?;
         let FeelFile { feel, swords, round, lava, pistol, shotgun, spear, spawns, .. } = file;
+        let grenade = file.grenade;
         let (camera, sound) = (file.camera, file.sound);
         let last_knockout = file.last_knockout;
 
@@ -616,6 +645,7 @@ impl GameData {
             lava,
             pistol,
             shotgun,
+            grenade,
             spear,
             spawns,
             modifiers: BTreeMap::new(),
@@ -695,6 +725,7 @@ struct FeelFile {
     lava: Option<LavaRules>,
     pistol: GunRules,
     shotgun: GunRules,
+    grenade: GrenadeRules,
     spear: BladeFeel,
     spawns: SpawnRules,
     camera: CameraFeel,
@@ -718,6 +749,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         lava: Option<LavaRules>,
         pistol: GunRules,
         shotgun: GunRules,
+        grenade: GrenadeRules,
         spear: Table,
         spawns: SpawnRules,
         #[serde(default)]
@@ -735,7 +767,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     let sections: Sections = read(FILE, text)?;
     let Sections { body, crawl, jump, air, web, hands, blade, round, sword, .. } = sections;
     let Sections { lava, pistol, shotgun, spear, spawns, camera, sound, .. } = sections;
-    let last_knockout = sections.last_knockout;
+    let (last_knockout, grenade) = (sections.last_knockout, sections.grenade);
     let feel = Feel { body, crawl, jump, air, web, hands, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -752,12 +784,14 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     }
     check_gun(FILE, "pistol", &pistol)?;
     check_gun(FILE, "shotgun", &shotgun)?;
-    let SpawnRules { first, every, most, pistols, shotguns, spears, swords } = &spawns;
+    check_grenade(FILE, &grenade)?;
+    let SpawnRules { first, every, most, pistols, shotguns, grenades, spears, swords } = &spawns;
     check_range(FILE, "spawns", "first", *first, 0.0, 600.0)?;
     check_range(FILE, "spawns", "every", *every, 0.1, 600.0)?;
     check_range(FILE, "spawns", "most", f32::from(*most), 0.0, 20.0)?;
-    if *most > 0 && *pistols == 0 && *shotguns == 0 && *spears == 0 && *swords == 0 {
-        let message = "[spawns] needs pistols, shotguns, spears or swords above 0";
+    let kinds = [*pistols, *shotguns, *grenades, *spears, *swords];
+    if *most > 0 && kinds.iter().all(|it| *it == 0) {
+        let message = "[spawns] needs pistols, shotguns, grenades, spears or swords above 0";
         return Err(DataError::new(FILE, message));
     }
     check_camera(FILE, &camera)?;
@@ -766,8 +800,8 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
 
     let mut table: Table = read(FILE, text)?;
     // A spider can't have its own rules, its own camera or its own loudness.
-    let sections = ["round", "lava", "pistol", "shotgun", "spear", "spawns", "camera", "sound"];
-    for section in sections.into_iter().chain(["last_knockout", "sword"]) {
+    let sections = ["round", "lava", "pistol", "shotgun", "grenade", "spear", "spawns"];
+    for section in sections.into_iter().chain(["camera", "sound", "last_knockout", "sword"]) {
         table.remove(section);
     }
     // Every sword has to work, also when no spider holds it yet.
@@ -793,6 +827,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         lava,
         pistol,
         shotgun,
+        grenade,
         spear: spear.blade,
         spawns,
         camera,
@@ -1010,6 +1045,33 @@ fn check_gun(file: &str, section: &str, pistol: &GunRules) -> Result<(), DataErr
     ];
     for (name, value, min, max) in checks {
         check_range(file, section, name, value, min, max)?;
+    }
+    Ok(())
+}
+
+fn check_grenade(file: &str, grenade: &GrenadeRules) -> Result<(), DataError> {
+    let checks = [
+        ("length", grenade.length, 0.05, 10.0),
+        ("width", grenade.width, 0.05, 10.0),
+        ("hold", grenade.hold, 0.0, 10.0),
+        ("weight", grenade.weight, 0.001, 100.0),
+        ("turn_speed", grenade.turn_speed, 0.0, 100.0),
+        ("turn_snap", grenade.turn_snap, 0.0, 100.0),
+        ("strength", grenade.strength, 0.0, 10_000.0),
+        ("bounce", grenade.bounce, 0.0, 1.0),
+        ("throw_speed", grenade.throw_speed, 0.0, 200.0),
+        ("throw_spin", grenade.throw_spin, -200.0, 200.0),
+        ("fuse", grenade.fuse, 0.05, 60.0),
+        ("reach", grenade.reach, 0.0, 100.0),
+        ("push", grenade.push, 0.0, 200.0),
+        ("push_speed", grenade.push_speed, 0.0, 500.0),
+        ("chain", grenade.chain, 0.0, 10.0),
+    ];
+    for (name, value, min, max) in checks {
+        check_range(file, "grenade", name, value, min, max)?;
+    }
+    if grenade.push < grenade.reach {
+        return Err(DataError::new(file, "[grenade] push must be at least reach"));
     }
     Ok(())
 }

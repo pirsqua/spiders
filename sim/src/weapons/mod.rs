@@ -8,8 +8,9 @@ mod gun;
 
 pub use blade::Blade;
 pub use gun::{Shot, ShotHit};
+pub mod grenade;
 
-use crate::data::{BladeFeel, Feel, GunRules, Guns};
+use crate::data::{Arsenal, BladeFeel, Feel, GrenadeRules, GunRules};
 use crate::event::EventKind;
 use crate::input::{Buttons, Input};
 use crate::spider::Spider;
@@ -44,6 +45,14 @@ pub enum Kind {
         shots_left: u8,
         wait: u16,
     },
+    Grenade {
+        /// Frames until it blows up, once it's armed.
+        fuse: Option<u16>,
+        /// Who armed it: a blast counts as theirs.
+        by: Option<usize>,
+        /// The blade it stuck to.
+        stuck: Option<grenade::Stuck>,
+    },
 }
 
 impl Kind {
@@ -53,7 +62,7 @@ impl Kind {
             Kind::Pistol { shots_left, wait } | Kind::Shotgun { shots_left, wait } => {
                 Some((shots_left, wait))
             }
-            Kind::Sword | Kind::Spear => None,
+            Kind::Sword | Kind::Spear | Kind::Grenade { .. } => None,
         }
     }
 }
@@ -114,14 +123,18 @@ impl Item {
         at: Vec2,
         aim: Vec2,
     ) -> Self {
-        let Make { kind, origin, feel, guns, spear } = make;
-        let Guns { pistol, shotgun } = guns;
+        let Make { kind, origin, feel, arsenal } = make;
+        let Arsenal { pistol, shotgun, spear, grenade } = arsenal;
         let (values, cuts, kind) = match kind {
             WeaponKind::Blade => (feel.blade.clone(), true, Kind::Sword),
             WeaponKind::Spear => (spear.clone(), true, Kind::Spear),
             WeaponKind::Pistol => {
                 let full = Kind::Pistol { shots_left: pistol.shots, wait: 0 };
                 (gun_values(pistol, &feel.blade), false, full)
+            }
+            WeaponKind::Grenade => {
+                let fresh = Kind::Grenade { fuse: None, by: None, stuck: None };
+                (grenade_values(grenade, &feel.blade), false, fresh)
             }
             WeaponKind::Shotgun => {
                 let full = Kind::Shotgun { shots_left: shotgun.shots, wait: 0 };
@@ -157,7 +170,12 @@ impl Item {
 
     /// Lies around, or flies. Somebody can pick it up.
     pub fn is_loose(&self) -> bool {
-        self.holder.is_none() && !self.gone
+        self.holder.is_none() && !self.gone && !self.is_stuck()
+    }
+
+    /// A grenade that stuck to a blade.
+    pub fn is_stuck(&self) -> bool {
+        matches!(self.kind, Kind::Grenade { stuck: Some(_), .. })
     }
 
     pub fn retune(&mut self, world: &mut World, values: &BladeFeel) {
@@ -169,6 +187,9 @@ impl Item {
         self.blade_mut().start_frame();
         if let Some((_, wait)) = self.kind.gun_mut() {
             *wait = wait.saturating_sub(1);
+        }
+        if let Kind::Grenade { fuse: Some(fuse), .. } = &mut self.kind {
+            *fuse = fuse.saturating_sub(1);
         }
         if let Some(flight) = &mut self.flight {
             flight.frames_left = flight.frames_left.saturating_sub(1);
@@ -226,19 +247,39 @@ pub(crate) fn gun_values(pistol: &GunRules, sword: &BladeFeel) -> BladeFeel {
     }
 }
 
+/// How a grenade is held, turned and thrown. It never cuts, and it falls like a
+/// sword.
+pub(crate) fn grenade_values(grenade: &GrenadeRules, sword: &BladeFeel) -> BladeFeel {
+    BladeFeel {
+        length: grenade.length,
+        width: grenade.width,
+        hold: grenade.hold,
+        weight: grenade.weight,
+        turn_speed: grenade.turn_speed,
+        turn_snap: grenade.turn_snap,
+        strength: grenade.strength,
+        bounce: grenade.bounce,
+        throw_speed: grenade.throw_speed,
+        throw_spin: grenade.throw_spin,
+        wear_clash: 0.0,
+        wear_hit: 0.0,
+        throw_time: 0.0,
+        ..sword.clone()
+    }
+}
+
 /// What a new weapon is made of. A sword gets its values from `feel`, the feel of
 /// the player `origin`.
 pub struct Make<'a> {
     pub kind: WeaponKind,
     pub origin: usize,
     pub feel: &'a Feel,
-    pub guns: &'a Guns,
-    pub spear: &'a BladeFeel,
+    pub arsenal: &'a Arsenal,
 }
 
 /// What the hands need to know that isn't a spider's own.
 pub struct Arms<'a> {
-    pub guns: &'a Guns,
+    pub arsenal: &'a Arsenal,
     pub shots: &'a mut Vec<Shot>,
 }
 
@@ -258,15 +299,22 @@ pub fn hands(
     if spiders[me].limp {
         return;
     }
+    let arsenal = arms.arsenal;
     if pressed & Buttons::USE != 0
         && let Some(item) = spiders[me].holding
         && !items[item].cuts()
     {
-        gun::fire(me, item, spiders, items, arms, world, events);
+        if matches!(items[item].kind, Kind::Grenade { .. }) {
+            grenade::arm(me, item, items, arsenal, events);
+        } else {
+            gun::fire(me, item, spiders, items, arms, world, events);
+        }
     }
     if pressed & Buttons::THROW != 0
         && let Some(item) = spiders[me].holding
     {
+        // A grenade is armed when it's thrown, if it wasn't yet.
+        grenade::arm(me, item, items, arsenal, events);
         throw(me, item, input, spiders, items, world, events);
         return;
     }

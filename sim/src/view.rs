@@ -78,6 +78,8 @@ pub struct BladeView {
     /// Where the hinge is: the middle of the spider that holds it. A spear's shaft
     /// goes from here to the handle.
     pub butt: Vec2,
+    /// Seconds until an armed grenade blows up. Anything else has none.
+    pub fuse: Option<f32>,
 }
 
 /// What a weapon is, for the drawing.
@@ -87,6 +89,7 @@ pub enum ItemKind {
     Spear,
     Pistol,
     Shotgun,
+    Grenade,
 }
 
 impl ItemKind {
@@ -136,11 +139,16 @@ impl Sim {
             let item = &state.items[i];
             let blade = item.blade();
             let [handle, tip] = blade.ends(world);
-            let (kind, shots_left) = match item.kind {
-                Kind::Sword => (ItemKind::Sword, 0),
-                Kind::Spear => (ItemKind::Spear, 0),
-                Kind::Pistol { shots_left, .. } => (ItemKind::Pistol, shots_left),
-                Kind::Shotgun { shots_left, .. } => (ItemKind::Shotgun, shots_left),
+            let (kind, shots_left, fuse) = match item.kind {
+                Kind::Sword => (ItemKind::Sword, 0, None),
+                Kind::Spear => (ItemKind::Spear, 0, None),
+                Kind::Pistol { shots_left, .. } => (ItemKind::Pistol, shots_left, None),
+                Kind::Shotgun { shots_left, .. } => (ItemKind::Shotgun, shots_left, None),
+                Kind::Grenade { fuse, .. } => {
+                    let seconds =
+                        fuse.map(|frames| f32::from(frames) / crate::FRAMES_PER_SECOND as f32);
+                    (ItemKind::Grenade, 0, seconds)
+                }
             };
             BladeView {
                 handle,
@@ -154,6 +162,7 @@ impl Sim {
                 kind,
                 shots_left,
                 butt: world.bodies[blade.body].translation(),
+                fuse,
             }
         };
         let items = (0..state.items.len()).map(|i| {
@@ -184,6 +193,7 @@ impl Sim {
                 kind: ItemKind::Sword,
                 shots_left: 0,
                 butt: hand,
+                fuse: None,
             };
             SpiderView {
                 at: spider.position(world),

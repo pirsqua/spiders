@@ -231,6 +231,7 @@ mod tests {
             kind: sim::ItemKind::Sword,
             shots_left: 0,
             butt: Vec2::ZERO,
+            fuse: None,
         };
         let mut blade = Blade::new(3);
         let (mut sum, mut count) = (0.0, 0.0);

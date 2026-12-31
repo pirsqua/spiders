@@ -159,6 +159,29 @@ bounces    = 0
 pellets    = 7
 spread     = 29.0     # degrees, from one side of the cone to the other
 
+# The grenade, which appears around the map. The same for everybody. The attack
+# button arms it, and throwing it arms it too. It blows up `fuse` seconds after,
+# wherever it is: in the air, on the ground, in a hand, or stuck to a blade it
+# touched. From SpiderHeck's clips: a white ball about 2 body widths across, a
+# blast about 15 body widths across with debris out to about 33, and blasts push
+# loose things. A guide gives 3 seconds. A grenade that falls into lava is gone.
+[grenade]
+length      = 1.0     # across: it's a ball
+width       = 1.0
+hold        = 0.4     # gap between the middle of the body and the ball
+weight      = 0.06
+turn_speed  = 16.0
+turn_snap   = 30.0
+strength    = 140.0
+bounce      = 0.35    # how much of its speed it keeps when it hits the map
+throw_speed = 20.0    # about 33 body widths a second
+throw_spin  = -4.0
+fuse        = 3.0     # seconds from arming to the blast
+reach       = 4.5     # meters: every spider this close is knocked out, unless a wall is between
+push        = 10.0    # meters: spiders and loose things this close are pushed away
+push_speed  = 30.0    # how fast, right next to the blast. Less further away
+chain       = 0.15    # seconds until another grenade it reaches goes off too
+
 # The spear, which appears around the map. It's the same for everybody, and each
 # value changes one of [blade]. A long shaft with a short, wide blade at its end:
 # its tip reaches about as far as a regular sword's, it turns slower, and when
@@ -182,6 +205,7 @@ first      = 4.0      # seconds into a round until the first one
 every      = 7.0      # seconds from one to the next
 most       = 2        # no new one while this many lie around
 pistols    = 2        # how often each kind comes, compared with each other
+grenades   = 1
 shotguns   = 1
 spears     = 1
 swords     = 1        # a sword like one that somebody in the match started with

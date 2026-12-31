@@ -190,7 +190,7 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 
 ### The pistol, and weapons that appear
 
-- **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols`, `shotguns`, `spears` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
+- **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols`, `shotguns`, `grenades`, `spears` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
 - **The pistol** (`[pistol]` in the feel file, the same for everybody) is held, turned, thrown and grabbed like a sword, but never cuts and touches nothing but the map. The attack button shoots where it points, at most every `wait` seconds, `shots` times, and then it's gone. Each shot throws the shooter back at `kick`.
 - **A shot** (`sim/src/weapons/gun.rs`) is a point that flies straight at `speed` for up to `range` meters. It knocks out everybody in its way, bounces off walls `bounces` times, and off a held sword always. From then on it belongs to that sword's spider, so it can hit whoever shot it. It never hurts the spider it belongs to.
 - **Not measured:** no clip showed a SpiderHeck pistol firing. Its speed, kick and wait are guesses from the shotgun's numbers and from a guide that calls its shot slow (`spiders/notes/weapons` in the project files).
@@ -202,6 +202,16 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 - **From SpiderHeck's clips:** a cone of 28 to 30 degrees (29 here), pellets at about 50 body widths a second (30 m/s), a shove of about 18 body widths a second on the shooter (11 m/s), and one blast that took out two spiders side by side (`sim/tests/shotgun.rs` does the same). Not seen: how many pellets (7 here), how far they fly (14 m), how many blasts (a guide says 3) and the wait between them (0.8 s).
 - **Bots, 150 rounds each on the bridge:** the shotgun wins 21 to 29% against one sword and 12 to 13% against two. About one blast in five knocks somebody out, and one in five has a pellet sent back by a sword. The bots fire only one or two blasts a round and lose mostly to swords up close, which says more about how they play a gun than about the gun, so nothing was tuned on this (`harness/examples/shotgun.rs`). The shove measured 8 to 9 m/s, a little under the 11 set, because webs and the floor take some of it.
 - **Not seen:** the client draws a blue gun with a stock and a yellow pump, a bigger flash and longer sparks for a blast (`client/src/gun.rs`, `client/src/draw.rs`), but nobody has looked at it on a screen yet.
+
+### The grenade
+
+- **The grenade** (`[grenade]`, the same for everybody, `sim/src/weapons/grenade.rs`) is a ball held in front of the spider like a gun, and never cuts. The attack button arms it, and throwing it arms it too. Armed, it blows up `fuse` seconds later wherever it is: in the air, on the ground, still in the hand, or stuck to a blade.
+- **It sticks to a held blade it touches**, a sword's or a spear's, and rides along with it until it blows up. If that blade breaks it falls off.
+- **A blast** knocks out every spider within `reach` that no wall shields, whatever its hits, and the knockout counts for whoever armed it (for nobody if it was themselves). Further out, up to `push`, it throws spiders and loose things away, harder the closer they are. **It sets off other grenades** within `reach`, `chain` seconds later, so a chain can be seen. A grenade that falls into lava is gone without a blast.
+- **From SpiderHeck's clips:** a white ball about 2 body widths across with three dark dots and a pink glow, a blast core about 15 body widths across (`reach` 4.5 m) with debris out to about 33 (`push` 10 m), and blasts that push loose things. Not seen: the fuse (a guide says 3 seconds and 3 beeps), how it bounces, and how far it knocks out compared with how far it pushes.
+- **Light:** a blast uses a knockout's explosion, as big as its reach, so the flash and shake settings turn it down the same way (`Effects::grenade_blast`).
+- **Bots, 150 rounds each:** somebody who starts with only a grenade wins 5 to 9% against a sword. It has nothing after its one throw, and half the time the grenade sticks to the sword, whose owner then brings it back to the thrower: blasts knock out the thrower about as often as the sword (`harness/examples/grenade.rs`). That's a bad start, not a fairness number.
+- **Not seen:** the client draws the ball, its glow blinking once a second and faster in the last one, and the blast (`client/src/grenade.rs`), but nobody has looked at it on a screen yet. No beeps yet.
 
 ### The spear
 

@@ -608,6 +608,7 @@ impl Body {
             (true, ItemKind::Pistol | ItemKind::Shotgun) => {
                 crate::gun::paint(painter, &spider.blade, 1.0);
             }
+            (true, ItemKind::Grenade) => crate::grenade::paint(painter, &spider.blade, 1.0),
             (false, _) => {}
         }
         paint_limb(painter, self.arm(spider), [STRONG, SHOULDERS], &skin);
@@ -730,6 +731,7 @@ mod tests {
             kind: sim::ItemKind::Sword,
             shots_left: 0,
             butt: Vec2::ZERO,
+            fuse: None,
         };
         let mut spider = SpiderView {
             at: Vec2::new(0.0, 0.47),
@@ -792,6 +794,7 @@ mod tests {
                 kind: sim::ItemKind::Sword,
                 shots_left: 0,
                 butt: Vec2::ZERO,
+                fuse: None,
             };
             SpiderView {
                 at,
@@ -878,6 +881,7 @@ mod tests {
             kind: sim::ItemKind::Sword,
             shots_left: 0,
             butt: Vec2::ZERO,
+            fuse: None,
         };
         let spider = SpiderView {
             at: Vec2::ZERO,
@@ -919,6 +923,7 @@ mod tests {
             kind: sim::ItemKind::Sword,
             shots_left: 0,
             butt: Vec2::ZERO,
+            fuse: None,
         };
         let mut spider = SpiderView {
             at: Vec2::ZERO,

@@ -42,10 +42,10 @@ pub fn fire(
     world: &mut World,
     events: &mut Vec<EventKind>,
 ) {
-    let Arms { guns, shots } = arms;
+    let Arms { arsenal, shots } = arms;
     let rules = match items[item].kind {
-        Kind::Shotgun { .. } => &guns.shotgun,
-        _ => &guns.pistol,
+        Kind::Shotgun { .. } => &arsenal.shotgun,
+        _ => &arsenal.pistol,
     };
     let Some((shots_left, wait)) = items[item].kind.gun_mut() else { return };
     if *wait > 0 || *shots_left == 0 {

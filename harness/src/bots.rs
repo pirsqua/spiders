@@ -270,7 +270,7 @@ mod tests {
             let mut bots: Vec<_> = (1..=players as u64).map(Bot::new).collect();
             let mut leaps = 0;
             while !matches!(sim.view().phase, Phase::MatchOver { .. }) {
-                assert!(sim.frame() < 5 * 60 * 60, "{players} players, seed {seed}: no end");
+                assert!(sim.frame() < 10 * 60 * 60, "{players} players, seed {seed}: no end");
                 let view = sim.view();
                 let bots = bots.iter_mut().enumerate();
                 let inputs: Vec<_> =

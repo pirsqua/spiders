@@ -415,7 +415,8 @@ pub struct WeaponType {
 #[serde(deny_unknown_fields)]
 pub struct Map {
     pub name: String,
-    /// The same for a map: only for the menu, and not for the hash.
+    /// What the menu used to say about a map. Nothing shows it anymore, but maps in older
+    /// replays have it. It doesn't count for the hash.
     #[serde(default, skip_serializing)]
     pub good_for: String,
     /// What's behind the fight and which colors the lamps have, by a name that the

@@ -8,7 +8,6 @@
 # spiders, as big as the Broken Bridge.
 
 name = "Switchback"
-good_for = "big, with two tunnels"   # what the menu says about it
 look = "pass"                    # what's behind it (client/src/scenery.rs)
 room = [78.00, 44.40]
 floor = "solid"                  # or "open": then falling out is a knockout

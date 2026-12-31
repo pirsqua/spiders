@@ -103,7 +103,7 @@ weight     = 0.1      # three times as heavy: it turns slower by itself (a half
 strength   = 60.0     # and it gives way in a clash. Bots win 48 to 52%
 
 [round]
-wins_needed = 5       # rounds to win the match, if nobody picks another number in the menu
+wins_needed = 7       # rounds to win the match, if nobody picks another number in the menu
 start_delay = 1.0     # seconds before anyone can move
 end_delay   = 2.0     # seconds after a round is decided
 

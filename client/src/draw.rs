@@ -1510,7 +1510,7 @@ mod tests {
             swords: &[],
             words: (words, looks.colors(0)),
             note: Vec2::ZERO,
-            needed: 5,
+            needed: 7,
             has_names: false,
             aspect,
             camera: &data.camera,

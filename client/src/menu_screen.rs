@@ -1033,8 +1033,8 @@ fn spawn_maps(panel: &mut ChildSpawnerCommands, cards: &[Card]) {
 }
 
 fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: f32) {
-    let size = Vec2::new(picture.x + 108.0, picture.y + 122.0);
-    let [quiet, loud] = if card.lit { [WORDS, LIT] } else { [QUIET, WORDS] };
+    let size = Vec2::new(picture.x + 108.0, picture.y + 98.0);
+    let loud = if card.lit { LIT } else { WORDS };
     let mut item = spawn_item(row, card.item, size, false, true);
     if card.lit {
         item.insert(glow(LIT.with_alpha(0.6), 18.0));
@@ -1055,19 +1055,18 @@ fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: 
             let sketch = &card.map.sketch;
             let around = sketch.size() * scale;
             let room =
-                Node { height: px(picture.y), margin: on_slab(-24.0).margin, ..in_a_row(0.0) };
+                Node { height: px(picture.y), margin: on_slab(-15.0).margin, ..in_a_row(0.0) };
             column.spawn(room).with_children(|room| {
                 let motif = Motif::Map(sketch.clone());
                 let shown = ImageNode { color: loud, ..default() };
                 room.spawn((Painted::new(motif, around.x, around.y), shown));
             });
             let wide = size.x - 90.0;
-            spawn_fitting(column, &card.map.name, READ, wide, loud).insert(on_slab(74.0));
-            let about = match card.works {
-                true => card.map.good_for.clone(),
-                false => format!("only for {}", card.map.most_players),
+            let name = match card.works {
+                true => card.map.name.clone(),
+                false => format!("{}, only for {}", card.map.name, card.map.most_players),
             };
-            spawn_fitting(column, &about, SMALL, wide, quiet).insert(on_slab(100.0));
+            spawn_fitting(column, &name, READ, wide, loud).insert(on_slab(86.0));
         });
     });
 }

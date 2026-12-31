@@ -174,8 +174,8 @@ Online, a change counts from the next match on, and everyone needs the same file
 
 `data/maps/bridge.toml` works too. A changed map shows up in the next round, or
 right away with R or **Start over** in the pause menu. Every file in that folder is a
-map in the menu, with a small drawing of it. What the menu says about a map or a sword
-is `good_for` in its file, and `good_at` in the one in `data/spiders`.
+map in the menu, with a small drawing of it. What the menu says about a sword
+is `good_at` in its file in `data/spiders`.
 
 ## Let a script or an agent play
 

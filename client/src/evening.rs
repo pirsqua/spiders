@@ -69,7 +69,7 @@ impl Computer {
         app.world_mut().spawn((Camera::default(), GlobalTransform::default(), Eye));
         add_rules(&mut app, session, options);
         let mut computer = Computer { app, pads: PretendPads::default(), home };
-        computer.change_feel("wins_needed = 5", "wins_needed = 1");
+        computer.change_feel("wins_needed = 7", "wins_needed = 1");
         computer.wait(0.5);
         computer
     }

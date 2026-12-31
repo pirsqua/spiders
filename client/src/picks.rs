@@ -171,7 +171,6 @@ pub struct Place {
     /// Its file name, without `.toml`.
     pub id: String,
     pub name: String,
-    pub good_for: String,
     /// How many can start there.
     pub most_players: usize,
     pub sketch: Sketch,
@@ -193,7 +192,6 @@ impl Choices {
         let map = |(file, map): (&String, &sim::Map)| Place {
             id: file.clone(),
             name: map.name.clone(),
-            good_for: map.good_for.clone(),
             most_players: map.spawns.len(),
             sketch: Sketch::of(map),
         };
@@ -252,7 +250,7 @@ mod tests {
         let swords: Vec<&str> = choices.swords.iter().map(|sword| sword.name.as_str()).collect();
         assert_eq!(swords, ["Short", "Regular", "Extra long"]);
         assert!(choices.swords.iter().all(|sword| !sword.good_at.is_empty()));
-        assert!(choices.maps.iter().all(|map| !map.good_for.is_empty() && map.most_players >= 4));
+        assert!(choices.maps.iter().all(|map| map.most_players >= 4));
         let maps: Vec<&str> = choices.maps.iter().map(|map| map.id.as_str()).collect();
         assert_eq!(maps, ["bridge", "switchback"]);
         assert_eq!(choices.map_number(MAP), Some(0));

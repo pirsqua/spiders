@@ -8,7 +8,7 @@ use crate::neon::{self, Air, Eye, Finish, LIGHT_LAYER, Lamp, LightEye, Neon, Shi
 use crate::paint::{Ink, Painter};
 use crate::spider::Colors;
 use crate::valley::DEPTH;
-use crate::{Clock, Options, Session, again, message};
+use crate::{Clock, Options, Session, again, banner, message};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::ScalingMode;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -137,6 +137,8 @@ pub fn show(
     let swords = shown.sim().swords().to_vec();
     let map = shown.sim().map().clone();
     let closeup = again::closeup(session);
+    let aspect = window.width() / window.height().max(1.0);
+    let note = banner::size(session, aspect);
     session.stage.paint(&Scene {
         view: &view,
         solids: &solids,
@@ -146,9 +148,10 @@ pub fn show(
         looks: &looks,
         swords: &swords,
         words: (&words, sign_colors(whose, &looks)),
+        note,
         needed,
         has_names,
-        aspect: window.width() / window.height().max(1.0),
+        aspect,
         camera: &session.game.data().camera,
         closeup,
         seconds,

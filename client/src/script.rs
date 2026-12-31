@@ -21,7 +21,7 @@ use crate::menu::Screen;
 use crate::pretend::{Driver, PretendPads};
 use crate::screen::sign_colors;
 use crate::watch::Watching;
-use crate::{Clock, Session, message};
+use crate::{Clock, Session, banner, message};
 use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
@@ -234,6 +234,7 @@ impl OnScreen<'_> {
         let (swords, looks) = (shown.sim().swords().to_vec(), shown.looks());
         let map = shown.sim().map().clone();
         let (words, whose) = message(session);
+        let note = banner::size(session, self.aspect);
         session.stage.paint(&Scene {
             view: &view,
             solids: &solids,
@@ -243,6 +244,7 @@ impl OnScreen<'_> {
             looks: &looks,
             swords: &swords,
             words: (&words, sign_colors(whose, &looks)),
+            note,
             needed,
             has_names: false,
             aspect: self.aspect,

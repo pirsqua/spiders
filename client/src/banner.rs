@@ -1,20 +1,30 @@
 //! Says which modifiers are on when a round begins, so that nobody wonders why they
-//! float. It's gone before it can be in anybody's way. During a pause and in the lobby
+//! float. It stands under the big words, where nobody is, and it's gone when somebody comes
+//! near it (`draw.rs`). During a pause and in the lobby
 //! the menu says it, too.
 
 use crate::Session;
-use crate::look::{LIT, READ, SMALL, spawn_fitting, spawn_letters};
+use crate::lettering::width;
+use crate::look::{LIT, READ, SMALL, spawn_fitting};
 use crate::picks::called;
 use crate::shown::Shown;
 use bevy::prelude::*;
 use sim::{FRAMES_PER_SECOND, Phase, View};
 
 /// In the first round it stays this long, in seconds from the start of the match, to
-/// give people time to read. After that only until everyone can move.
+/// give people time to read, unless somebody comes near it. After that only until
+/// everyone can move.
 const FIRST_TIME: u32 = 2;
 
 /// More than these would be too much to read. The rest is a number.
 const MOST: usize = 4;
+
+/// Around the lines, between two of them, and how wide one can be.
+const PADDING: Vec2 = Vec2::new(22.0, 11.0);
+const GAP: f32 = 9.0;
+const WIDEST: f32 = 1100.0;
+/// The shape of the window that all sizes are for.
+const WINDOW: f32 = 1280.0 / 720.0;
 
 #[derive(Component)]
 pub struct Root;
@@ -22,8 +32,6 @@ pub struct Root;
 pub fn set_up(mut commands: Commands) {
     let row = Node {
         position_type: PositionType::Absolute,
-        // Right below the big words before a round, where nobody starts.
-        top: vh(76),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()
@@ -34,10 +42,16 @@ pub fn set_up(mut commands: Commands) {
 pub fn show(
     mut commands: Commands,
     session: Res<Session>,
-    root: Single<Entity, With<Root>>,
+    mut root: Single<(Entity, &mut Node), With<Root>>,
     mut last: Local<Vec<String>>,
 ) {
-    let new = describe(&session);
+    let place = session.stage.note_at();
+    let new = place.map_or(Vec::new(), |_| describe(&session));
+    let (root, node) = &mut *root;
+    if let Some(place) = place {
+        let (left, top) = (percent(100.0 * (place.x - 0.5)), percent(100.0 * place.y));
+        node.set_if_neq(Node { left, top, ..(**node).clone() });
+    }
     if new == *last {
         return;
     }
@@ -68,20 +82,53 @@ fn spawn(root: &mut ChildSpawnerCommands, names: &[String]) {
     let paper = Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
-        row_gap: px(9),
-        padding: UiRect::axes(px(22), px(11)),
+        row_gap: px(GAP),
+        padding: UiRect::axes(px(PADDING.x), px(PADDING.y)),
         border_radius: BorderRadius::all(px(8)),
         ..default()
     };
     root.spawn((paper, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.4)))).with_children(|paper| {
-        // Two next to each other, so that it stays short.
-        for two in names[..names.len().min(MOST)].chunks(2) {
-            spawn_fitting(paper, &two.join("  +  "), READ, 1100.0, LIT);
-        }
-        if names.len() > MOST {
-            spawn_letters(paper, &format!("and {} more", names.len() - MOST), SMALL, LIT);
+        for (line, high) in lines(names) {
+            spawn_fitting(paper, &line, high, WIDEST, LIT);
         }
     });
+}
+
+fn lines(names: &[String]) -> Vec<(String, f32)> {
+    // Two next to each other, so that it stays short.
+    let twos = names[..names.len().min(MOST)].chunks(2);
+    let mut lines: Vec<_> = twos.map(|two| (two.join("  +  "), READ)).collect();
+    if names.len() > MOST {
+        lines.push((format!("and {} more", names.len() - MOST), SMALL));
+    }
+    lines
+}
+
+/// How much of a screen of this shape it takes, as shares of the width and the height.
+pub fn size(session: &Session, aspect: f32) -> Vec2 {
+    share(&describe(session), aspect)
+}
+
+pub fn share(names: &[String], aspect: f32) -> Vec2 {
+    let size = measure(&lines(names));
+    // Everything in the menus grows with the window until one side is full.
+    size / Vec2::new(720.0 * aspect.max(WINDOW), 1280.0 / aspect.min(WINDOW))
+}
+
+/// The same for a window of 1280 to 720.
+fn measure(lines: &[(String, f32)]) -> Vec2 {
+    if lines.is_empty() {
+        return Vec2::ZERO;
+    }
+    let size = |(words, high): &(String, f32)| {
+        let wide = width(words, *high);
+        Vec2::new(wide.min(WIDEST), high * (WIDEST / wide).min(1.0) + GAP)
+    };
+    let all = lines
+        .iter()
+        .map(size)
+        .fold(Vec2::ZERO, |all, line| Vec2::new(all.x.max(line.x), all.y + line.y));
+    all - Vec2::Y * GAP + 2.0 * PADDING
 }
 
 #[cfg(test)]
@@ -107,6 +154,13 @@ mod tests {
                 let mut root_commands = commands.entity(root);
                 root_commands.despawn_children().with_children(|root| spawn(root, &all[..count]));
                 fits::check(&mut app, root, "modifiers");
+                // The big words look for a place with room for exactly this.
+                let world = app.world();
+                let paper = world.get::<Children>(root).unwrap()[0];
+                let real = world.get::<ComputedNode>(paper).unwrap().size();
+                let scale = world.resource::<UiScale>().0;
+                let thought = measure(&lines(&all[..count])) * scale;
+                assert!(real.distance(thought) < 4.0, "{real} instead of {thought}");
             }
         }
     }

@@ -229,9 +229,16 @@ const WIDEST: f32 = 0.80;
 /// How big the second line is, compared to the first one.
 const SMALLER: f32 = 0.42;
 
-/// The room that words take, as one box for each line. Where they stand is
-/// measured from the middle of the upper edge of the screen.
-pub fn boxes(words: &str, size: Vec2, down: f32) -> Vec<[Vec2; 2]> {
+/// From a place on the screen, as shares of its width and height from the upper left
+/// corner, to meters from the middle of its upper edge.
+pub fn from_top(place: Vec2, size: Vec2) -> Vec2 {
+    Vec2::new(place.x - 0.5, -place.y) * size
+}
+
+/// The room that words take, as one box for each line. `place` is the middle of the
+/// first one, like in `Entrance`, and the boxes are measured from the middle of the
+/// upper edge of the screen.
+pub fn boxes(words: &str, size: Vec2, place: Vec2) -> Vec<[Vec2; 2]> {
     let mut lines = words.lines().map(|line| lay_out(line).1);
     let Some(long) = lines.next() else { return Vec::new() };
     let unit = unit(size, long);
@@ -239,7 +246,7 @@ pub fn boxes(words: &str, size: Vec2, down: f32) -> Vec<[Vec2; 2]> {
         let half = Vec2::new(long + HIGH * LEAN, HIGH) * unit / 2.0;
         [at - half, at + half]
     };
-    let at = Vec2::NEG_Y * size.y * down;
+    let at = from_top(place, size);
     let second = lines.next().map(|short| {
         let (below, small) = second_line(unit, long, short);
         around(at + below, short, small)
@@ -266,8 +273,9 @@ pub struct Entrance {
     pub wait: f32,
     /// Somebody won, so the letters slam in.
     pub slams: bool,
-    /// How far down the screen their middle is, from 0 to 1.
-    pub down: f32,
+    /// Where on the screen their middle is, as shares of its width and height from the
+    /// upper left corner.
+    pub place: Vec2,
 }
 
 /// Words that come out of static or slam in, stand there, and break up again.
@@ -281,7 +289,7 @@ pub struct Sign {
     off: f32,
     entrance: Entrance,
     /// Where it stood before it began to move, and how long ago that was.
-    moves: Option<(f32, f32)>,
+    moves: Option<(Vec2, f32)>,
 }
 
 impl Sign {
@@ -303,43 +311,43 @@ impl Sign {
         }
     }
 
-    /// How far down the words are, if there are any right now.
-    pub fn stands_at(&self) -> Option<f32> {
-        let down = match self.moves {
-            None => self.entrance.down,
+    /// Where the words are, if there are any right now.
+    pub fn stands_at(&self) -> Option<Vec2> {
+        let place = match self.moves {
+            None => self.entrance.place,
             Some((from, since)) => {
                 let way = (since / GLIDES).min(1.0);
-                from + (self.entrance.down - from) * way * way * (3.0 - 2.0 * way)
+                from + (self.entrance.place - from) * way * way * (3.0 - 2.0 * way)
             }
         };
-        (self.age >= 0.0 && self.off <= LEAVES).then_some(down)
+        (self.age >= 0.0 && self.off <= LEAVES).then_some(place)
     }
 
     /// Before anybody has seen the words.
-    pub fn stand_at(&mut self, down: f32) {
-        self.entrance.down = down;
+    pub fn stand_at(&mut self, place: Vec2) {
+        self.entrance.place = place;
     }
 
     /// Goes softly to another place, once everybody has had the time to read.
-    pub fn glide_to(&mut self, down: f32) {
+    pub fn glide_to(&mut self, place: Vec2) {
         let rests = self.moves.is_none_or(|(_, since)| since > GLIDES + READS);
         if let Some(now) = self.stands_at().filter(|_| rests && self.age > READS)
-            && self.entrance.down != down
+            && self.entrance.place != place
         {
             self.moves = Some((now, 0.0));
-            self.entrance.down = down;
+            self.entrance.place = place;
         }
     }
 
     /// `top` is the middle of the upper edge of the screen, and `size` how big
     /// the screen is.
     pub fn paint(&self, painter: &mut Painter, top: Vec2, size: Vec2) {
-        let Some(down) = self.stands_at() else { return };
+        let Some(place) = self.stands_at() else { return };
         let mut lines = self.words.lines();
         let Some(first) = lines.next() else { return };
         let (letters, long) = lay_out(first);
         let slams = self.entrance.slams;
-        let at = top - Vec2::Y * size.y * down;
+        let at = top + from_top(place, size);
         let unit = unit(size, long);
         let line = Line { letters, long, at, unit, wait: 0.0, slams };
         self.paint_line(painter, &line);
@@ -689,7 +697,7 @@ mod tests {
     fn a_sign_comes_and_goes() {
         let ink = Colors { body: Ink(1.0, 0.5, 0.0, 1.0), blade: Ink(0.0, 0.2, 1.0, 1.0) };
         let mut sign = Sign::default();
-        let entrance = Entrance { wait: 0.2, slams: false, down: 0.5 };
+        let entrance = Entrance { wait: 0.2, slams: false, place: Vec2::splat(0.5) };
         let shows = |sign: &Sign| {
             let mut painter = Painter::default();
             sign.paint(&mut painter, Vec2::ZERO, Vec2::new(16.0, 9.0));

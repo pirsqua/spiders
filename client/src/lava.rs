@@ -91,16 +91,6 @@ impl Lava {
         })
     }
 
-    /// The place on its surface that's closest to somebody above it.
-    pub fn nearest(&self, at: Vec2) -> Option<Vec2> {
-        let above = self.lakes.iter().filter(|lake| at.y > lake.top);
-        let places = above.map(|lake| {
-            let [first, last] = lake.shores();
-            Vec2::new(at.x.clamp(first, last), lake.top)
-        });
-        places.min_by(|one, other| one.distance(at).total_cmp(&other.distance(at)))
-    }
-
     /// Its light on the rocks around it, which is always there.
     pub fn still_lights(&self) -> impl Iterator<Item = Light> + '_ {
         let ink = GLOW.deep().bright(0.50);

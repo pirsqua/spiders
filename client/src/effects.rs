@@ -1,7 +1,7 @@
 //! Paint, explosions, flashes and fireworks. They start when something happens in
 //! the match, live for a moment, and never flow back into the sim.
 
-use crate::glow::{Outside, Skin};
+use crate::glow::Skin;
 use crate::haze::Haze;
 use crate::lens::Lens;
 use crate::light::Light;
@@ -416,20 +416,26 @@ impl Effects {
         self.flashes.iter().map(Flash::light)
     }
 
-    /// The ones that reach a place, each with how strong it is there, from 0 to 1. Only
-    /// quick ones count: the long glow of a winner would hide who somebody is.
-    pub fn falling_on(&self, at: Vec2, walls: &Walls) -> impl Iterator<Item = (Light, f32)> {
-        let quick = self.flashes.iter().filter(|flash| flash.life < 0.5).map(Flash::light);
-        quick.filter_map(move |light| {
+    /// How much of that falls on a place, from 0 to 1. A spider that sees a
+    /// flash lights up with it. Only quick ones count: the long glow of a winner
+    /// would turn them pale.
+    pub fn falls_on(&self, at: Vec2, walls: &Walls) -> f32 {
+        let of = |light: Light| {
             let far = light.at.distance(at);
             let way = (at - light.at) / far.max(1.0e-3);
             if far >= light.reach || walls.distance(light.at, way, far) < far - 0.05 {
-                return None;
+                return 0.0;
             }
             let Ink(red, green, blue, _) = light.ink;
-            let strong = light.strength_at(far) * red.max(green).max(blue) * 0.22;
-            Some((light, strong.min(1.0)))
-        })
+            light.strength_at(far) * red.max(green).max(blue) * 0.22
+        };
+        self.flashes
+            .iter()
+            .filter(|flash| flash.life < 0.5)
+            .map(Flash::light)
+            .map(of)
+            .sum::<f32>()
+            .min(1.0)
     }
 
     /// What's behind the spiders: dust and paint on the walls.
@@ -550,7 +556,7 @@ fn paint_leg(painter: &mut Painter, leg: &Leg) {
     let gone = (left * 6.0).min(1.0);
     let [hip, ankle, foot] = leg.ends.map(|end| leg.at + towards(leg.angle).rotate(end) * gone);
     let power = 0.42 * (0.25 + 0.75 * left) * flicker;
-    let skin = Skin::new(leg.colors, power, Outside::default());
+    let skin = Skin::new(leg.colors, power);
     paint_limb(painter, [hip, leg.at, ankle, foot], [1.0; 2], &skin);
 }
 

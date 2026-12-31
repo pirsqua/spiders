@@ -4,7 +4,7 @@
 //! show: the sim knows a circle and a blade, and nothing else.
 
 use crate::blade::{Blade, paint_grip};
-use crate::glow::{KNEE_AT, Outside, Skin};
+use crate::glow::{KNEE_AT, Skin};
 use crate::heads::{HEADS, from_light, rounded};
 use crate::paint::{Ink, Painter, chance, side, towards};
 use crate::walls::Walls;
@@ -474,12 +474,7 @@ impl Body {
 
     /// The head, with the eyes cut out. The ink depends on how far a place is from the
     /// light in it, where 0 is right there and 1 is the rim, and on where it is in the world.
-    fn paint_head(
-        &self,
-        painter: &mut Painter,
-        spider: &SpiderView,
-        ink: impl Fn(f32, Vec2) -> Ink,
-    ) {
+    fn paint_head(&self, painter: &mut Painter, spider: &SpiderView, ink: impl Fn(f32) -> Ink) {
         let head = &HEADS[self.head];
         let place = |at: Vec2| self.place(spider, at.x * SMALL, at.y * SMALL);
         for piece in head.shell {
@@ -490,7 +485,7 @@ impl Body {
             painter.weave(rim.iter().chain(rim.first()).map(|corner| {
                 RINGS.map(|share| {
                     let at = middle.lerp(*corner, share);
-                    (place(at), ink(from_light(at), place(at)))
+                    (place(at), ink(from_light(at)))
                 })
             }));
         }
@@ -587,15 +582,8 @@ impl Body {
         }));
     }
 
-    /// `outside` is the light that falls on it.
-    pub fn paint(
-        &self,
-        painter: &mut Painter,
-        spider: &SpiderView,
-        colors: Colors,
-        outside: Outside,
-    ) {
-        let skin = Skin::new(colors, 1.0, outside);
+    pub fn paint(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
+        let skin = Skin::new(colors, 1.0);
         for i in (0..LEGS.len()).rev() {
             // Thinner towards the middle, so that they don't grow together.
             let thick = 1.0 - 0.07 * (i / 2) as f32;
@@ -603,13 +591,13 @@ impl Body {
         }
         self.blade.paint(painter, &spider.blade, colors.blade);
         paint_limb(painter, self.arm(spider), [STRONG, SHOULDERS], &skin);
-        self.paint_head(painter, spider, |out, at| skin.head(out, at));
+        self.paint_head(painter, spider, |out| skin.head(out));
     }
 
     /// What's left when it's down: a dead shell without its legs and its light.
     pub fn paint_down(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
         paint_grip(painter, &spider.blade, colors.blade, 0.25);
-        self.paint_head(painter, spider, |_, _| colors.body.bright(0.10));
+        self.paint_head(painter, spider, |_| colors.body.bright(0.10));
     }
 
     /// How fast the end of the blade moves.
@@ -654,7 +642,7 @@ pub fn paint_limb(painter: &mut Painter, joints: [Vec2; 4], [thick, start]: [f32
     // hip to 1 at the ankle.
     let row = |at: Vec2, along: Vec2, wide: [f32; 2], share: f32| {
         let across = along.perp() * thick / 2.0;
-        let ink = skin.leg(share, at);
+        let ink = skin.leg(share);
         [(at + across * wide[0], ink), (at - across * wide[1], ink)]
     };
     let thigh = (0..=6).map(|i| {
@@ -810,7 +798,7 @@ mod tests {
     fn a_leg_is_thin_in_between_and_its_knee_is_a_corner() {
         let joints = [Vec2::ZERO, Vec2::new(0.4, 0.5), Vec2::new(0.9, 0.1), Vec2::new(1.0, -0.5)];
         let colors = crate::looks::Looks::default().colors(0);
-        let skin = Skin::new(colors, 1.0, Outside::default());
+        let skin = Skin::new(colors, 1.0);
         let mut painter = Painter::default();
         paint_limb(&mut painter, joints, [1.0; 2], &skin);
         let corners: Vec<Vec2> = painter.corners.iter().map(|at| Vec2::new(at[0], at[1])).collect();

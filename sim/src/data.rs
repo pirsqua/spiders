@@ -337,43 +337,54 @@ pub struct HumFeel {
     /// How many half steps higher the short sword is, and the long one.
     pub short: f32,
     pub long: f32,
-    /// There are two tones, and the second is this many half steps above the first
-    /// and then out of tune by `beat` turns per second.
-    pub second: f32,
+    /// How far it drifts up and down by itself, in half steps.
     pub beat: f32,
-    /// How many half steps a swing goes up, and how many more in one direction than
-    /// with no direction at all.
+    /// How many half steps a swing goes up, and how many more while the blade comes
+    /// than while it goes.
     pub rise: f32,
     pub lean: f32,
     /// How far up its overtones reach, at rest and in the fastest swing.
     pub closed: f32,
     pub open: f32,
-    /// How much it sounds like a mouth that opens.
+    /// How much of it is electricity and not a motor.
+    pub buzz: f32,
+    /// How much air a swing moves.
+    pub air: f32,
+    /// Seconds from one woosh to the next while a blade goes around as fast as it can.
+    pub turn: f32,
+    /// How many half steps higher or lower each of them is, at random.
+    pub vary: f32,
+    /// How far the hum steps back between them, from 0 to 1.
+    pub pulse: f32,
+    // Nothing uses these anymore. They were for a hum without recordings, and the feel
+    // files in older replays still have them.
+    pub second: f32,
     pub vowel: f32,
-    /// How deep it flutters, and how often per second.
     pub growl: f32,
     pub flutter: f32,
-    /// How much air a fast swing cuts.
-    pub air: f32,
 }
 
 impl Default for HumFeel {
     fn default() -> Self {
         HumFeel {
             rest: -29.0,
-            note: 82.4,
+            note: 84.0,
             short: 5.0,
-            long: -7.0,
+            long: -5.0,
+            beat: 0.25,
+            rise: 1.0,
+            lean: 1.0,
+            closed: 420.0,
+            open: 760.0,
+            buzz: 0.6,
+            air: 0.6,
+            turn: 0.26,
+            vary: 2.5,
+            pulse: 0.6,
             second: 7.0,
-            beat: 0.6,
-            rise: 1.5,
-            lean: 0.7,
-            closed: 300.0,
-            open: 620.0,
             vowel: 0.0,
             growl: 0.1,
             flutter: 14.0,
-            air: 0.0,
         }
     }
 }
@@ -926,6 +937,10 @@ fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {
         ("growl", hum.growl, 0.0, 1.0),
         ("flutter", hum.flutter, 0.0, 100.0),
         ("air", hum.air, 0.0, 4.0),
+        ("buzz", hum.buzz, 0.0, 4.0),
+        ("turn", hum.turn, 0.05, 10.0),
+        ("vary", hum.vary, 0.0, 24.0),
+        ("pulse", hum.pulse, 0.0, 1.0),
     ];
     checks.into_iter().try_for_each(|(name, value, min, max)| {
         check_range(file, "sound.hum", name, value, min, max)

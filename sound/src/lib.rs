@@ -1,5 +1,5 @@
-//! Every sound of the game, made from scratch when it starts: no recordings,
-//! only sines, noise and filters.
+//! Every sound of the game. The swords are made of real recordings, and everything
+//! else from scratch when the game starts: sines, noise and filters.
 //!
 //! `bank` makes the sounds, `director` decides what a moment in a match sounds
 //! like, and `mixer` plays it all together. Nothing here can change a match, and
@@ -10,6 +10,7 @@ pub mod director;
 pub mod hum;
 pub mod loudness;
 pub mod mixer;
+pub mod recordings;
 pub mod speed;
 pub mod synth;
 pub mod wav;

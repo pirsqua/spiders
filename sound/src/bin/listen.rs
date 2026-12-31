@@ -5,6 +5,7 @@
 //! cargo run -p sound --release --bin listen -- fight fight.wav 7 20 short,regular,long
 //! cargo run -p sound --release --bin listen -- parts folder 7 20 short,regular,long
 //! cargo run -p sound --release --bin listen -- hum hum.wav regular
+//! cargo run -p sound --release --bin listen -- same same.wav regular
 //! cargo run -p sound --release --bin listen -- replay file.wav some.replay 0 10
 //! ```
 //!
@@ -34,8 +35,9 @@ fn main() {
         ["fight", file, seed, seconds, swords] => fight(file, seed, seconds, swords),
         ["parts", folder, seed, seconds, swords] => parts(folder, seed, seconds, swords),
         ["hum", file, sword] => hum(file, Sword::named(sword)),
+        ["same", file, sword] => same(file, Sword::named(sword)),
         ["replay", file, name, from, to] => replay(file, name, from, to),
-        _ => Err("Say tour, fight, parts, hum or replay, as at the top of listen.rs.".into()),
+        _ => Err("Say tour, fight, parts, hum, same or replay, as at the top of listen.rs.".into()),
     };
     if let Err(problem) = done {
         eprintln!("{problem}");
@@ -189,6 +191,16 @@ fn hum(file: &str, sword: Sword) -> Result<(), String> {
     }
     let moves = moves.into_iter().map(|(at, it)| ((at * 60.0) as usize, Order::Move(0, it)));
     write(Path::new(file), &mix(&Arc::new(Bank::new()), &feel, &(moves.collect(), 60 * 7)))
+}
+
+/// The very same swing eight times, one every 0.8 seconds. No two of them should sound
+/// the same.
+fn same(file: &str, sword: Sword) -> Result<(), String> {
+    let still = Motion { sword, is_on: true, ..Motion::default() };
+    let swing = |much: f32| Motion { swing: 0.9 * much, spin: much, ..still };
+    let moves = (0..8).flat_map(|i| bump(0.2 + 0.8 * i as f32, 0.36, swing));
+    let moves = moves.map(|(at, it)| ((at * 60.0) as usize, Order::Move(0, it))).collect();
+    write(Path::new(file), &mix(&Arc::new(Bank::new()), &feel()?, &(moves, 60 * 7)))
 }
 
 /// Seconds between two sounds in the tour.

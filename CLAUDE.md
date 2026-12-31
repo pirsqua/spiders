@@ -34,6 +34,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - How many round wins a match takes is in the match setup (`wins_needed`), and only what the opener picked counts online. Screen shake and flashes are the opposite: they're for one screen only (`client/src/comfort.rs`), so they never go into the setup, a replay or a packet. A new effect that lights up the room goes through `Effects::flash`, and one that shakes it through `Lens::hit`, so that both settings count for it (`DESIGN.md` section 10).
 - Nothing in a map hides a spider, a web or a blade, not even for a moment. The owner asked for that.
 - Don't use names, sprites, sounds, level layouts or text from SpiderHeck or any other game.
+- A new recording has to be CC0 from its own author, and goes into the list in `sound/recordings/SOURCES.md`.
 - After a milestone, report what works and what to look at. Whether the game feels good is the owner's call, so give them something to play before changing the feel in a big way.
 - Commit to `main`. The owner doesn't want branches until there's a big change to a big project.
 - Commits use the owner's name and the email already in this repo's history, for author and committer. The message says what changed and has no trailers or links.

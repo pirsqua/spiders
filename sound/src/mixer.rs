@@ -292,6 +292,8 @@ impl Limiter {
 pub struct Mixer {
     bank: Arc<Bank>,
     voices: Vec<Voice>,
+    /// Which twin of each sound came last.
+    last: Vec<(Sound, u32)>,
     movers: Vec<Mover>,
     together: Together,
     valley: Valley,
@@ -346,6 +348,7 @@ impl Mixer {
         Mixer {
             bank,
             voices: Vec::new(),
+            last: Vec::new(),
             movers: Vec::new(),
             together: Together { levels, crowd: 1.0, bend: 1.0, aside: 1.0 },
             valley: Valley::new(),
@@ -381,6 +384,18 @@ impl Mixer {
         if let Some(gain) = self.slow.filter(|_| !play.sound.is_menu()) {
             play.higher += SLOW;
             play.gain += gain;
+        }
+        // Never the same one twice in a row.
+        let twins = self.bank.twins(play.sound);
+        play.twin %= twins;
+        match self.last.iter_mut().find(|(sound, _)| *sound == play.sound) {
+            Some((_, last)) => {
+                if *last == play.twin {
+                    play.twin = (play.twin + 1) % twins;
+                }
+                *last = play.twin;
+            }
+            None => self.last.push((play.sound, play.twin)),
         }
         let alike = |voice: &&mut Voice| voice.play.sound == play.sound && voice.leaving.is_none();
         let mut same: Vec<&mut Voice> = self.voices.iter_mut().filter(alike).collect();

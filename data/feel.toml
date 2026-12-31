@@ -169,24 +169,25 @@ step_back   =  -9.0   # how far everything else steps back for a knockout
 step_aside  =  -8.0   # how far the hums step back for a clash or a hit
 behind_menu = -14.0   # how much softer the fight behind the menu is
 
-# What a blade hums like for as long as it's out. A swing makes it louder, brighter
-# and a bit higher: woom. Save this file while the game runs, and you hear it.
+# What a blade hums like for as long as it's out. It's made of real recordings: a
+# refrigerator, a microwave oven, the electricity in a room, and things that somebody
+# swung around. Every swing takes other ones, and the blade's real speed bends them:
+# woom. Save this file while the game runs, and you hear it.
 [sound.hum]
 rest    = -29.0  # how loud a blade is that doesn't move, in decibels like above
-note    =  82.4  # how deep the regular sword hums, in turns per second. 82.4 is a low E
+note    =  84.0  # how deep the regular sword hums, in turns per second
 short   =   5.0  # so many half steps higher is the short sword
-long    =  -7.0  # and the long one, lower
-second  =   7.0  # every blade has two tones, this many half steps apart. 7 sounds
-                 # calm and strong, 1 to 4 rough, 0 and 12 like a single tone
-beat    =   0.6  # and out of tune by this many turns per second, so it's never quite still
-rise    =   1.5  # half steps that the fastest swing goes up
-lean    =   0.7  # and how much more one way around than the other
-closed  = 300.0  # how far up its overtones reach at rest. Lower is duller
-open    = 620.0  # and in the fastest swing. Higher is sharper
-vowel   =   0.0  # how much it sounds like a mouth that opens, oo to ah. 0 is not at all: it sounds fake
-growl   =   0.1  # how much it flutters, from 0 to 1
-flutter =  14.0  # and how often per second
-air     =   0.0  # how much wind a fast swing makes. It hisses, so it's off
+long    =  -5.0  # and the long one, lower
+beat    =  0.25  # how far it drifts up and down by itself, in half steps
+rise    =   1.0  # half steps that the fastest swing goes up
+lean    =   1.0  # and how much higher it is while it comes than while it goes
+closed  = 420.0  # how far up its overtones reach at rest. Lower is duller
+open    = 760.0  # and in the fastest swing. Higher is sharper
+buzz    =   0.6  # how much of the electricity there is over the motors
+air     =   0.6  # how much air a swing moves
+turn    =  0.26  # seconds from one woosh to the next at full speed
+vary    =   2.5  # how many half steps higher or lower each woosh is, at random
+pulse   =   0.6  # how far the hum steps back between two of them, from 0 to 1
 
 # When somebody has won the match, the last knockout comes once more, in slow
 # motion and closer. Any button skips it. Like the camera, it's only a picture, so

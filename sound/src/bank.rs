@@ -1,4 +1,5 @@
-//! What every sound is made of.
+//! What every sound is made of. Blows of swords are put together from recordings, and
+//! everything else is made from tones and noise.
 //!
 //! Everything that has a note is in one key, A minor, and the four seats have
 //! four notes that make a chord. So when all of it happens at once, it's
@@ -7,6 +8,7 @@
 
 use crate::SECOND;
 use crate::loudness::loudest;
+use crate::recordings::{self, Reader, one_of};
 use crate::synth::{Filter, Noise, Saw, Turn, drive, fade, render, slide, swell};
 use sim::SoundFeel;
 
@@ -164,8 +166,10 @@ impl Sound {
             Sound::Jump
                 | Sound::Land
                 | Sound::Clash
+                | Sound::Ring(_)
                 | Sound::Scrape
                 | Sound::Hit
+                | Sound::Leap
                 | Sound::Firework
                 | Sound::Hiss
                 | Sound::Burnt
@@ -178,7 +182,7 @@ impl Sound {
         match self {
             Sound::Jump => jump(noise),
             Sound::Land => land(noise, hard),
-            Sound::Charged => charged(),
+            Sound::Charged => charged(noise),
             Sound::Leap => leap(noise, hard),
             Sound::Clash => clash(noise, hard),
             Sound::Ring(sword) => ring(noise, sword, hard),
@@ -231,138 +235,125 @@ fn land(mut noise: Noise, hard: f32) -> Vec<f32> {
     })
 }
 
+/// How much faster than it was recorded the electricity has to play for this note. It
+/// hums 60 times per second.
+fn humming(pitch: f32) -> f32 {
+    pitch / 60.0
+}
+
 /// A leap that's full: the hum locks in, with two soft low beats.
-fn charged() -> Vec<f32> {
-    let (mut one, mut two, mut dark) = (Saw::new(0.0), Saw::new(0.4), Filter::default());
+fn charged(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut buzz = Reader::anywhere(&all.buzz[0], &mut dice);
+    let mut motor = Reader::anywhere(&all.motors[1], &mut dice);
+    let mut dark = Filter::default();
     render(0.24, |t| {
         let beat = |at: f32| swell(t - at, 0.012) * fade(t - at - 0.012, 0.035);
         let beats = beat(0.0) + 0.8 * beat(0.085);
-        let buzz = one.next(note(-5.0)) + 0.8 * two.next(note(2.0) + 1.5);
-        dark.next(buzz, 260.0 + 900.0 * beats, 1.6).low * beats
+        let hum = buzz.next(humming(note(-5.0))) + motor.next(humming(note(-5.0)));
+        dark.next(hum, 260.0 + 700.0 * beats, 0.8).low * beats
     })
 }
 
-/// The blade snaps out and throws its owner forward: a punch, the hum torn open and
-/// falling by an octave, and a gust behind it.
-fn leap(mut noise: Noise, hard: f32) -> Vec<f32> {
-    let (mut gust, mut mouth, mut dark) = (Filter::default(), Filter::default(), Filter::default());
-    let (mut one, mut two, mut deep) = (Saw::new(0.0), Saw::new(0.3), Turn::default());
+/// The blade snaps out and throws its owner forward: a thump, the hum torn open and
+/// falling by an octave, and something heavy that swings past.
+fn leap(mut dice: Noise, hard: f32) -> Vec<f32> {
+    let all = recordings::all();
+    let mut thump = Reader::new(one_of(&all.thumps, &mut dice));
+    let mut gust = Reader::before_its_peak(one_of(&all.wooshes, &mut dice), 0.07, 0.6);
+    let mut buzz = Reader::anywhere(&all.buzz[0], &mut dice);
+    let mut motor = Reader::anywhere(&all.motors[0], &mut dice);
+    let (mut dark, mut dull) = (Filter::default(), Filter::default());
+    let heavy = 0.9 + 0.2 * dice.share();
     let long = 0.07 + 0.09 * hard;
     render(0.28 + 0.27 * hard, |t| {
         let open = swell(t, 0.025) * fade(t - 0.025, long);
-        let pitch = slide(note(3.0), note(-9.0), t, 0.09);
-        let buzz = one.next(pitch) + 0.8 * two.next(pitch * 1.498 + 1.0);
-        let body = dark.next(buzz, 220.0 + (700.0 + 1500.0 * hard) * open, 1.3).low;
-        let vowel = mouth.next(buzz, 280.0 + 520.0 * open, 4.0).band;
-        let punch = drive(deep.at(slide(240.0, 62.0, t, 0.030)).sin() * fade(t, 0.06), 2.5);
-        let air = noise.value();
-        let gust = gust.next(air, 450.0 + 1700.0 * hard * open, 1.0).band * open;
-        let all = 0.8 * (body + 0.9 * vowel) * fade(t, 1.3 * long) + 0.6 * punch + 1.0 * gust;
+        let speed = humming(slide(note(-5.0), note(-17.0), t, 0.09));
+        let hum = buzz.next(speed) + motor.next(speed);
+        let body = dark.next(hum, 220.0 + (500.0 + 700.0 * hard) * open, 0.8).low;
+        let gust = dull.next(gust.next(0.6), 900.0, 0.7).low;
+        let all = 1.2 * body * fade(t, 1.3 * long) + 0.7 * thump.next(heavy) + 1.1 * gust;
         drive(all * swell(t, 0.002), 1.3)
     })
 }
 
-/// Two blades meet. A thump gives it weight, both hums tear and flutter, and sparks
-/// sizzle on top. Between those two there's little on purpose: loud tones around a
-/// thousand turns per second are what makes a blow sound like a tin can.
-fn clash(noise: Noise, hard: f32) -> Vec<f32> {
-    let mut air = noise.clone();
-    let mut spit = Crackle::new(noise);
-    let (mut spark, mut crack, mut dark, mut chest) =
-        (Filter::default(), Filter::default(), Filter::default(), Filter::default());
-    let (mut deep, mut flutter) = (Turn::default(), Turn::default());
-    let (mut one, mut two) = (Saw::new(0.0), Saw::new(0.35));
-    let long = 0.055 + 0.085 * hard;
-    render(0.20 + 0.32 * hard, |t| {
-        let hiss = air.value();
-        let crack = crack.next(hiss, 1500.0, 0.6).low * fade(t, 0.005 + 0.004 * hard);
-        let deep = deep.at(slide(420.0, 96.0, t, 0.026)).sin() * fade(t, 0.035 + 0.025 * hard);
-        let thump = drive(deep, 2.0 + 2.0 * hard);
-        // The two hums, a half step off, tear at each other.
-        let shake = 0.62 + 0.38 * flutter.at(slide(58.0, 24.0, t, 0.12)).sin();
-        let buzz = one.next(note(-12.0)) + one_off(&mut two);
-        let torn = dark.next(buzz, slide(700.0 + 1500.0 * hard, 260.0, t, 0.07), 1.0).low;
-        let torn = torn + 1.3 * chest.next(buzz, 330.0, 2.0).band;
-        let torn = torn * shake * fade(t, long);
-        let sizzle = spark.next(hiss, slide(5200.0, 3300.0, t, 0.10), 1.1).band;
-        let sizzle = sizzle * (0.45 + 0.55 * shake) * fade(t, 0.35 * long + 0.05 * hard);
-        let spits = spit.next(420.0 * hard * fade(t, 0.09));
-        let all = 1.3 * crack + 0.42 * thump + 1.0 * torn;
-        drive(all, 1.4 + 0.8 * hard) + (0.9 + 1.3 * hard) * sizzle + 2.4 * hard * spits
+/// Two blades meet. Something heavy lands, metal rings under it, and the electricity of
+/// both blades tears. Which recordings those are, and how fast they play, is another
+/// matter each time.
+fn clash(mut dice: Noise, hard: f32) -> Vec<f32> {
+    let all = recordings::all();
+    let mut thump = Reader::new(one_of(&all.thumps, &mut dice));
+    let mut steel = Reader::new(one_of(&all.steel, &mut dice));
+    let mut zap = Reader::new(one_of(&all.zaps, &mut dice));
+    let mut torn = Reader::anywhere(&all.buzz[0], &mut dice);
+    let (heavy, high, quick) =
+        (0.75 + 0.3 * dice.share(), 0.55 + 0.25 * dice.share(), 0.6 + 0.35 * dice.share());
+    let (mut soft, mut spark, mut dark) = (Filter::default(), Filter::default(), Filter::default());
+    let long = 0.06 + 0.10 * hard;
+    render(0.24 + 0.40 * hard, |t| {
+        let body = thump.next(heavy) * fade(t, 0.10 + 0.10 * hard);
+        let ring = soft.next(steel.next(high), 900.0, 0.7).low * fade(t, 0.8 * long);
+        let zap = zap.next(quick) * swell(t, 0.002) * fade(t, 0.5 * long);
+        let zap = spark.next(zap, slide(1100.0 + 1500.0 * hard, 700.0, t, 0.06), 0.7).low;
+        // The hum jumps up and falls back.
+        let hum = torn.next(humming(slide(230.0, 120.0, t, 0.05)));
+        let hum = dark.next(hum, slide(1300.0, 380.0, t, 0.08), 0.8).low * fade(t, long);
+        drive(1.0 * body + 0.45 * ring + 0.9 * zap + 1.3 * hum, 1.2 + 0.6 * hard)
     })
 }
 
-/// The second hum in a clash: a fifth and a bit above the first.
-fn one_off(saw: &mut Saw) -> f32 {
-    0.9 * saw.next(note(-12.0) * 1.543)
-}
-
-/// How the tones of a heavy metal bar lie above its lowest one. It isn't a scale, and
-/// that's why it sounds like metal. The high ones are weak and short, or it tinkles.
-const STEEL: [(f32, f32, f32); 5] = [
-    // How high, how loud, and how long it lasts.
-    (0.5, 0.55, 1.1),
-    (1.0, 1.0, 1.0),
-    (1.504, 0.60, 0.8),
-    (2.756, 0.22, 0.40),
-    (4.07, 0.08, 0.25),
-];
-
-/// What stays in a blade after a blow. It's low, it flutters, and it's soon gone.
-fn ring(mut noise: Noise, sword: Sword, hard: f32) -> Vec<f32> {
+/// What stays in a blade after a blow: its hum, shaken up, and a bit of the metal. The
+/// longer the sword, the lower.
+fn ring(mut dice: Noise, sword: Sword, hard: f32) -> Vec<f32> {
     let life = match sword {
         Sword::Short => 0.09,
         Sword::Regular => 0.13,
         Sword::Long => 0.18,
     } * (0.45 + 0.55 * hard);
-    let tones: Vec<_> = STEEL
-        .iter()
-        .map(|(high, loud, long)| {
-            // A harder blow wakes up the high tones.
-            let loud = loud * (0.25 + 0.75 * hard).powf((high - 1.0) * 0.45);
-            (sword.ring() * high, loud, life * long, noise.share())
-        })
-        .collect();
-    let mut flutter = Turn::default();
+    let all = recordings::all();
+    let mut steel = Reader::new(one_of(&all.steel, &mut dice));
+    let mut hum = Reader::anywhere(one_of(&all.motors, &mut dice), &mut dice);
+    let (mut soft, mut dark, mut flutter) = (Filter::default(), Filter::default(), Turn::default());
+    // The recorded metal rings at about 400.
+    let high = sword.ring() / 400.0 * (0.95 + 0.1 * dice.share());
     render(life * 5.0, |t| {
-        let tone = |(pitch, loud, life, start): &(f32, f32, f32, f32)| {
-            let turn = std::f32::consts::TAU * (pitch * t + start);
-            let other = std::f32::consts::TAU * ((pitch * 1.006 + 1.5) * t + start * 0.7);
-            loud * (turn.sin() + 0.8 * other.sin()) * fade(t, *life)
-        };
         let shake = 0.7 + 0.3 * flutter.at(slide(34.0, 14.0, t, life)).sin();
-        drive(tones.iter().map(tone).sum::<f32>() * shake * swell(t, 0.004), 1.5)
+        let steel = soft.next(steel.next(high), 800.0, 0.7).low;
+        let hum = dark.next(hum.next(humming(sword.ring() / 2.0)), 700.0, 0.7).low;
+        drive((0.6 * steel + hum) * shake * fade(t, life) * swell(t, 0.004), 1.3)
     })
 }
 
-/// Locked blades grind: a short angry buzz with a few sparks. It comes 7 times a
-/// second, so it's short.
-fn scrape(mut noise: Noise) -> Vec<f32> {
-    let (mut steel, mut dark, mut teeth) = (Filter::default(), Filter::default(), Turn::default());
-    let (mut one, mut two) = (Saw::new(noise.share()), Saw::new(noise.share()));
+/// Locked blades grind: a short angry buzz. It comes 7 times a second, so it's short.
+fn scrape(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut zap = Reader::new(one_of(&all.zaps, &mut dice));
+    let mut buzz = Reader::anywhere(&all.buzz[0], &mut dice);
+    let (mut dark, mut dull) = (Filter::default(), Filter::default());
+    let speed = 0.55 + 0.25 * dice.share();
     render(0.15, |t| {
-        let teeth = 0.55 + 0.45 * teeth.at(62.0).sin();
-        let buzz = one.next(note(-12.0)) + one_off(&mut two);
-        let grind = dark.next(buzz, 520.0, 1.8).band * fade(t, 0.05);
-        let sparks = steel.next(noise.value(), 3600.0, 1.2).band * fade(t, 0.024);
-        (1.5 * grind + 0.45 * sparks) * teeth * swell(t, 0.006)
+        let zap = dark.next(zap.next(speed), 900.0, 0.7).low * fade(t, 0.035);
+        let buzz = dull.next(buzz.next(humming(150.0)), 700.0, 0.8).low * fade(t, 0.05);
+        (0.8 * zap + 1.2 * buzz) * swell(t, 0.006)
     })
 }
 
-/// A blade that gets through: a punch in the chest, a zap that falls, and something
-/// that tears.
-fn hit(mut noise: Noise) -> Vec<f32> {
-    let (mut tear, mut dark, mut deep) = (Filter::default(), Filter::default(), Turn::default());
-    let (mut one, mut two, mut flutter) = (Saw::new(0.0), Saw::new(0.5), Turn::default());
-    render(0.36, |t| {
-        let punch = drive(deep.at(slide(340.0, 78.0, t, 0.030)).sin() * fade(t, 0.060), 3.0);
-        let pitch = slide(520.0, 82.0, t, 0.045);
-        let buzz = one.next(pitch) + 0.8 * two.next(pitch * 1.41);
-        let shake = 0.65 + 0.35 * flutter.at(slide(70.0, 30.0, t, 0.08)).sin();
-        let zap = dark.next(buzz, slide(3200.0, 320.0, t, 0.05), 1.3).low * shake;
-        let tear = tear.next(noise.value(), slide(4200.0, 700.0, t, 0.05), 0.9).band;
-        let all = 0.24 * punch + 1.0 * zap * fade(t, 0.085) + 1.6 * tear * fade(t, 0.055);
-        drive(all, 1.8)
+/// A blade that gets through: a punch in the chest, and electricity that falls.
+fn hit(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut thump = Reader::new(one_of(&all.thumps, &mut dice));
+    let mut other = Reader::new(one_of(&all.thumps, &mut dice));
+    let mut zap = Reader::new(one_of(&all.zaps, &mut dice));
+    let mut torn = Reader::anywhere(&all.buzz[0], &mut dice);
+    let (heavy, quick) = (0.62 + 0.2 * dice.share(), 0.55 + 0.25 * dice.share());
+    let (mut spark, mut dark) = (Filter::default(), Filter::default());
+    render(0.48, |t| {
+        let body = (thump.next(heavy) + 0.7 * other.next(1.3 * heavy)) * fade(t, 0.16);
+        let zap = zap.next(quick * (0.6 + 0.4 * fade(t, 0.10))) * swell(t, 0.002);
+        let zap = spark.next(zap, slide(2000.0, 500.0, t, 0.05), 0.7).low * fade(t, 0.07);
+        let hum = torn.next(humming(slide(300.0, 70.0, t, 0.06)));
+        let hum = dark.next(hum, slide(1500.0, 300.0, t, 0.07), 0.8).low * fade(t, 0.12);
+        drive(1.1 * body + 0.9 * zap + 1.2 * hum, 1.6)
     })
 }
 
@@ -538,6 +529,8 @@ const STRENGTHS: [f32; 4] = [0.1, 0.4, 0.7, 1.0];
 /// Each of those comes in a few that aren't quite the same, because the very same
 /// sound twice in a row is what gives a machine away.
 const TWINS: u32 = 3;
+/// And in more of them if it's made of recordings, where every one is another mixture.
+const MIXTURES: u32 = 7;
 
 struct Family {
     /// By strength, and then the twins.
@@ -560,11 +553,20 @@ impl Bank {
     /// The version that fits, from 0 (as soft as it gets) to 1. `twin` is any
     /// number.
     pub fn get(&self, sound: Sound, hard: f32, twin: u32) -> &[f32] {
-        let place = Sound::ALL.iter().position(|it| *it == sound).unwrap_or(0);
-        let versions = &self.families[place].versions;
+        let versions = self.versions(sound);
         let last = (versions.len() - 1) as f32;
         let twins = &versions[(hard.clamp(0.0, 1.0) * last).round() as usize];
         &twins[twin as usize % twins.len()]
+    }
+
+    /// How many twins it comes in.
+    pub fn twins(&self, sound: Sound) -> u32 {
+        self.versions(sound)[0].len() as u32
+    }
+
+    fn versions(&self, sound: Sound) -> &[Vec<Vec<f32>>] {
+        let place = Sound::ALL.iter().position(|it| *it == sound).unwrap_or(0);
+        &self.families[place].versions
     }
 }
 
@@ -576,7 +578,12 @@ impl Default for Bank {
 
 fn family(place: usize, sound: Sound) -> Family {
     let strengths = if sound.has_strengths() { &STRENGTHS[..] } else { &STRENGTHS[3..] };
-    let twins = if sound.has_note() && !matches!(sound, Sound::Knockout) { 1 } else { TWINS };
+    let twins = match sound {
+        Sound::Clash | Sound::Ring(_) | Sound::Scrape | Sound::Hit | Sound::Leap => MIXTURES,
+        Sound::Knockout => TWINS,
+        _ if sound.has_note() => 1,
+        _ => TWINS,
+    };
     let versions = strengths.iter().map(|hard| {
         let make = |twin| {
             let mut made = sound.make(*hard, 1 + place as u32 * 100 + twin * 7);

@@ -162,10 +162,18 @@ fn everyone_may_have_their_own_loudness() {
     assert!(error.line.is_some() && error.message.contains("knockuot"), "{error}");
     assert!(with_change("feel.toml", "knockout    =   0.0", "knockout = 90.0").is_err());
 
-    let other = with_change("feel.toml", "growl   = ", "growl = 0.2 #").unwrap();
+    let other = with_change("feel.toml", "pulse   = ", "pulse = 0.2 #").unwrap();
     assert_ne!(other.sound.hum, data.sound.hum);
     assert_eq!(other.hash(), data.hash());
-    assert!(with_change("feel.toml", "growl   = ", "growl = 9.0 #").is_err());
+    assert!(with_change("feel.toml", "pulse   = ", "pulse = 9.0 #").is_err());
+}
+
+/// The hum was made in code once, and replays from then still have its values.
+#[test]
+fn feel_files_from_when_the_hum_had_no_recordings_still_work() {
+    let old = "second = 7.0\nvowel = 0.0\ngrowl = 0.1\nflutter = 14.0\nbuzz   ";
+    let data = with_change("feel.toml", "buzz   ", old).unwrap();
+    assert_eq!(data.hash(), GameData::from_files(&real_files()).unwrap().hash());
 }
 
 /// Webs made a sound once, and replays from then still say how loud it was.

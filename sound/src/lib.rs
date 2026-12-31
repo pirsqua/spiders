@@ -7,6 +7,7 @@
 
 pub mod bank;
 pub mod director;
+pub mod hum;
 pub mod loudness;
 pub mod mixer;
 pub mod speed;

@@ -21,6 +21,24 @@ impl Ears {
     fn side(&self, x: f32) -> f32 {
         (0.75 * (x - self.middle) / self.half.max(1.0)).clamp(-0.75, 0.75)
     }
+
+    /// The more of the map is in the picture, the softer the blades hum, in decibels.
+    fn far(&self) -> f32 {
+        -6.0 * between(self.half, 14.0, 50.0)
+    }
+}
+
+/// How fast the tip has to go around before it's a swing, in meters per second.
+const SLOWEST_SWING: f32 = 3.0;
+
+/// And how fast it can go with each sword. Beyond that it only gets faster, not
+/// louder.
+fn fastest(sword: Sword) -> f32 {
+    match sword {
+        Sword::Short => 150.0,
+        Sword::Regular => 80.0,
+        Sword::Long => 60.0,
+    }
 }
 
 /// Blades that touch again within this many frames are still at it.
@@ -133,13 +151,18 @@ impl Director {
         orders.extend(self.bubble(view, frames, ears).map(Order::Play));
         for (i, (memory, spider)) in self.memories.iter_mut().zip(&view.spiders).enumerate() {
             let tip = spider.blade.tip - spider.at;
-            let moved = (tip - std::mem::replace(&mut memory.tip, tip)).length();
+            let before = std::mem::replace(&mut memory.tip, tip);
+            let moved = (tip - before).length();
             let sword = sword(view, swords, i);
             let mut motion = Motion { sword, side: ears.side(spider.at.x), ..Motion::default() };
+            motion.is_on = !spider.limp;
+            motion.is_out = spider.limp;
+            motion.far = ears.far();
             if !spider.limp {
                 // How fast the tip goes around, not how fast it's carried along.
                 let speed = moved * sim::FRAMES_PER_SECOND as f32 / frames as f32;
-                motion.swing = between(speed, 18.0, 110.0);
+                motion.swing = between(speed, SLOWEST_SWING, fastest(sword));
+                motion.spin = motion.swing * (before.x * tip.y - before.y * tip.x).signum();
                 motion.rush = between(spider.velocity.length(), 13.0, 44.0);
                 motion.charge = spider.blade.charge;
             }
@@ -218,7 +241,7 @@ impl Director {
                 }
                 let side = ears.side(at.x);
                 let hard = (speed / 150.0).min(1.0).powf(0.6);
-                let gain = -11.0 * (1.0 - hard);
+                let gain = -8.0 * (1.0 - hard);
                 if is_locked {
                     let gain = gain * 0.5 - 7.0;
                     return vec![

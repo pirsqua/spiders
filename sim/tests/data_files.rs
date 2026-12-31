@@ -161,6 +161,19 @@ fn everyone_may_have_their_own_loudness() {
     let error = with_change("feel.toml", "knockout ", "knockuot ").unwrap_err();
     assert!(error.line.is_some() && error.message.contains("knockuot"), "{error}");
     assert!(with_change("feel.toml", "knockout    =   0.0", "knockout = 90.0").is_err());
+
+    let other = with_change("feel.toml", "growl   = ", "growl = 0.2 #").unwrap();
+    assert_ne!(other.sound.hum, data.sound.hum);
+    assert_eq!(other.hash(), data.hash());
+    assert!(with_change("feel.toml", "growl   = ", "growl = 9.0 #").is_err());
+}
+
+/// Webs made a sound once, and replays from then still say how loud it was.
+#[test]
+fn feel_files_from_when_webs_made_a_sound_still_work() {
+    let old = "web = -12.0\nweb_miss = -18.0\nweb_release = -21.0\njump ";
+    let data = with_change("feel.toml", "jump  ", old).unwrap();
+    assert_eq!(data.hash(), GameData::from_files(&real_files()).unwrap().hash());
 }
 
 #[test]

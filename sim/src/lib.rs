@@ -29,8 +29,8 @@ mod world;
 
 pub use data::{
     AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel, Floor,
-    GameData, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool, REGULAR_SWORD, RoundRules, Solid,
-    SoundFeel, SpiderType, Tunnel, WeaponKind, WeaponType, WebFeel,
+    GameData, HumFeel, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool, REGULAR_SWORD, RoundRules,
+    Solid, SoundFeel, SpiderType, Tunnel, WeaponKind, WeaponType, WebFeel,
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};

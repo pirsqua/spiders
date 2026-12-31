@@ -268,7 +268,9 @@ pub struct SoundFeel {
     pub bubbles: f32,
     pub wind: f32,
     pub step_back: f32,
+    pub step_aside: f32,
     pub behind_menu: f32,
+    pub hum: HumFeel,
     // Webs are silent. These three are only here because the feel files in older
     // replays still have them.
     pub web: f32,
@@ -282,14 +284,14 @@ impl Default for SoundFeel {
         SoundFeel {
             knockout: 0.0,
             fall: -4.0,
-            hit: -4.0,
-            clash: -5.0,
-            ring: -10.0,
+            hit: -3.0,
+            clash: -2.0,
+            ring: -12.0,
             scrape: -13.0,
-            swing: -8.0,
-            leap: -9.5,
-            charge: -21.0,
-            charged: -13.5,
+            swing: -9.0,
+            leap: -7.0,
+            charge: -16.0,
+            charged: -14.0,
             jump: -15.0,
             land: -12.0,
             rush: -25.0,
@@ -306,10 +308,64 @@ impl Default for SoundFeel {
             bubbles: -24.0,
             wind: -34.0,
             step_back: -9.0,
+            step_aside: -8.0,
             behind_menu: -14.0,
+            hum: HumFeel::default(),
             web: -60.0,
             web_miss: -60.0,
             web_release: -60.0,
+        }
+    }
+}
+
+/// What a blade hums like. Only the client uses it.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct HumFeel {
+    /// How loud it is while the blade is still, in decibels like the others.
+    pub rest: f32,
+    /// How deep the regular sword hums at rest, in turns per second.
+    pub note: f32,
+    /// How many half steps higher the short sword is, and the long one.
+    pub short: f32,
+    pub long: f32,
+    /// There are two tones, and the second is this many half steps above the first
+    /// and then out of tune by `beat` turns per second.
+    pub second: f32,
+    pub beat: f32,
+    /// How many half steps a swing goes up, and how many more in one direction than
+    /// with no direction at all.
+    pub rise: f32,
+    pub lean: f32,
+    /// How far up its overtones reach, at rest and in the fastest swing.
+    pub closed: f32,
+    pub open: f32,
+    /// How much it sounds like a mouth that opens.
+    pub vowel: f32,
+    /// How deep it flutters, and how often per second.
+    pub growl: f32,
+    pub flutter: f32,
+    /// How much air a fast swing cuts.
+    pub air: f32,
+}
+
+impl Default for HumFeel {
+    fn default() -> Self {
+        HumFeel {
+            rest: -23.0,
+            note: 82.4,
+            short: 5.0,
+            long: -7.0,
+            second: 7.0,
+            beat: 0.6,
+            rise: 2.5,
+            lean: 0.7,
+            closed: 330.0,
+            open: 1700.0,
+            vowel: 0.6,
+            growl: 0.15,
+            flutter: 14.0,
+            air: 0.2,
         }
     }
 }
@@ -830,12 +886,33 @@ fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {
         ("bubbles", sound.bubbles),
         ("wind", sound.wind),
         ("step_back", sound.step_back),
+        ("step_aside", sound.step_aside),
         ("behind_menu", sound.behind_menu),
     ];
     // More than 12 would only push everything else down.
-    checks
-        .into_iter()
-        .try_for_each(|(name, value)| check_range(file, "sound", name, value, -60.0, 12.0))
+    for (name, value) in checks {
+        check_range(file, "sound", name, value, -60.0, 12.0)?;
+    }
+    let hum = &sound.hum;
+    let checks = [
+        ("rest", hum.rest, -60.0, 12.0),
+        ("note", hum.note, 20.0, 1_000.0),
+        ("short", hum.short, -24.0, 24.0),
+        ("long", hum.long, -24.0, 24.0),
+        ("second", hum.second, -24.0, 24.0),
+        ("beat", hum.beat, -50.0, 50.0),
+        ("rise", hum.rise, -24.0, 24.0),
+        ("lean", hum.lean, -12.0, 12.0),
+        ("closed", hum.closed, 20.0, 20_000.0),
+        ("open", hum.open, 20.0, 20_000.0),
+        ("vowel", hum.vowel, 0.0, 4.0),
+        ("growl", hum.growl, 0.0, 1.0),
+        ("flutter", hum.flutter, 0.0, 100.0),
+        ("air", hum.air, 0.0, 4.0),
+    ];
+    checks.into_iter().try_for_each(|(name, value, min, max)| {
+        check_range(file, "sound.hum", name, value, min, max)
+    })
 }
 
 fn check_last_knockout(file: &str, feel: &LastKnockoutFeel) -> Result<(), DataError> {

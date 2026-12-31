@@ -4,6 +4,8 @@
 //! cargo run -p sound --release --bin listen -- tour tour.wav
 //! cargo run -p sound --release --bin listen -- fight fight.wav 7 20 short,regular,long
 //! cargo run -p sound --release --bin listen -- parts folder 7 20 short,regular,long
+//! cargo run -p sound --release --bin listen -- hum hum.wav regular
+//! cargo run -p sound --release --bin listen -- replay file.wav some.replay 0 10
 //! ```
 //!
 //! `tour` plays one sound after another and prints when each one comes. `fight`
@@ -13,7 +15,7 @@
 
 use harness::bots::Bot;
 use harness::data;
-use sim::{MatchConfig, Mode, PlayerSetup, Sim, SoundFeel};
+use sim::{MatchConfig, Mode, Playback, PlayerSetup, Replay, Sim, SoundFeel};
 use sound::bank::{Bank, SEATS, Sound, Sword};
 use sound::director::{Director, ears_without_camera};
 use sound::mixer::{Mixer, Motion, Order, Play};
@@ -31,7 +33,9 @@ fn main() {
         ["tour", file] => tour(file),
         ["fight", file, seed, seconds, swords] => fight(file, seed, seconds, swords),
         ["parts", folder, seed, seconds, swords] => parts(folder, seed, seconds, swords),
-        _ => Err("Say tour, fight or parts, as at the top of listen.rs.".into()),
+        ["hum", file, sword] => hum(file, Sword::named(sword)),
+        ["replay", file, name, from, to] => replay(file, name, from, to),
+        _ => Err("Say tour, fight, parts, hum or replay, as at the top of listen.rs.".into()),
     };
     if let Err(problem) = done {
         eprintln!("{problem}");
@@ -107,6 +111,28 @@ fn fight(file: &str, seed: &str, seconds: &str, swords: &str) -> Result<(), Stri
     write(Path::new(file), &mix(&Arc::new(Bank::new()), &feel()?, &score))
 }
 
+/// What a replay sounds like between two seconds, with today's sounds.
+fn replay(file: &str, replay: &str, from: &str, to: &str) -> Result<(), String> {
+    let bytes = std::fs::read(replay).map_err(|error| format!("{replay}: {error}"))?;
+    let replay = Replay::from_bytes(&bytes).map_err(|error| error.to_string())?;
+    let mut playback = Playback::new(replay).map_err(|error| error.to_string())?;
+    let second = |text: &str| text.parse::<f32>().map_err(|_| format!("{text} isn't a number."));
+    let (from, to) = (second(from)?, second(to)?);
+    let mut director = Director::default();
+    let mut orders = Vec::new();
+    let mut frame = 0;
+    while (frame as f32) < to * 60.0 && playback.step() {
+        let sim = playback.sim();
+        let view = sim.view();
+        let ears = ears_without_camera(&view.spiders);
+        let new = director.hear(sim.events(), &view, sim.swords(), ears);
+        orders.extend(new.into_iter().map(|order| (frame, order)));
+        frame += 1;
+    }
+    let sound = mix(&Arc::new(Bank::new()), &feel()?, &(orders, frame));
+    write(Path::new(file), &sound[((from * 60.0) as usize * FRAME).min(sound.len())..])
+}
+
 /// Every sound by itself, and every moment of a fight with and without the rest.
 fn parts(folder: &str, seed: &str, seconds: &str, swords: &str) -> Result<(), String> {
     let folder = Path::new(folder);
@@ -134,7 +160,33 @@ fn parts(folder: &str, seed: &str, seconds: &str, swords: &str) -> Result<(), St
         let at = *frame as f32 / 60.0;
         list += &format!("{i}\t{at:.4}\t{:?}\t{:.2}\t{:.1}\n", play.sound, play.hard, play.gain);
     }
+    let mut moves = String::new();
+    for (frame, order) in &score.0 {
+        let Order::Move(i, it) = order else { continue };
+        moves += &format!("{frame}\t{i}\t{:.3}\t{:.3}\t{:.3}\n", it.swing, it.spin, it.charge);
+    }
+    std::fs::write(folder.join("moves.tsv"), moves).map_err(|error| error.to_string())?;
     std::fs::write(folder.join("plays.tsv"), list).map_err(|error| error.to_string())
+}
+
+/// One blade by itself: 1.5 seconds at rest, a slow swing, a fast one, and from 3.5
+/// seconds on back and forth.
+fn hum(file: &str, sword: Sword) -> Result<(), String> {
+    let feel = SoundFeel { wind: -60.0, ..feel()? };
+    let half_turn = [0.14, 0.28, 0.58][sword as usize];
+    let swing = |begin: f32, seconds: f32, most: f32, way: f32| {
+        let still = Motion { sword, is_on: true, ..Motion::default() };
+        bump(begin, seconds, move |much| Motion { swing: most * much, spin: way * much, ..still })
+    };
+    let mut moves = swing(0.0, 0.1, 0.0, 1.0);
+    moves.extend(swing(1.5, 0.8, 0.4, 1.0));
+    moves.extend(swing(2.6, half_turn, 1.0, 1.0));
+    for i in 0..4 {
+        let way = if i % 2 == 0 { 1.0 } else { -1.0 };
+        moves.extend(swing(3.5 + i as f32 * (half_turn + 0.05), half_turn, 1.0, way));
+    }
+    let moves = moves.into_iter().map(|(at, it)| ((at * 60.0) as usize, Order::Move(0, it)));
+    write(Path::new(file), &mix(&Arc::new(Bank::new()), &feel, &(moves.collect(), 60 * 7)))
 }
 
 /// Seconds between two sounds in the tour.
@@ -171,10 +223,10 @@ fn tour(file: &str) -> Result<(), String> {
     let mut moves: Vec<(f32, Motion)> = Vec::new();
     let begin = part("Air rushing past a fast spider", &[], 1.3);
     moves.extend(bump(begin, 1.3, |much| Motion { rush: much, ..Motion::default() }));
+    let humming = Motion { is_on: true, ..Motion::default() };
     for (sword, name) in Sword::ALL.into_iter().zip(["short", "regular", "extra long"]) {
         let begin = part(&format!("Swing, {name} sword: slow, fast"), &[], 1.5);
-        let swing =
-            |most: f32| move |much| Motion { sword, swing: most * much, ..Motion::default() };
+        let swing = |most: f32| move |much| Motion { sword, swing: most * much, ..humming };
         // How long a real swing takes: about as long as half a turn, and a bit.
         let long = [0.20, 0.38, 0.65][sword as usize];
         moves.extend(bump(begin, long * 1.3, swing(0.35)));
@@ -205,7 +257,7 @@ fn tour(file: &str) -> Result<(), String> {
     );
     moves.extend((0..60).map(|i| {
         let charge = (i as f32 / 36.0).min(1.0);
-        (begin + i as f32 / 60.0, Motion { charge, ..Motion::default() })
+        (begin + i as f32 / 60.0, Motion { charge, ..humming })
     }));
     moves.push((begin + 1.0, Motion::default()));
     part("Hit", &[(0.0, new(Sound::Hit)), (0.5, Play { twin: 1, ..new(Sound::Hit) })], 0.9);

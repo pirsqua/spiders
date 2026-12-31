@@ -4,6 +4,7 @@
 //! a file. The same calls always give the same result.
 
 use crate::bank::{Bank, REFERENCE, Sound, Sword};
+use crate::hum::{Hum, Levels};
 use crate::synth::{Filter, Noise, Turn};
 use crate::{SECOND, decibels};
 use sim::SoundFeel;
@@ -34,12 +35,20 @@ impl Play {
     }
 }
 
-/// What one spider sounds like all the time, for as long as it moves.
+/// What one spider sounds like all the time: its blade, and the air around it.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Motion {
     pub sword: Sword,
-    /// How hard the blade cuts through the air, from 0 to 1.
+    /// Whether its blade hums.
+    pub is_on: bool,
+    /// Whether that's because somebody knocked it out. Then the hum sinks.
+    pub is_out: bool,
+    /// How fast the blade swings, from 0 to 1.
     pub swing: f32,
+    /// Which way around, from -1 to 1.
+    pub spin: f32,
+    /// How much softer it is because the camera is far away, in decibels, 0 or less.
+    pub far: f32,
     /// How hard the air rushes past the spider itself, from 0 to 1.
     pub rush: f32,
     /// How far a leap is charged, from 0 to 1.
@@ -49,7 +58,17 @@ pub struct Motion {
 
 impl Default for Motion {
     fn default() -> Self {
-        Motion { sword: Sword::Regular, swing: 0.0, rush: 0.0, charge: 0.0, side: 0.0 }
+        Motion {
+            sword: Sword::Regular,
+            is_on: false,
+            is_out: false,
+            swing: 0.0,
+            spin: 0.0,
+            far: 0.0,
+            rush: 0.0,
+            charge: 0.0,
+            side: 0.0,
+        }
     }
 }
 
@@ -98,75 +117,49 @@ fn ears(side: f32, gain: f32) -> [f32; 2] {
 
 /// The sounds that don't start and end, one set for every spider.
 struct Mover {
-    wanted: Motion,
-    now: Motion,
+    hum: Hum,
+    side: f32,
+    rush: f32,
     noise: Noise,
-    swing: [Filter; 2],
-    rush: Filter,
-    tone: Filter,
-    turn: [Turn; 2],
-    beat: Turn,
+    wind: Filter,
 }
 
 impl Mover {
     fn new(seed: u32) -> Self {
         Mover {
-            wanted: Motion::default(),
-            now: Motion::default(),
-            noise: Noise::new(seed + 77),
-            swing: Default::default(),
-            rush: Filter::default(),
-            tone: Filter::default(),
-            turn: Default::default(),
-            beat: Turn::default(),
+            hum: Hum::new(seed),
+            side: 0.0,
+            rush: 0.0,
+            noise: Noise::new(seed + 7),
+            wind: Filter::default(),
         }
     }
 
-    /// `gains` are for the swing, the rush of air and the charging, and `bend` is how
-    /// much higher all of it is, 1 for not at all.
-    fn next(&mut self, [quick, slow]: [f32; 2], gains: [f32; 3], bend: f32) -> [f32; 2] {
-        let (now, wanted) = (&mut self.now, &self.wanted);
-        now.sword = wanted.sword;
-        now.side += (wanted.side - now.side) * slow;
-        // A swing comes at once and trails off a bit behind the blade.
-        let speed = if wanted.swing > now.swing { quick } else { slow };
-        now.swing += (wanted.swing - now.swing) * speed;
-        now.rush += (wanted.rush - now.rush) * slow;
-        now.charge += (wanted.charge - now.charge) * quick;
-        if now.swing + now.rush + now.charge < 0.002 {
-            return [0.0; 2];
+    fn next(&mut self, slow: f32, feel: &SoundFeel, all: &Together) -> [f32; 2] {
+        let wanted = self.hum.wanted;
+        self.side += (wanted.side - self.side) * slow;
+        self.rush += (wanted.rush - self.rush) * slow;
+        let mut sum = self.hum.next(feel, &all.levels, all.crowd, all.bend) * all.aside;
+        if self.rush > 0.001 {
+            // Air that rushes past the spider itself.
+            let pitch = all.bend * (260.0 + 700.0 * self.rush);
+            let wind = self.wind.next(self.noise.value(), pitch, 1.0).band * 3.2;
+            sum += wind * self.rush.powf(1.5) * REFERENCE * decibels(feel.rush);
         }
-        let air = self.noise.value();
-        let mut sum = 0.0;
-        if now.swing > 0.001 {
-            // The shorter the blade, the higher. And the faster, the higher.
-            let low = match now.sword {
-                Sword::Short => 1150.0,
-                Sword::Regular => 640.0,
-                Sword::Long => 330.0,
-            };
-            let pitch = bend * low * (0.8 + 1.5 * now.swing);
-            let body = self.swing[0].next(air, pitch, 2.4).band * 3.0;
-            let edge = self.swing[1].next(air, pitch * 3.1, 1.6).band * 1.1 * now.swing;
-            sum += (body + edge) * now.swing.powf(1.2) * gains[0];
-        }
-        if now.rush > 0.001 {
-            let wind = self.rush.next(air, bend * (260.0 + 700.0 * now.rush), 1.0).band * 3.2;
-            sum += wind * now.rush.powf(1.5) * gains[1];
-        }
-        if now.charge > 0.001 {
-            // It climbs by an octave, and trembles quicker and quicker.
-            let pitch = bend * 110.0 * 2.0_f32.powf(now.charge);
-            let (one, two) = (self.turn[0].at(pitch), self.turn[1].at(pitch * 1.498));
-            let saw = |turn: f32| (1..=6).map(|n| (turn * n as f32).sin() / n as f32).sum::<f32>();
-            let beat = 0.75 + 0.25 * self.beat.at(9.0 + 17.0 * now.charge).sin();
-            let open = 300.0 + 2200.0 * now.charge;
-            let tone = self.tone.next(saw(one) + 0.6 * saw(two), open, 1.4).low;
-            sum += tone * beat * now.charge.sqrt() * gains[2];
-        }
-        let [left, right] = ears(now.side, 1.0);
+        let [left, right] = ears(self.side, 1.0);
         [sum * left, sum * right]
     }
+}
+
+/// What all blades have in common.
+struct Together {
+    levels: Levels,
+    /// How many of them hum.
+    crowd: f32,
+    /// How much higher they are, 1 for not at all.
+    bend: f32,
+    /// How far they step back for a blow, 1 for not at all.
+    aside: f32,
 }
 
 /// The wind in the valley. It comes and goes slowly, a bit different for each ear,
@@ -300,6 +293,7 @@ pub struct Mixer {
     bank: Arc<Bank>,
     voices: Vec<Voice>,
     movers: Vec<Mover>,
+    together: Together,
     valley: Valley,
     wind: Wind,
     limiter: Limiter,
@@ -317,6 +311,9 @@ pub struct Mixer {
 
 /// How long until the other sounds are back after a knockout.
 const COME_BACK: f32 = 0.35;
+
+/// And how long until the blades hum on after a blow.
+const BACK_IN: f32 = 0.12;
 
 /// How much of a sound goes out into the valley.
 fn echo(sound: Sound) -> f32 {
@@ -345,10 +342,12 @@ fn stays_in_front(sound: Sound) -> bool {
 
 impl Mixer {
     pub fn new(bank: Arc<Bank>) -> Self {
+        let levels = Levels::new(&SoundFeel::default().hum);
         Mixer {
             bank,
             voices: Vec::new(),
             movers: Vec::new(),
+            together: Together { levels, crowd: 1.0, bend: 1.0, aside: 1.0 },
             valley: Valley::new(),
             wind: Wind::new(),
             limiter: Limiter::new(),
@@ -366,7 +365,12 @@ impl Mixer {
             Order::Play(play) => self.play(play),
             Order::Move(i, motion) => self.motion(i, motion),
             Order::Calm => self.calm(),
-            Order::Tune(feel) => self.feel = feel,
+            Order::Tune(feel) => {
+                if feel.hum != self.feel.hum {
+                    self.together.levels = Levels::new(&feel.hum);
+                }
+                self.feel = feel;
+            }
             Order::Volume(volume) => self.volume[1] = volume.clamp(0.0, 1.0),
             Order::Behind(is_behind) => self.is_behind = is_behind,
             Order::Slow(slow) => self.slow = slow,
@@ -397,12 +401,12 @@ impl Mixer {
         while self.movers.len() <= i {
             self.movers.push(Mover::new(self.movers.len() as u32));
         }
-        self.movers[i].wanted = motion;
+        self.movers[i].hum.wanted = motion;
     }
 
     fn calm(&mut self) {
         for mover in &mut self.movers {
-            mover.wanted = Motion { sword: mover.wanted.sword, ..Motion::default() };
+            mover.hum.wanted = Motion { sword: mover.hum.wanted.sword, ..Motion::default() };
         }
     }
 
@@ -414,7 +418,6 @@ impl Mixer {
             self.voices.clear();
             return [0.0; 2];
         }
-        let quick = 1.0 - (-1.0 / (0.007 * SECOND)).exp();
         let slow = 1.0 - (-1.0 / (0.035 * SECOND)).exp();
         self.room += (1.0 - self.room) / (COME_BACK * SECOND);
         self.fight[1] = if self.is_behind { decibels(self.feel.behind_menu) } else { 1.0 };
@@ -427,17 +430,21 @@ impl Mixer {
         }
         let fight = self.fight[0];
         let room = self.room * fight;
-        let gains = [self.feel.swing, self.feel.rush, self.feel.charge];
         let (bend, softer) = match self.slow {
             Some(gain) => (2.0_f32.powf(SLOW / 12.0), decibels(gain)),
             None => (1.0, 1.0),
         };
-        let gains = gains.map(|level| REFERENCE * decibels(level) * softer);
+        let all = &mut self.together;
+        all.bend = bend;
+        all.aside += (1.0 - all.aside) / (BACK_IN * SECOND);
+        // Somebody more or less changes how loud each of them is, but not at once.
+        let crowd = self.movers.iter().filter(|mover| mover.hum.wanted.is_on).count() as f32;
+        all.crowd += (crowd.max(1.0) - all.crowd) * slow * 0.2;
         let mut sum = [0.0; 2];
         for mover in &mut self.movers {
-            let [left, right] = mover.next([quick, slow], gains, bend);
-            sum[0] += left * room;
-            sum[1] += right * room;
+            let [left, right] = mover.next(slow, &self.feel, all);
+            sum[0] += left * room * softer;
+            sum[1] += right * room * softer;
         }
         let mut far = 0.0;
         for voice in &mut self.voices {
@@ -450,6 +457,10 @@ impl Mixer {
                 && matches!(sound, Sound::Knockout | Sound::FallsOut | Sound::Burnt)
             {
                 self.room = decibels(self.feel.step_back.min(0.0));
+            }
+            if voice.at < voice.step && matches!(sound, Sound::Clash | Sound::Hit) {
+                let less = decibels(self.feel.step_aside.min(0.0));
+                self.together.aside = self.together.aside.min(1.0 - (1.0 - less) * hard.sqrt());
             }
             let samples = self.bank.get(sound, hard, twin);
             let (i, share) = (voice.at as usize, voice.at.fract() as f32);

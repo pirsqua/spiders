@@ -733,24 +733,29 @@ Single frames, slow motion and live feel values are there from the first version
 
 ### The sound
 
-Everything is made in code when the game starts, from sines, noise and filters. There are no recordings and no files, and nothing imitates a sound from another game. The rule of the drawing holds here too: **clear first.** A sound that covers a more important one gets cut back.
+Everything is made in code, from tones, noise and filters. There are no recordings and no files, and nothing imitates a sound from another game or a film. The rule of the drawing holds here too: **clear first.** A sound that covers a more important one gets cut back.
 
 - **A knockout is the loudest thing**, and for a third of a second everything else steps back for it. What happens all the time, like landing, is quiet, and **webs make no sound at all**.
-- **Harder is louder and brighter**: blows, landings and leaps by their speed or charge, and a swing by how fast the tip goes around. A swing isn't a sound that starts and ends. It's air that follows the blade, and so is the rush past a spider that flies fast.
-- **You can hear who it was.** The longer a sword, the deeper it swings and rings. Things on the left come from the left, but never only from there.
+- **Every blade hums** for as long as it's out, low and quietly. The faster the tip goes around, the louder and brighter the hum, and the higher by a little, so a swing goes *woom* and there and back goes *woom woom*. The owner asked for that. A swing isn't a sound that starts and ends, it's the same hum all the time. A leap that charges winds it up, and when its owner is knocked out it sinks and goes silent.
+- **Four hums don't make a drone.** Still blades share one loudness, so four of them are about as loud as one. They get softer when the camera is far away, and they step aside for every clash and every hit.
+- **Weight, not ringing.** A blow is a thump, two torn hums and a few sparks on top, with little between about 500 and 1500 Hz, where a tin can has its voice. Tests look for that, and for what's left on a small loudspeaker that plays nothing below 180 Hz.
+- **Harder is louder and brighter**: blows, landings and leaps by their speed or charge, and the air that rushes past a spider by how fast it flies.
+- **You can hear who it was.** The longer a sword, the deeper it hums and rings. Things on the left come from the left, but never only from there.
 - **Everything with a note is in one key**, A minor, so many sounds at once are still in tune.
-- **Blades that stay locked** only scrape. A full clash 7 times a second would be a wall of noise.
+- **Blades that stay locked** only grind. A full clash 7 times a second would be a wall of noise.
 - **Lava** bubbles now and then, and you only hear it well when a spider is near it. A touch hisses, and a knockout in it is a breath of fire in place of the usual crack.
 - **The wind** fills the quiet moments, far below everything else. There's no music.
 - **The fight behind the menu** is a lot softer than a real one.
 
-How it works, in `sound/src`: `bank.rs` makes the sounds, from the parts in `synth.rs`. All of them are equally loud there, measured with the filter from broadcasting (`loudness.rs`), so the numbers under `[sound]` in the feel file mean what they say. `director.rs` turns events and the last view into orders like "play this" and "that blade swings so hard". `mixer.rs` follows them, and a limiter at the end keeps the sum from ever crackling. `speed.rs` fits the result to loudspeakers that don't take 48,000 numbers per second.
+How it works, in `sound/src`: `bank.rs` makes the sounds, from the parts in `synth.rs`. All of them are equally loud there, measured with the filter from broadcasting (`loudness.rs`), so the numbers under `[sound]` in the feel file mean what they say. `director.rs` turns events and the last view into orders like "play this" and "that blade swings so hard". `hum.rs` is what a blade sounds like all the time, and `[sound.hum]` in the feel file says how. `mixer.rs` plays all of it, and a limiter at the end keeps the sum from ever crackling. `speed.rs` fits the result to loudspeakers that don't take 48,000 numbers per second.
 
 In the client, `speaker.rs` passes the orders to a thread of its own, which looks for the loudspeaker. Without one the game is silent and otherwise the same, and one that's plugged in later is found within a few seconds. Online, every event is reported once (section 7), and what the director hears from the view, like a leap that's full, counts once too. During a pause and after a jump in a replay, nobody swings.
 
 **The volume** has steps from 0, which is off, to 10. It's in the menu, during a pause, and behind Start or Esc online. A film (`--film`) gets its sound as `sound.wav` next to the pictures, always at 10.
 
-**Checking it.** `cargo run -p sound --release --bin listen` writes files to listen to, and the parts of a fight to measure. Every kind of sound was measured and none was listened to so far, so whether they're any good is still the owner's call.
+**Checking it.** `cargo run -p sound --release --bin listen` writes files to listen to, and the parts of a fight to measure. `listen -- hum` plays one blade by itself, and `listen -- replay` any replay with today's sounds, so two settings can be compared in the same fight.
+
+The owner found the first version thin and tinny, and measuring showed why: a clash was over in 0.07 seconds and had nothing below 200 Hz, its ring was a clean tone at 1000 Hz, and a swing was only air. So the second version was held against good recordings of such sounds that anybody may use (measured only, nothing in the game comes from them). In those, a hum lies mostly below 100 Hz. A swing gets 9 to 11 dB louder within 0.05 to 0.1 seconds and takes 0.15 to 0.3 to come back, its strongest tones move to between 150 and 500 Hz, and its pitch hardly moves, by a half step or one and a half. Whether ours is any good is still the owner's call.
 
 ## 11. Milestones and their tests
 

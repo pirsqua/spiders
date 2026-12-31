@@ -37,6 +37,34 @@ impl Turn {
     }
 }
 
+/// A tone with all of its overtones, like a bow on a string. Its corner is rounded a
+/// little, or its highest overtones would fold back down as wrong notes.
+#[derive(Clone)]
+pub struct Saw(f32);
+
+impl Saw {
+    /// Begins this far into a turn, from 0 to 1.
+    pub fn new(at: f32) -> Self {
+        Saw(at.fract())
+    }
+
+    pub fn next(&mut self, pitch: f32) -> f32 {
+        let step = pitch / SECOND;
+        self.0 = (self.0 + step).fract();
+        let at = self.0;
+        let corner = if at < step {
+            let t = at / step;
+            t + t - t * t - 1.0
+        } else if at > 1.0 - step {
+            let t = (at - 1.0) / step;
+            t * t + t + t + 1.0
+        } else {
+            0.0
+        };
+        2.0 * at - 1.0 - corner
+    }
+}
+
 /// Lets some pitches through and holds others back. It stays calm when its pitch
 /// changes quickly. The mathematics is known as a "state variable filter".
 #[derive(Clone, Default)]
@@ -87,17 +115,6 @@ pub fn swell(t: f32, seconds: f32) -> f32 {
 /// sound can still be heard from a small loudspeaker.
 pub fn drive(input: f32, much: f32) -> f32 {
     (input * much).tanh() / much.tanh()
-}
-
-/// A tone with overtones that fades like a plucked string: the high ones go
-/// first. `bright` from 0 to 1 is how many there are.
-pub fn string(turn: f32, t: f32, life: f32, bright: f32) -> f32 {
-    let overtone = |n: u32| {
-        let n = n as f32;
-        let much = (0.25 + 0.7 * bright).powf(n - 1.0);
-        much * (turn * n).sin() * fade(t, life / (0.6 + 0.4 * n))
-    };
-    (1..=9).map(overtone).sum()
 }
 
 /// Makes this many seconds of a sound. The function gets the time since the start.

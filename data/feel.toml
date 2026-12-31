@@ -141,14 +141,14 @@ calm       = 1.2      # like closer, before a round starts and once it's decided
 [sound]
 knockout    =   0.0   # the one loud moment. Everything else steps back for it
 fall        =  -4.0   # out of a map without a floor
-hit         =  -4.0
-clash       =  -5.0   # the blow when two blades meet
-ring        = -10.0   # and how the two swords ring after it, each in its own note
+hit         =  -3.0
+clash       =  -2.0   # the blow when two blades meet
+ring        = -12.0   # and what stays in the two swords after it, each in its own note
 scrape      = -13.0   # blades that stay locked
-swing       =  -8.0   # a blade that cuts through the air as fast as it can
-leap        =  -9.5
-charge      = -21.0   # while a leap charges
-charged     = -13.5   # the short tone when it's full
+swing       =  -9.0   # a blade that swings as fast as it can. At rest it's [sound.hum] rest
+leap        =  -7.0
+charge      = -16.0   # how loud the hum gets while a leap charges
+charged     = -14.0   # the two soft beats when it's full
 jump        = -15.0
 land        = -12.0   # a hard landing. Soft ones are up to 13 less
 rush        = -25.0   # air that rushes past a fast spider
@@ -165,7 +165,27 @@ burnt       =  -1.0   # a knockout in lava
 bubbles     = -24.0   # lava near a spider. It's softer the further away it is
 wind        = -34.0   # the valley, all the time. -60 turns it off
 step_back   =  -9.0   # how far everything else steps back for a knockout
+step_aside  =  -8.0   # how far the hums step back for a clash or a hit
 behind_menu = -14.0   # how much softer the fight behind the menu is
+
+# What a blade hums like for as long as it's out. A swing makes it louder, brighter
+# and a bit higher: woom. Save this file while the game runs, and you hear it.
+[sound.hum]
+rest    = -23.0  # how loud a blade is that doesn't move, in decibels like above
+note    =  82.4  # how deep the regular sword hums, in turns per second. 82.4 is a low E
+short   =   5.0  # so many half steps higher is the short sword
+long    =  -7.0  # and the long one, lower
+second  =   7.0  # every blade has two tones, this many half steps apart. 7 sounds
+                 # calm and strong, 1 to 4 rough, 0 and 12 like a single tone
+beat    =   0.6  # and out of tune by this many turns per second, so it's never quite still
+rise    =   2.5  # half steps that the fastest swing goes up
+lean    =   0.7  # and how much more one way around than the other
+closed  = 330.0  # how far up its overtones reach at rest. Lower is duller
+open    = 1700.0 # and in the fastest swing. Higher is sharper
+vowel   =   0.6  # how much it sounds like a mouth that opens, oo to ah. 0 is not at all
+growl   =   0.15 # how much it flutters, from 0 to 1
+flutter =  14.0  # and how often per second
+air     =   0.2  # how much wind a fast swing makes
 
 # When somebody has won the match, the last knockout comes once more, in slow
 # motion and closer. Any button skips it. Like the camera, it's only a picture, so

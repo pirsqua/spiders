@@ -47,6 +47,26 @@ pub fn loudest(sound: &[f32]) -> f32 {
 }
 
 #[cfg(test)]
+pub fn in_decibels(share: f32) -> f32 {
+    20.0 * share.log10()
+}
+
+/// How loud the part below this pitch is, or the part above it, in decibels against
+/// all of it.
+#[cfg(test)]
+pub fn share(sound: &[f32], pitch: f32, above: bool) -> f32 {
+    let mut twice = [crate::synth::Filter::default(), crate::synth::Filter::default()];
+    let left = |value: &f32| {
+        twice.iter_mut().fold(*value, |value, filter| {
+            let filtered = filter.next(value, pitch, 0.7);
+            if above { filtered.high } else { filtered.low }
+        })
+    };
+    let left: Vec<f32> = sound.iter().map(left).collect();
+    in_decibels(loudest(&left) / loudest(sound))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::synth::render;

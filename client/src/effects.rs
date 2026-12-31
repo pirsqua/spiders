@@ -78,7 +78,7 @@ struct Blast {
 const BLAST_LIFE: f32 = 0.24;
 /// How much an explosion fills the air with the color of whoever blew up, and how far,
 /// as a share of the reach of its light.
-const BLAST_FILLS: f32 = 1.0;
+const BLAST_FILLS: f32 = 0.9;
 const FLOODS: f32 = 0.7;
 
 /// Wet paint on its way to a wall.
@@ -275,7 +275,7 @@ impl Effects {
         self.blasts.push(Blast { at, colors, size: 5.0, seed: self.count, age: 0.0 });
         // For a moment it's the brightest lamp in the room, and everything that
         // stands near it throws a shadow.
-        let fills = colors.body.deep().deep().bright(BLAST_FILLS);
+        let fills = colors.body.deep().bright(BLAST_FILLS);
         self.flood(at, colors.body.mix(WHITE, 0.15).bright(5.0), 18.0, 0.40, fills);
         lens.hit(0.75);
         haze.blast(at, 4.2, 26.0, colors.body.bright(0.05));

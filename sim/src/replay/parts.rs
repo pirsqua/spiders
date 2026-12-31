@@ -80,6 +80,17 @@ pub struct SecondConfig {
     pub modifiers: Vec<ModifierPick>,
 }
 
+/// And in format 3, before anybody picked how many rounds win.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct ThirdConfig {
+    pub seed: u64,
+    pub mode: Mode,
+    pub map: String,
+    pub players: Vec<PlayerSetup>,
+    pub modifiers: Vec<ModifierPick>,
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
 pub struct PlayerBefore {
@@ -95,7 +106,13 @@ impl From<FirstConfig> for MatchConfig {
 impl From<SecondConfig> for MatchConfig {
     fn from(SecondConfig { seed, mode, map, players, modifiers }: SecondConfig) -> Self {
         let players = players.into_iter().map(|player| PlayerSetup::new(player.spider)).collect();
-        MatchConfig { seed, mode, map, players, modifiers }
+        ThirdConfig { seed, mode, map, players, modifiers }.into()
+    }
+}
+
+impl From<ThirdConfig> for MatchConfig {
+    fn from(ThirdConfig { seed, mode, map, players, modifiers }: ThirdConfig) -> Self {
+        MatchConfig { seed, mode, map, players, modifiers, wins_needed: None }
     }
 }
 

@@ -253,6 +253,7 @@ impl Control {
             map: start.map.clone(),
             players,
             modifiers: start.modifiers.clone(),
+            wins_needed: start.wins_needed,
         };
         let mut seats = vec![Seat::Held(command::still()); start.players];
         for number in &start.bots {

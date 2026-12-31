@@ -6,7 +6,7 @@ use super::pad::{Pad, PadButton};
 use crate::data::MAP;
 use crate::looks;
 use serde_json::{Map, Value};
-use sim::{AIM_STEPS, Buttons, Input, Level, ModifierPick, Vec2};
+use sim::{AIM_STEPS, Buttons, Input, Level, MOST_WINS, ModifierPick, Vec2};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
@@ -82,6 +82,8 @@ pub struct Start {
     pub heads: Vec<String>,
     /// What's switched on, by file name.
     pub modifiers: Vec<ModifierPick>,
+    /// Rounds that win the match, if it isn't the number in the feel file.
+    pub wins_needed: Option<u32>,
 }
 
 /// Something to wait for.
@@ -185,7 +187,11 @@ fn read_start(fields: &mut Fields) -> Result<Start, String> {
     }
     // The order in which the menu has them, too.
     modifiers.sort_by(|a, b| a.modifier.cmp(&b.modifier));
-    Ok(Start { players, seed, map, bots, feel, swords, colors, heads, modifiers })
+    let mut wins_needed = None;
+    if fields.has("wins_needed") {
+        wins_needed = Some(fields.whole("wins_needed", 1..=u64::from(MOST_WINS), None)? as u32);
+    }
+    Ok(Start { players, seed, map, bots, feel, swords, colors, heads, modifiers, wins_needed })
 }
 
 /// A list with a name for every seat, or for the first few of them.
@@ -388,6 +394,7 @@ mod tests {
             colors: vec![],
             heads: vec![],
             modifiers: Vec::new(),
+            wins_needed: None,
         };
         assert_eq!(read(r#"{"do":"start"}"#), Ok(Command::Start(start)));
         assert_eq!(read(r#"{"do":"step"}"#), Ok(Command::Step { frames: 1, until: None }));

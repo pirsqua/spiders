@@ -131,8 +131,8 @@ impl Online {
         self.plan.how = How::Open { port };
         self.own_addresses = address::own_addresses();
         let setup = self.plan.picks.config(self.plan.players, self.plan.seed);
-        let MatchConfig { seed, mode, map, modifiers, .. } = setup;
-        let table = Table { seed, mode, map, modifiers, seats: MOST_PLAYERS };
+        let MatchConfig { seed, mode, map, modifiers, wins_needed, .. } = setup;
+        let table = Table { seed, mode, map, modifiers, wins_needed, seats: MOST_PLAYERS };
         let (data, settings) = (self.data.clone(), self.plan.settings.clone());
         let game = OnlineGame::open(Box::new(transport), data, self.me(), table, settings);
         self.game = Some(game);
@@ -152,7 +152,8 @@ impl Online {
     }
 
     /// Somebody here wants something else. The others see it as long as the match
-    /// hasn't started. The map and the modifiers only count from the one who opened it.
+    /// hasn't started. The map, the modifiers and how long it takes only count from the
+    /// one who opened it.
     pub fn pick(&mut self, picks: &Picks) {
         self.plan.picks = picks.clone();
         let players = self.me().players;
@@ -160,6 +161,7 @@ impl Online {
             game.set_players(players);
             game.set_map(picks.map.clone());
             game.set_modifiers(picks.modifiers.clone());
+            game.set_wins_needed(picks.wins_needed);
         }
     }
 

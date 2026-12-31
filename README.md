@@ -44,8 +44,9 @@ only an outline, so nobody gets mistaken for somebody else.
 | Regular | green | 4.8 m | a bit of everything |
 | Extra long | red | 6 m | reaches furthest, but it's heavy |
 
-One more press leads to the maps, and another one starts the match. Alone, you get a
-second spider that stands still, to practice on. The game remembers the map,
+One more press leads to the maps, and another one starts the match. Below the maps, left
+and right set how many won rounds it takes, from 1 to 10. Alone, you get a
+second spider that stands still, to practice on. The game remembers the map, the rounds,
 the swords and the looks, and **Picks and map** in the pause menu, or B after a match, leads back to
 them with the same players.
 
@@ -93,7 +94,7 @@ For 2 to 4 players. Everyone needs the same version of the game and the same
 4. In the lobby, everyone sees everybody's look and sword, and the map. Left and right
    change your own until the match starts, and X goes from the head to the color and to
    the sword. If two want the same color, the one further in front has it. The one who
-   opened the match picks the map.
+   opened the match picks the map and how many won rounds it takes.
 5. When everyone is in the list, the one who opened the match starts it.
 
 After a match, everyone comes back to the same lobby. Start or Esc asks whether you

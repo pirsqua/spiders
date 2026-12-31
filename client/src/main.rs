@@ -213,7 +213,7 @@ impl Session {
 /// the players on this computer in seat order. Without them it's what was picked
 /// last. In the menu, both can still change. `--colors violet,mint` and
 /// `--heads skull,alien` do the same for what the spiders look like. `--modifiers dust,overgrown=strong`
-/// switches these on.
+/// switches these on. With `--wins 3`, three won rounds win a match.
 ///
 /// `--control` takes commands from a script through standard input and answers
 /// through standard output (see `script.rs`). Nothing else turns that on.
@@ -236,6 +236,8 @@ struct Options {
     colors: Option<Vec<String>>,
     heads: Option<Vec<String>>,
     modifiers: Vec<ModifierPick>,
+    /// Rounds that win.
+    wins: Option<u32>,
     film: Option<Film>,
     control: bool,
 }
@@ -410,6 +412,7 @@ fn start(options: &Options) -> Result<Session, String> {
         picks.looks = looks::from_names(colors.unwrap_or_default(), heads.unwrap_or_default());
     }
     picks.modifiers.clone_from(&options.modifiers);
+    picks.wins_needed = options.wins.or(picks.wins_needed);
     // Last time, or in somebody's shortcut, there may have been a map that's gone.
     let picks = picks.fit(&data);
     if options.map.as_ref().is_some_and(|map| *map != picks.map) {
@@ -425,6 +428,7 @@ fn start(options: &Options) -> Result<Session, String> {
     menu.offer(choices);
     menu.pick_map(&picks.map);
     menu.modifiers.clone_from(&picks.modifiers);
+    menu.wins_needed = picks.wins_needed;
     match options.goal() {
         Some(goal) => menu.show(Screen::Players(goal)),
         None if options.skip_menu() => menu.show(Screen::Closed),
@@ -502,6 +506,7 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
             "--modifiers" => {
                 options.modifiers = picks::read_modifiers(&words.next().unwrap_or_default());
             }
+            "--wins" => options.wins = words.next().and_then(|text| text.parse().ok()),
             "--replay" => options.replay = Some(words.next().unwrap_or_default()),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());

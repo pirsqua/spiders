@@ -112,6 +112,7 @@ fn play_all(matches: usize, picks: &[ModifierPick], data: &GameData) -> Result<S
                     map: map.clone(),
                     players: (0..players).map(player).collect(),
                     modifiers: picks.to_vec(),
+                    wins_needed: None,
                 };
                 play(&config, data, &mut sums)?;
             }

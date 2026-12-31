@@ -76,7 +76,14 @@ pub fn sword_data() -> GameData {
 }
 
 pub fn table(seats: usize) -> Table {
-    Table { seed: 5, mode: Mode::Versus, map: "first".into(), modifiers: Vec::new(), seats }
+    Table {
+        seed: 5,
+        mode: Mode::Versus,
+        map: "first".into(),
+        modifiers: Vec::new(),
+        wins_needed: None,
+        seats,
+    }
 }
 
 /// One computer, with bots at the controls.

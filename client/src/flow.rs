@@ -57,6 +57,7 @@ struct Answer {
     small: (Option<Item>, String, String, u8),
     picks: (Vec<Look>, Vec<String>, Vec<Pick>),
     modifiers: Vec<ModifierPick>,
+    wins: u32,
 }
 
 impl Answer {
@@ -66,7 +67,7 @@ impl Answer {
         let picks = (seats.wishes(), seats.swords(), seats.picking());
         let modifiers = menu.modifiers.clone();
         let (screen, seats) = (menu.screen().clone(), seats.devices.len());
-        Answer { screen, seats, small, picks, modifiers }
+        Answer { screen, seats, small, picks, modifiers, wins: menu.wins() }
     }
 
     /// Only for what somebody did. When a screen comes up by itself, it's silent.
@@ -148,8 +149,10 @@ fn follow_presses(
             Some(order) => carry_out(order, session, seats),
         }
         // They count at once, and in the lobby everybody sees them right away.
-        if session.menu.modifiers != session.picks.modifiers {
-            session.picks.modifiers.clone_from(&session.menu.modifiers);
+        let Menu { modifiers, wins_needed, .. } = &session.menu;
+        if (modifiers, wins_needed) != (&session.picks.modifiers, &session.picks.wins_needed) {
+            session.picks.modifiers.clone_from(modifiers);
+            session.picks.wins_needed = *wins_needed;
             keep_picks(session, seats);
         }
         match session.menu.screen() {
@@ -352,6 +355,7 @@ fn play_here(session: &mut Session, seats: &mut Seats) {
         }
         session.picks.map = map.id.clone();
         session.picks.modifiers.clone_from(&session.menu.modifiers);
+        session.picks.wins_needed = session.menu.wins_needed;
         keep_picks(session, seats);
     }
     session.game.paused = false;

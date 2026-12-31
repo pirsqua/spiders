@@ -13,7 +13,7 @@ pub const MAX_PACKET: usize = 1200;
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
 /// that they can't talk, instead of misreading each other.
-const FORMAT: u8 = 4;
+const FORMAT: u8 = 5;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;
@@ -89,6 +89,8 @@ pub struct Lobby {
     pub map: String,
     /// What the opener has switched on.
     pub modifiers: Vec<ModifierPick>,
+    /// Rounds that win, if the opener picked a number.
+    pub wins_needed: Option<u32>,
     /// Which of the machines the receiver is.
     pub you: usize,
 }

@@ -323,7 +323,7 @@ mod tests {
         let player = |sword: &&str| PlayerSetup::new(data::spider_with(sword));
         let players = ["short", "regular", "long"].iter().map(player).collect();
         let (mode, map, modifiers) = (Mode::Versus, data::MAP.into(), Vec::new());
-        let config = MatchConfig { seed: 7, mode, map, players, modifiers };
+        let config = MatchConfig { seed: 7, mode, map, players, modifiers, wins_needed: None };
         let mut sim = Sim::new(&config, &data).unwrap();
         let mut bots: Vec<Bot> = (1..=3).map(Bot::new).collect();
         let solids = sim.solids();

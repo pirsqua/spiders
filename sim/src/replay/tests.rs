@@ -26,7 +26,7 @@ fn data() -> GameData {
 fn parts() -> Vec<Part> {
     let players = vec![PlayerSetup::new("basic"); 2];
     let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
-    let config = MatchConfig { seed: 3, mode, map, players, modifiers };
+    let config = MatchConfig { seed: 3, mode, map, players, modifiers, wins_needed: None };
     let names = vec!["Ann".into(), "Bo".into()];
     let about = About { origin: Origin::here(), began: 0, names };
     let mut sim = Sim::new(&config, &data()).unwrap();

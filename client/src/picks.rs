@@ -1,11 +1,11 @@
-//! What people pick before a match: a sword each, the map, and modifiers. What there
+//! What people pick before a match: a sword each, the map, how long it takes, and modifiers. What there
 //! is to pick from comes from the data files, so a new sword, map or modifier there
 //! shows up by itself.
 
 use crate::lettering::Sketch;
 use crate::looks::from_names;
 use harness::data::{MAP, SEAT_SWORDS, spider_with};
-use sim::{GameData, Level, Look, MatchConfig, Mode, ModifierPick, PlayerSetup};
+use sim::{GameData, Level, Look, MOST_WINS, MatchConfig, Mode, ModifierPick, PlayerSetup};
 
 /// What a match on this computer is played with.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,12 +20,15 @@ pub struct Picks {
     pub looks: Vec<Look>,
     /// What's switched on. Nothing, until somebody does.
     pub modifiers: Vec<ModifierPick>,
+    /// Rounds that win a match, once somebody wants another number than the usual one.
+    pub wins_needed: Option<u32>,
 }
 
 impl Default for Picks {
     fn default() -> Self {
         let swords = SEAT_SWORDS.map(String::from).into();
-        Picks { map: MAP.into(), swords, looks: Vec::new(), modifiers: Vec::new() }
+        let (map, looks, modifiers) = (MAP.into(), Vec::new(), Vec::new());
+        Picks { map, swords, looks, modifiers, wins_needed: None }
     }
 }
 
@@ -46,8 +49,8 @@ impl Picks {
         let look = |seat: usize| self.looks.get(seat).cloned().unwrap_or_default();
         let player = |seat| PlayerSetup { spider: spider_with(self.sword(seat)), look: look(seat) };
         let players = (0..players).map(player).collect();
-        let (map, modifiers) = (self.map.clone(), self.modifiers.clone());
-        MatchConfig { seed, mode: Mode::Versus, map, players, modifiers }
+        let Picks { map, modifiers, wins_needed, .. } = self.clone();
+        MatchConfig { seed, mode: Mode::Versus, map, players, modifiers, wins_needed }
     }
 
     /// Replaces what isn't in the data files anymore. A match doesn't start with
@@ -63,6 +66,7 @@ impl Picks {
         }
         self.looks = from_names(&self.colors(), &self.heads());
         self.modifiers.retain(|pick| data.modifiers.contains_key(&pick.modifier));
+        self.wins_needed = self.wins_needed.filter(|wins| (1..=MOST_WINS).contains(wins));
         self
     }
 }
@@ -109,6 +113,13 @@ pub fn called(name: &str, level: Level) -> String {
     }
 }
 
+/// One more or less round to win, from 1 to `MOST_WINS`. The usual number is no pick, so
+/// it stays the usual one when somebody changes the feel file.
+pub fn turn_wins(picked: Option<u32>, usual: u32, by: i32) -> Option<u32> {
+    let next = picked.unwrap_or(usual).saturating_add_signed(by).clamp(1, MOST_WINS);
+    Some(next).filter(|wins| *wins != usual)
+}
+
 /// The sword of this seat in a list like the one in `Picks`.
 pub fn sword_at(swords: &[String], seat: usize) -> &str {
     match swords.len() {
@@ -131,6 +142,8 @@ pub struct Choices {
     pub swords: Vec<Sword>,
     pub maps: Vec<Place>,
     pub modifiers: Vec<Twist>,
+    /// Rounds that win a match, as the feel file has it.
+    pub usual_wins: u32,
 }
 
 /// A match modifier.
@@ -190,7 +203,8 @@ impl Choices {
             does: modifier.does.clone(),
         };
         let modifiers = data.modifiers.iter().map(twist).collect();
-        Choices { swords, maps: data.maps.iter().map(map).collect(), modifiers }
+        let maps = data.maps.iter().map(map).collect();
+        Choices { swords, maps, modifiers, usual_wins: data.round.wins_needed }
     }
 
     /// What to call the ones that are on.
@@ -264,6 +278,9 @@ mod tests {
             ("switchback", &["long", "short", "long"][..])
         );
         assert_eq!(picks.clone().fit(&data), picks);
+        // Somebody has written nonsense into the file that remembers.
+        let endless = Picks { wins_needed: Some(1000), ..picks.clone() };
+        assert_eq!(endless.fit(&data), picks);
         // This map was there once, and files still remember it.
         let swords = read_swords("spoon,spoon,long");
         let mut gone = Picks { map: "first".into(), swords, ..Picks::default() };

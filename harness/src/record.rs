@@ -52,6 +52,7 @@ fn record(options: &Options) -> Result<(Vec<u8>, u32), String> {
         map: harness::data::MAP.into(),
         players: players_setup,
         modifiers: Vec::new(),
+        wins_needed: None,
     };
     let mut sim = Sim::new(&config, &data).map_err(|error| error.to_string())?;
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);

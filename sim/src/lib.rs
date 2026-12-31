@@ -41,7 +41,7 @@ pub use replay::{
     About, Difference, Knockout, MOST_REPLAY_BYTES, Origin, Playback, Recorder, Replay, ReplayError,
 };
 pub use round::Phase;
-pub use sim::{Look, MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
+pub use sim::{Look, MOST_WINS, MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
 pub use trial::trial_match;
 pub use view::{BladeView, PlayerView, SolidView, SpiderView, View};
 

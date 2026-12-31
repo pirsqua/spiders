@@ -77,6 +77,7 @@ fn listen_to(seed: &str, seconds: &str, swords: &str) -> Result<Score, String> {
         map: data::MAP.into(),
         players: swords.iter().map(player).collect(),
         modifiers: Vec::new(),
+        wins_needed: None,
     };
     let mut sim = Sim::new(&config, &data).map_err(|error| error.to_string())?;
     let mut bots: Vec<Bot> = (1..=swords.len() as u64).map(|i| Bot::new(seed * 1000 + i)).collect();

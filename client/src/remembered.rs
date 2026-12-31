@@ -39,6 +39,7 @@ impl Remembered {
         for (sword, last) in picks.swords.iter_mut().zip(read_swords(value("swords"))) {
             *sword = last;
         }
+        picks.wins_needed = value("wins").parse().ok();
         picks.looks = from_names(&read_names(value("colors")), &read_names(value("heads")));
         Remembered { path, name: name.unwrap_or_else(default_name), address, volume, picks }
     }
@@ -60,7 +61,7 @@ impl Remembered {
         }
     }
 
-    /// The same for the map, and everybody's sword and look.
+    /// The same for the map, how long a match takes, and everybody's sword and look.
     pub fn keep_picks(&mut self, picks: &Picks) {
         if self.picks != *picks {
             self.picks = picks.clone();
@@ -70,12 +71,13 @@ impl Remembered {
 
     fn write(&self) {
         let Remembered { path, name, address, volume, picks } = self;
-        let Picks { map, swords, .. } = picks;
+        let Picks { map, swords, wins_needed, .. } = picks;
+        let wins = wins_needed.map_or(String::new(), |wins| wins.to_string());
         let [swords, colors, heads] =
             [swords, &picks.colors(), &picks.heads()].map(|names| names.join(","));
         let text = format!(
             "name={name}\naddress={address}\nvolume={volume}\nmap={map}\nswords={swords}\n\
-             colors={colors}\nheads={heads}\n"
+             colors={colors}\nheads={heads}\nwins={wins}\n"
         );
         if let Err(error) = std::fs::write(path, text) {
             eprintln!("I can't remember what's in the menu: {}: {error}", path.display());
@@ -137,7 +139,8 @@ mod tests {
         let swords = read_swords("long,long,short,regular");
         let names = |text| read_names(text);
         let looks = from_names(&names("violet,,mint,"), &names(",skull,,"));
-        let picks = Picks { map: "switchback".into(), swords, looks, ..Picks::default() };
+        let map = "switchback".into();
+        let picks = Picks { map, swords, looks, wins_needed: Some(3), ..Picks::default() };
         first.keep_picks(&picks);
         let next = Remembered::read(path.clone());
         assert_eq!((next.picks, next.volume), (picks, 0));

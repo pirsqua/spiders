@@ -1,12 +1,18 @@
 mod common;
 
-use common::{bots, input, left_to_right, next_inputs, real_match, run, scene};
-use sim::{Buttons, EventKind, Input, Phase, Sim};
+use common::{bots, config, data, input, left_to_right, next_inputs, real_match, run, scene};
+use sim::{Buttons, EventKind, GameData, Input, MOST_WINS, MatchConfig, Phase, Sim};
 
 const FLOOR: f32 = -5.25;
 
+const DUEL: &str = "name = \"Duel\"\nroom = [30.0, 12.0]\nspawns = [[-4.0, -5.25], [4.0, -5.25]]";
+
+fn duel_data() -> GameData {
+    data(DUEL, "")
+}
+
 fn duel() -> Sim {
-    scene([30.0, 12.0], &[[-4.0, FLOOR], [4.0, FLOOR]], "", "")
+    Sim::new(&config("test", 2, 1), &duel_data()).unwrap()
 }
 
 /// The left player runs at the right one, who only holds the blade up.
@@ -44,6 +50,37 @@ fn a_match_ends_when_someone_has_enough_wins() {
     let inputs = attack(&sim);
     run(&mut sim, 600, &inputs);
     assert_eq!(sim.view().phase, Phase::MatchOver { winner });
+}
+
+/// The feel file here says 3. A picked number counts instead, and nothing else about the
+/// match changes: until somebody has won, both are the same.
+#[test]
+fn a_match_takes_as_many_wins_as_somebody_picked() {
+    let usual = duel();
+    assert_eq!((usual.wins_needed(), usual.config().wins_needed), (3, None));
+    let lengths = [1, 2, 4].map(|wins| {
+        let setup = MatchConfig { wins_needed: Some(wins), ..usual.config().clone() };
+        let (mut sim, mut usual) = (Sim::new(&setup, &duel_data()).unwrap(), duel());
+        assert_eq!(sim.wins_needed(), wins);
+        let is_over = |sim: &Sim| matches!(sim.view().phase, Phase::MatchOver { .. });
+        while !is_over(&sim) {
+            let inputs = attack(&sim);
+            run(&mut sim, 1, &inputs);
+            run(&mut usual, 1, &inputs);
+            let same = is_over(&sim) || is_over(&usual) || sim.hash() == usual.hash();
+            assert!(same, "frame {}", sim.frame());
+            assert!(sim.frame() < 5000, "the match never ended");
+        }
+        let most = sim.view().players.iter().map(|player| player.wins).max();
+        assert_eq!(most, Some(wins));
+        sim.frame()
+    });
+    assert!(lengths.is_sorted_by(|a, b| a < b), "{lengths:?}");
+    for wins in [0, MOST_WINS + 1, u32::MAX] {
+        let setup = MatchConfig { wins_needed: Some(wins), ..usual.config().clone() };
+        let error = Sim::new(&setup, &duel_data()).err().unwrap().to_string();
+        assert_eq!(error, format!("a match takes 1 to 10 won rounds, not {wins}"));
+    }
 }
 
 #[test]

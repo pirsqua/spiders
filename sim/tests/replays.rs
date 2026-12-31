@@ -5,7 +5,7 @@ mod common;
 
 use common::{Bot, bots, config, data, next_inputs};
 use sim::{About, Difference, EventKind, GameData, MOST_REPLAY_BYTES, Origin, Playback, Recorder};
-use sim::{Level, Look, ModifierPick, PlayerSetup, Replay, Sim};
+use sim::{Level, Look, MatchConfig, ModifierPick, PlayerSetup, Replay, Sim};
 
 const EMPTY_MAP: &str = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
 
@@ -243,6 +243,22 @@ fn a_replay_from_before_anybody_picked_a_look_plays_to_the_same_end() {
     playback.verify().unwrap();
 }
 
+/// Format 3 is from before anybody could pick how many rounds win. So it's the number in
+/// the replay's own feel file.
+#[test]
+fn a_replay_from_before_anybody_picked_the_rounds_plays_to_the_same_end() {
+    let bytes = include_bytes!("fixtures/before_wins.replay");
+    let mut playback = Playback::new(Replay::from_bytes(bytes).unwrap()).unwrap();
+    let config = playback.sim().config();
+    let overgrown = ModifierPick { modifier: "overgrown".into(), level: Level::Normal };
+    assert_eq!((&config.modifiers[..], config.wins_needed), (&[overgrown][..], None));
+    let looks = [("violet", ""), ("", "skull")];
+    let looks = looks.map(|(color, head)| Look { color: color.into(), head: head.into() });
+    assert_eq!([0, 1].map(|player| config.players[player].look.clone()), looks);
+    assert_eq!((playback.sim().wins_needed(), playback.replay().frames()), (5, 400));
+    playback.verify().unwrap();
+}
+
 /// What people look like is in the replay, and changes nothing else.
 #[test]
 fn a_look_is_kept_and_changes_nothing() {
@@ -260,6 +276,30 @@ fn a_look_is_kept_and_changes_nothing() {
     recorder.finish();
     let replay = Replay::from_bytes(&recorder.take()).unwrap();
     assert_eq!(*replay.config(), picked);
+}
+
+/// How many rounds win is in the replay as well, and also counts after a reload.
+#[test]
+fn a_picked_number_of_rounds_is_kept() {
+    let data = data(EMPTY_MAP, "");
+    let picked = MatchConfig { wins_needed: Some(2), ..config("first", 2, 7) };
+    let mut sim = Sim::new(&picked, &data).unwrap();
+    let mut recorder = Recorder::new(about(2), &picked, &data).unwrap();
+    for frame in 0..120 {
+        sim.step(&[]);
+        recorder.add(&[], sim.hash());
+        if frame == 60 {
+            sim.reload(&data).unwrap();
+            recorder.reload(&data);
+        }
+    }
+    assert_eq!(sim.wins_needed(), 2);
+    recorder.finish();
+    let replay = Replay::from_bytes(&recorder.take()).unwrap();
+    assert_eq!(*replay.config(), picked);
+    let mut playback = Playback::new(replay).unwrap();
+    playback.verify().unwrap();
+    assert_eq!(playback.sim().wins_needed(), 2);
 }
 
 /// All computers in an online match stop recording in the same frame, although

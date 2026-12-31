@@ -38,6 +38,8 @@ pub struct Table {
     pub mode: Mode,
     pub map: String,
     pub modifiers: Vec<ModifierPick>,
+    /// Rounds that win. Nothing for the number in the feel file.
+    pub wins_needed: Option<u32>,
     /// The most players that fit, including the ones on this machine.
     pub seats: usize,
 }
@@ -87,6 +89,13 @@ impl OpenLobby {
     pub fn set_modifiers(&mut self, modifiers: Vec<ModifierPick>) {
         if modifiers != self.table.modifiers {
             self.table.modifiers = modifiers;
+            self.has_changed();
+        }
+    }
+
+    pub fn set_wins_needed(&mut self, wins_needed: Option<u32>) {
+        if wins_needed != self.table.wins_needed {
+            self.table.wins_needed = wins_needed;
             self.has_changed();
         }
     }
@@ -186,8 +195,8 @@ impl OpenLobby {
         let me = LobbyEntry { name: self.me.name.clone(), players: self.me.players.clone() };
         let guest = |it: &Guest| LobbyEntry { name: it.name.clone(), players: it.players.clone() };
         let machines = std::iter::once(me).chain(self.guests.iter().map(guest)).collect();
-        let Table { map, modifiers, .. } = &self.table;
-        Lobby { machines, map: map.clone(), modifiers: modifiers.clone(), you }
+        let Table { map, modifiers, wins_needed, .. } = self.table.clone();
+        Lobby { machines, map, modifiers, wins_needed, you }
     }
 
     /// Hands out the seats. The answer is the plan from our own point of view,
@@ -212,6 +221,7 @@ impl OpenLobby {
                 map: self.table.map.clone(),
                 players: self.me.players.iter().chain(players).cloned().collect(),
                 modifiers: self.table.modifiers.clone(),
+                wins_needed: self.table.wins_needed,
             },
             machines: std::iter::once(me).chain(self.guests.iter().map(guest)).collect(),
             you: 0,

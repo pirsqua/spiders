@@ -146,7 +146,7 @@ mod tests {
         let data = DataFolder::find().unwrap().read().unwrap();
         let players = vec![PlayerSetup::new("basic"); 2];
         let (mode, map, modifiers) = (Mode::Versus, "switchback".into(), Vec::new());
-        let config = MatchConfig { seed: 1, mode, map, players, modifiers };
+        let config = MatchConfig { seed: 1, mode, map, players, modifiers, wins_needed: None };
         let sim = Sim::new(&config, &data).unwrap();
         let walls = Walls::new(&sim.solids(), sim.room());
         let tunnels = Tunnels::new(&sim.map().tunnels, &walls);

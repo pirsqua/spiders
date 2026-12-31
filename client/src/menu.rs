@@ -2,11 +2,11 @@
 //! network in here: a press goes in, and sometimes an order comes out.
 
 use crate::address::{Address, PORT};
-use crate::picks::{self, Choices, LEVELS};
+use crate::picks::{self, Choices, LEVELS, turn_wins};
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
 use crate::replays::Entry;
 use crate::speaker::{LOUDEST, TO_START_WITH};
-use sim::ModifierPick;
+use sim::{MOST_WINS, ModifierPick};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +72,8 @@ pub enum Item {
     Map(usize),
     /// Leads to them from the lobby.
     PickMap,
+    /// How many won rounds a match takes. Left and right change it, below the maps.
+    Wins,
     /// Leads to the modifiers, from the map and from the lobby.
     Modifiers,
     /// One of them. Left and right turn it up or down.
@@ -201,6 +203,8 @@ pub struct Menu {
     pub map: usize,
     /// Which modifiers are on.
     pub modifiers: Vec<ModifierPick>,
+    /// Rounds that win, if somebody picked another number than the usual one.
+    pub wins_needed: Option<u32>,
     pub replays: Vec<Entry>,
     /// Where they are.
     pub replay_folder: PathBuf,
@@ -225,6 +229,7 @@ impl Menu {
             choices: Choices::default(),
             map: 0,
             modifiers: Vec::new(),
+            wins_needed: None,
             replays: Vec::new(),
             replay_folder: PathBuf::new(),
             page: 0,
@@ -299,10 +304,11 @@ impl Menu {
             Screen::JoinHere => vec![Item::StartHere, Item::Back],
             Screen::Map(_) => {
                 let maps = (0..self.choices.maps.len()).map(Item::Map);
-                // The lobby has its own way to them.
+                // The lobby has its own way to the modifiers.
                 let is_here = self.screen == Screen::Map(Ahead::Match);
                 let leads_there = is_here && !self.choices.modifiers.is_empty();
-                maps.chain(leads_there.then_some(Item::Modifiers)).chain([Item::Back]).collect()
+                let modifiers = leads_there.then_some(Item::Modifiers);
+                maps.chain([Item::Wins]).chain(modifiers).chain([Item::Back]).collect()
             }
             Screen::Modifiers(_) => {
                 let all = (0..self.choices.modifiers.len()).map(Item::Modifier);
@@ -384,6 +390,10 @@ impl Menu {
                 Screen::Paused | Screen::Leave => return self.go_back(),
                 Screen::Keypad | Screen::Letters(_) => return self.pick(Item::Done),
                 Screen::Modifiers(_) => return self.go_back(),
+                // It says "go on", and not "one more round".
+                Screen::Map(_) if self.lit() == Some(Item::Wins) => {
+                    return self.pick(Item::Map(self.map));
+                }
                 _ => return self.pick_by_gamepad(self.lit()?),
             },
             Press::Back => return self.go_back(),
@@ -425,6 +435,10 @@ impl Menu {
                 let count = self.choices.maps.len() as isize;
                 self.at = (self.at as isize + by).rem_euclid(count) as usize;
             }
+            Screen::Map(_) if self.lit() == Some(Item::Wins) => {
+                let usual = self.choices.usual_wins;
+                self.wins_needed = turn_wins(self.wins_needed, usual, by as i32);
+            }
             Screen::Modifiers(_) => {
                 if let Some(Item::Modifier(number)) = self.lit()
                     && let Some(twist) = self.choices.modifiers.get(number)
@@ -437,6 +451,11 @@ impl Menu {
             }
             _ => {}
         }
+    }
+
+    /// Rounds that win the next match.
+    pub fn wins(&self) -> u32 {
+        self.wins_needed.unwrap_or(self.choices.usual_wins)
     }
 
     fn move_by(&mut self, by: isize) {
@@ -472,6 +491,11 @@ impl Menu {
                 Screen::Lobby(_) => self.show(Screen::Modifiers(Ahead::Lobby)),
                 _ => self.show(Screen::Modifiers(Ahead::Match)),
             },
+            // One more, for people with only a mouse, and after the most it's one again.
+            Item::Wins => {
+                let by = if self.wins() >= MOST_WINS { 1 - self.wins() as i32 } else { 1 };
+                self.wins_needed = turn_wins(self.wins_needed, self.choices.usual_wins, by);
+            }
             // The next level, for people with only a mouse, and off after the last one.
             Item::Modifier(number) => {
                 if let Some(twist) = self.choices.modifiers.get(number) {
@@ -703,8 +727,10 @@ mod tests {
         menu.press(Press::Left);
         // Down and up again leads back to the same one.
         menu.press(Press::Down);
+        menu.press(Press::Down);
         menu.press(Press::Right);
         assert_eq!((menu.lit(), menu.map), (Some(Item::Back), 2));
+        menu.press(Press::Up);
         menu.press(Press::Up);
         assert_eq!(menu.lit(), Some(Item::Map(2)));
         // Somebody saves a new map in the folder meanwhile.
@@ -717,7 +743,35 @@ mod tests {
         menu.offer(maps(&[]));
         menu.show(Screen::Map(Ahead::Match));
         menu.press(Press::Right);
-        assert_eq!(menu.items(), [Item::Back]);
+        assert_eq!(menu.items(), [Item::Wins, Item::Back]);
+    }
+
+    #[test]
+    fn left_and_right_below_the_maps_make_a_match_longer_or_shorter() {
+        for ahead in [Ahead::Match, Ahead::Lobby] {
+            let mut menu = menu();
+            menu.offer(Choices { usual_wins: 5, ..maps(&["a", "b"]) });
+            menu.show(Screen::Map(ahead));
+            menu.press(Press::Right);
+            assert_eq!((menu.wins(), menu.wins_needed), (5, None), "only while it's lit");
+            menu.press(Press::Down);
+            assert_eq!(menu.lit(), Some(Item::Wins));
+            menu.press(Press::Left);
+            assert_eq!((menu.wins(), menu.wins_needed), (4, Some(4)));
+            menu.press(Press::Right);
+            assert_eq!((menu.wins(), menu.wins_needed), (5, None), "that's the usual one");
+            (0..20).for_each(|_| _ = menu.press(Press::Left));
+            assert_eq!(menu.wins(), 1);
+            (0..20).for_each(|_| _ = menu.press(Press::Right));
+            assert_eq!(menu.wins(), MOST_WINS);
+            // With a mouse or a button it goes around instead.
+            assert_eq!((menu.press(A), menu.wins()), (None, 1));
+            assert_eq!((menu.press(Press::Click(2)), menu.wins()), (None, 2));
+            // Start goes on with the map that's picked.
+            let goes_on = if ahead == Ahead::Match { Order::PlayHere } else { Order::TakeMap };
+            assert_eq!((menu.press(Press::Start), menu.map), (Some(goes_on), 1));
+            assert_eq!(menu.wins(), 2);
+        }
     }
 
     #[test]
@@ -751,7 +805,9 @@ mod tests {
         menu.press(Press::Up);
         assert_eq!(menu.lit(), Some(Item::Modifiers));
         menu.press(Press::Up);
+        menu.press(Press::Up);
         assert_eq!(menu.lit(), Some(Item::Map(1)));
+        menu.press(Press::Down);
         menu.press(Press::Down);
         assert_eq!(menu.press(A), None);
         assert_eq!((menu.screen(), menu.map), (&Screen::Modifiers(Ahead::Match), 1));

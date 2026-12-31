@@ -141,6 +141,38 @@ fn modifiers_are_the_same_for_everyone() {
     assert!(party.assert_in_sync(&[0, 1, 2]) > 60);
 }
 
+/// The same for how long a match takes. Only the opener's number counts, and the match
+/// ends for everybody in the same frame.
+#[test]
+fn everyone_plays_to_the_same_number_of_wins() {
+    let mut party = picking(BAD, 3, &[&["basic"], &["long"], &["short"]]);
+    let seen = |party: &Party| {
+        party
+            .machines
+            .iter()
+            .map(|machine| match machine.game.stage() {
+                Stage::Lobby(lobby) => lobby.wins_needed,
+                _ => panic!("not in the lobby"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(seen(&party), [None; 3]);
+    party.machines[0].game.set_wins_needed(Some(7));
+    party.run(ms(300));
+    party.machines[0].game.set_wins_needed(Some(1));
+    party.machines[2].game.set_wins_needed(Some(9));
+    party.run(Duration::from_secs(2));
+    assert_eq!(seen(&party), [Some(1); 3]);
+    party.machines[0].game.start();
+    party.machines[0].game.set_wins_needed(None);
+    party.run(Duration::from_secs(6));
+    for machine in &party.machines {
+        let sim = machine.session().sim();
+        assert_eq!((sim.config().wins_needed, sim.wins_needed()), (Some(1), 1));
+    }
+    assert!(party.assert_in_sync(&[0, 1, 2]) > 60);
+}
+
 /// The opener's word counts, whatever is still on its way.
 #[test]
 fn a_change_at_the_last_moment_is_the_same_for_everyone() {

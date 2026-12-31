@@ -247,7 +247,7 @@ mod tests {
         let mut players = vec![PlayerSetup::new("basic"); 3];
         players[1].look.color = "violet".into();
         let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
-        let config = MatchConfig { seed: 1, mode, map, players, modifiers };
+        let config = MatchConfig { seed: 1, mode, map, players, modifiers, wins_needed: None };
         Sim::new(&config, &data.unwrap()).unwrap()
     }
 

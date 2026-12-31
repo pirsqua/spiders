@@ -263,6 +263,7 @@ mod tests {
                 map: MAP.into(),
                 players: setup,
                 modifiers: Vec::new(),
+                wins_needed: None,
             };
             let mut sim = Sim::new(&config, &data).unwrap();
             let solids = sim.solids();

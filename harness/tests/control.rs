@@ -60,6 +60,7 @@ fn config(players: usize, seed: u64) -> MatchConfig {
         map: harness::data::MAP.into(),
         players: vec![player; players],
         modifiers: Vec::new(),
+        wins_needed: None,
     }
 }
 
@@ -252,6 +253,10 @@ fn a_match_can_have_its_own_feel_values() {
     let mut script = Script::new();
     let usual = script.say(json!({ "do": "start", "seed": 2, "bots": [0, 1] }));
     let usual_later = script.say(json!({ "do": "step", "frames": 300 }));
+    script.say(json!({ "do": "start", "wins_needed": 3 }));
+    assert_eq!(script.say(json!({ "do": "state" }))["wins_needed"], 3);
+    script.error(json!({ "do": "start", "wins_needed": 0 }));
+    script.error(json!({ "do": "start", "wins_needed": 11 }));
     let feel = json!({ "body": { "gravity": 5 }, "round": { "wins_needed": 1 } });
     let light = script.say(json!({ "do": "start", "seed": 2, "bots": [0, 1], "feel": feel }));
     assert_eq!(light["frame"], usual["frame"]);

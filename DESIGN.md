@@ -142,7 +142,7 @@ sim.reload(&GameData)         // new feel values, offline only
 Recorder, Replay, Playback    // section 8
 ```
 
-`MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the map and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice.
+`MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the map, how many rounds win, the modifiers and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice.
 
 Internally there are three parts. **State** is copied and hashed. **Scratch** is Rapier's memory, which can be thrown away at any time. **Rules** are the data files, which don't change during a round.
 
@@ -426,9 +426,9 @@ The crate `net` does all of this, and the client uses it (section 10). Three cop
 
 ### Starting a match
 
-One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one directly.
+One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, how many rounds win, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one directly.
 
-Until the start, everybody can still pick another sword, color or head, and the opener another map and modifiers. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
+Until the start, everybody can still pick another sword, color or head, and the opener another map, other modifiers and another number of rounds. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
 
 Before the first frame, everyone sends everyone these five things: build version, data hash, match setup, the result of a short trial match, and who they've heard so far. That finds:
 
@@ -524,7 +524,7 @@ end        number of frames, and who won
 - **A changed byte is caught**, wherever it is, because the hashes of its part don't fit anymore. An input that was changed together with these hashes is caught when it's played, by the hash of the state.
 - **Files get sent around**, so a broken one, or one that was made to do harm, has to give a sentence and never a crash. At most 64 MB, 4 hours and 256 players get read, and nothing is reserved because a file claims to be big. Tests change every byte, cut off the file everywhere, and put nonsense into parts with the right hashes.
 - **Inputs are small.** For each frame there's one byte per player that says which of their eight input bytes are new, and then those. Frames in which nobody changes anything are only counted. Five minutes with four bots take about 200 KB. If all four turn both sticks in every frame, it's 480 KB.
-- **Older formats** still open, as long as their rules still work. Format 3 is today's, format 2 is from before anybody could pick a color or a head, and format 1 from before there were modifiers. `parts.rs` knows how their match setup looked.
+- **Older formats** still open, as long as their rules still work. Format 4 is today's, format 3 is from before anybody could pick how many rounds win, format 2 from before there were colors and heads to pick, and format 1 from before there were modifiers. `parts.rs` knows how their match setup looked.
 - **What isn't in it:** network addresses. What is: the players' names and the data files. The menu says so where people pick the files.
 
 ### Playing it
@@ -562,7 +562,7 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 
 | Command | Does |
 |---|---|
-| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"colors":["violet","mint"],"heads":["skull"],"modifiers":{"dust":"strong"},"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword, the colors and heads of the seats, no modifiers and the values from the files |
+| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"colors":["violet","mint"],"heads":["skull"],"modifiers":{"dust":"strong"},"wins_needed":3,"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword, the colors and heads of the seats, no modifiers, and the rounds to win and all other values from the files |
 | `{"do":"step","frames":10}` | Plays exactly that many frames, 1 if it doesn't say |
 | `{"do":"step","until":"knocked_out","frames":3600}` | Plays until something happens, but not longer than this. With `"player":2` it has to happen to that player. `event` in the answer says what it was, or `null` |
 | `{"do":"input","player":0,"input":{"move":[1,0],"aim":[0,1],"web":[1,1],"hold":["jump","web","use"]}}` | Holds this until the next one. What's left out is at rest |
@@ -645,7 +645,7 @@ The menu has six entries: play here, open, join, watch a replay, the volume, qui
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
 - `banner.rs` says which modifiers are on when a round begins, under the big words. Once the fight is on, it goes as soon as a sword could reach it.
-- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, the map, the swords and what everybody looked like in `online.txt`, next to `data`.
+- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, the map, how many rounds win, the swords and what everybody looked like in `online.txt`, next to `data`.
 - `picks.rs` knows what there is to pick from. It asks the data files, so a new sword or map shows up in the menu by itself.
 
 How it behaves, and why:
@@ -654,6 +654,7 @@ How it behaves, and why:
 - **Everybody picks at the same time**, each with their own stick or arrows, on their own place: a head, a color or a sword with left and right, and up and down go from one to the next. The light begins on the sword, because that one changes the fight. It's drawn in its color and as long as it is next to the others. So on this screen no stick moves the light, and A always means "go on".
 - **It's the same before an online match**, so nobody has to do all of it in the lobby.
 - **The map is a screen of its own** after that, because it's for all of them, and anybody may pick it. The drawings all have the same scale, so a small map looks small. For 0.4 seconds nothing there begins a match, because two people often say "go on" at once.
+- **How long a match takes** is right below the maps: 1 to 10 won rounds, 5 if nobody says anything else. Left and right change it, for everybody, and whoever opened an online match does it in the same place. The game remembers it for the next evening, like the map. Ten is the most because the marks that count wins still fit next to each other then, for four players on any screen.
 - **Modifiers have a screen of their own**, one button below the maps and one in the lobby of whoever opened the match. Each has its name, what it does, and off, on and strong next to each other, which left and right change. Whoever plays here may turn them, and that counts at once.
 - **A rematch keeps everything.** Other swords or another map are one step away, from the pause and after a match, and nobody has to join again.
 - **Typing an address:** numbers or a name, with an optional port. The usual one is 7777. Names like the ones Tailscale gives out are looked up on the side, because that can take seconds. IPv6 isn't supported.
@@ -838,7 +839,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 ### The first full versus version
 
 - **Players:** 2 to 4, on one couch, online, or both at once. A match with one player is practice.
-- **Rules:** one hit knocks you out, the last one standing wins the round, and 5 rounds win the match. Deadly walls that creep in were planned as well, but the owner isn't sold on them. Lava in some places of the maps came instead (section 5).
+- **Rules:** one hit knocks you out, the last one standing wins the round, and 5 rounds win the match, or as many as people pick (section 10). Deadly walls that creep in were planned as well, but the owner isn't sold on them. Lava in some places of the maps came instead (section 5).
 - **Movement:** crawling, jumping and swinging as they are, plus the charged leap. For the leap you hold attack and the blade shrinks, then let go and it snaps out and launches you.
 - **Weapons:** the blade, a spear, a piercing pistol, a shotgun and a grenade. Everyone starts with a blade.
 - **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. A grenade sticks to a blade, and blasts set off other explosives.
@@ -848,7 +849,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 ### Right after it
 
 - **Modifiers**, each with a normal and a strong level. The first five are built (section 6). They only change numbers that are already in the feel file. A few more need a small rule, like a shield that takes one hit.
-- **Versus settings and presets:** score to win, which maps, which weapons.
+- **Versus settings and presets:** score to win (that one is in, section 10), which maps, which weapons.
 - **Waves for 1 to 4 players:** three lives, three waves per map, an upgrade to pick in between. The first enemies are a flyer that charges with a blade, an armored ball that chases you, and a darting shooter. Hurting your friends can be switched off.
 - **More weapons and maps:** a bigger and a double blade, a mine, a rocket launcher, bouncing saws and a laser. Platforms that move, spin and break.
 - **Around the match:** a plain menu (that one is in), a practice room while you wait, a replay of the last knockout in slow motion, and settings for screen shake and flashes.

@@ -314,6 +314,38 @@ fn modifiers_are_off_until_somebody_wants_them_and_stay_for_a_rematch() {
     assert_eq!(modifiers(&couch), wanted);
 }
 
+#[test]
+fn people_decide_how_long_a_match_takes() {
+    let mut couch = Computer::new("length");
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.begin_here(&[0, 1]);
+    let needed = |couch: &Computer| couch.session().shown().sim().wins_needed();
+    assert_eq!(needed(&couch), 1, "the number in the feel file");
+
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::PickAgain);
+    couch.wait(1.0);
+    couch.tap(0, PadButton::Start);
+    couch.wait(0.5);
+    // Anybody may.
+    couch.tap(1, PadButton::Down);
+    assert_eq!(couch.session().menu.lit(), Some(Item::Wins));
+    couch.tap(1, PadButton::Right);
+    couch.tap(0, PadButton::Start);
+    assert_eq!((couch.screen(), needed(&couch)), (&Screen::Closed, 2));
+
+    // One won round isn't enough anymore.
+    play_to_the_end(&mut couch, [1, 2]);
+    let wins = couch.session().shown().view().players.iter().map(|it| it.wins).max();
+    assert_eq!(wins, Some(2));
+    // And it's the same for a rematch.
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.wait(1.5);
+    couch.tap(0, PadButton::Start);
+    assert!(couch.frame() < 10);
+    assert_eq!(needed(&couch), 2);
+}
+
 /// Bots play with these gamepads until somebody has won the match.
 fn play_to_the_end(couch: &mut Computer, seeds: [u64; 2]) {
     let mut bots = seeds.map(Bot::new);
@@ -713,6 +745,10 @@ fn an_evening_between_two_homes() {
     let picked_looks = looks(&both[0]);
     both[0].pick(0, Item::PickMap);
     assert_eq!(*both[0].screen(), Screen::Map(Ahead::Lobby));
+    // It also takes two won rounds now.
+    both[0].tap(0, PadButton::Down);
+    both[0].tap(0, PadButton::Right);
+    both[0].tap(0, PadButton::Up);
     both[0].tap(0, PadButton::Right);
     both[0].tap(0, PadButton::A);
     assert_eq!(*both[0].screen(), Screen::Lobby(Goal::Open));
@@ -730,7 +766,8 @@ fn an_evening_between_two_homes() {
     until(&mut both, "both know what's on", |both| {
         both.iter().all(|it| {
             let online = it.session().online.as_ref().unwrap();
-            matches!(online.now(), Now::Lobby(lobby) if lobby.modifiers == giant)
+            let is_right = |it: &net::Lobby| it.modifiers == giant && it.wins_needed == Some(2);
+            matches!(online.now(), Now::Lobby(lobby) if is_right(&lobby))
         })
     });
     assert_eq!(*both[0].screen(), Screen::Modifiers(Ahead::Lobby));
@@ -743,7 +780,8 @@ fn an_evening_between_two_homes() {
     both.iter().for_each(|computer| assert_eq!(played_with(computer), picked));
     both.iter().for_each(|it| assert_eq!(it.session().shown().looks(), picked_looks));
     for computer in &both {
-        assert_eq!(computer.session().shown().sim().config().modifiers, giant);
+        let sim = computer.session().shown().sim();
+        assert_eq!((&sim.config().modifiers[..], sim.wins_needed()), (&giant[..], 2));
     }
 
     // Bo's gamepad is gone, and nobody waits for that.

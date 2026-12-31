@@ -248,6 +248,13 @@ impl OnlineGame {
         }
     }
 
+    /// And for the rounds that win.
+    pub fn set_wins_needed(&mut self, wins_needed: Option<u32>) {
+        if let State::Open(lobby) = &mut self.state {
+            lobby.set_wins_needed(wins_needed);
+        }
+    }
+
     /// Leaves, wherever the game stands. The others hear about it.
     pub fn leave(&mut self) {
         let mut out = Outgoing::new();

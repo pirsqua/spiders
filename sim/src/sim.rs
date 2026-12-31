@@ -31,7 +31,14 @@ pub struct MatchConfig {
     /// What's switched on, for everybody. They count in this order, and none may be
     /// in it twice.
     pub modifiers: Vec<ModifierPick>,
+    /// Rounds that win this match, up to `MOST_WINS`. If nobody picked a number, it's
+    /// the one in the feel file.
+    pub wins_needed: Option<u32>,
 }
+
+/// The longest match that people can pick. The marks that count wins still fit next to
+/// each other then, for four players on any screen.
+pub const MOST_WINS: u32 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerSetup {
@@ -154,6 +161,14 @@ impl Rules {
                 config.players.len()
             )));
         }
+        let mut round = data.round.clone();
+        if let Some(wins) = config.wins_needed {
+            if !(1..=MOST_WINS).contains(&wins) {
+                let message = format!("a match takes 1 to {MOST_WINS} won rounds, not {wins}");
+                return Err(SetupError(message));
+            }
+            round.wins_needed = wins;
+        }
         let spider = |player: &PlayerSetup| {
             let spider = data.spiders.get(&player.spider).ok_or_else(|| {
                 SetupError(format!("there's no spider called \"{}\"", player.spider))
@@ -177,7 +192,7 @@ impl Rules {
         Ok(Rules {
             map: map.clone(),
             lava: Lava::new(map, data),
-            round: data.round.clone(),
+            round,
             spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
             swords: swords.collect(),
             modifiers: modifiers.collect(),

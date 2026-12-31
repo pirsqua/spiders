@@ -313,17 +313,23 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                 let text = match (item, menu.one_more) {
                     (Item::OneMore, Some(players)) => format!("New match for {players}"),
                     (Item::PickMap, _) => match online.map(Online::now) {
-                        Some(Now::Lobby(lobby)) => format!("Map: {}", map_name(menu, &lobby.map)),
+                        Some(Now::Lobby(lobby)) => {
+                            format!("{}, {}", map_name(menu, &lobby.map), first_to(menu.wins()))
+                        }
                         _ => "Map".into(),
                     },
                     (Item::Modifiers, _) => match menu.modifiers.len() {
                         0 => "Modifiers: none".into(),
                         count => format!("Modifiers: {count} on"),
                     },
+                    (Item::Wins, _) => format!("Rounds to win: {}", menu.wins()),
                     (Item::Volume, _) if menu.volume == 0 => "Volume off".into(),
                     (Item::Volume, _) => format!("Volume {}", menu.volume),
                     _ => text.into(),
                 };
+                // On these, left and right do something.
+                let turns = matches!(item, Item::Wins | Item::Volume);
+                let text = if turns && lit { format!("<  {text}  >") } else { text };
                 if is_in_line {
                     // The way back is on the left.
                     line_of_buttons.insert(0, (i, text, [lit, works]));
@@ -431,7 +437,7 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         // These have their own place on the screen, or a number in them.
         Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
         Item::OneMore | Item::Volume | Item::Map(_) | Item::PickMap => "",
-        Item::Modifiers | Item::Modifier(_) => "",
+        Item::Modifiers | Item::Modifier(_) | Item::Wins => "",
         Item::Erase | Item::Clear | Item::Done => "",
     }
 }
@@ -551,6 +557,11 @@ fn map_name<'a>(menu: &'a Menu, id: &'a str) -> &'a str {
     map.map_or(id, |map| &map.name)
 }
 
+/// How long a match takes, in the words that people use for it.
+fn first_to(wins: u32) -> String {
+    format!("first to {wins}")
+}
+
 fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online, seats: &Seats, menu: &Menu) {
     let lobby = match online.now() {
         Now::Lobby(lobby) => lobby,
@@ -575,7 +586,8 @@ fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online, seats: &Seats, menu: 
         How::Join(_) => {
             let opener = entries.first().map_or("The opener", |entry| &entry.name);
             let map = map_name(menu, &lobby.map);
-            rows.push(line(format!("{opener} starts the match on {map}"), READ, WORDS));
+            let wins = first_to(lobby.wins_needed.unwrap_or(menu.choices.usual_wins));
+            rows.push(line(format!("{opener} starts the match on {map}, {wins}"), READ, WORDS));
             rows.extend(with_modifiers(menu, &lobby.modifiers));
         }
     }
@@ -1186,7 +1198,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 6 + 3 + 3 + 15 + 2 + 4 + 6 + 5 + 40 + 8 + 2 + 1 + 4 + 2);
+        assert_eq!(items, 6 + 3 + 3 + 15 + 2 + 5 + 6 + 5 + 40 + 8 + 2 + 1 + 4 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of
@@ -1222,7 +1234,8 @@ mod tests {
         };
         let machines = NAMES.iter().enumerate().map(machine).collect();
         let modifiers = all_strong();
-        let everyone = net::Lobby { machines, map: "bridge".into(), modifiers, you: 1 };
+        let everyone =
+            net::Lobby { machines, map: "bridge".into(), modifiers, wins_needed: Some(10), you: 1 };
         let choices = Choices::new(&DataFolder::find().unwrap().read().unwrap());
         let places = places_in_lobby(&everyone, &seats(4, 0), &choices, Goal::Open);
         assert_eq!(places.iter().filter(|place| place.picking.is_some()).count(), 1);

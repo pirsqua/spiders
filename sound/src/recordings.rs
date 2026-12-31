@@ -125,6 +125,22 @@ pub struct Recordings {
     pub steel: Vec<Take>,
     /// Telephones and screens, as the same pickup hears them.
     pub zaps: Vec<Take>,
+    /// Shots of a large ray gun, for the pistol.
+    pub shots: Vec<Take>,
+    /// Short crunchy blasts, for the shotgun.
+    pub blasts: Vec<Take>,
+    /// Deep explosions, for the grenade.
+    pub booms: Vec<Take>,
+    /// A force field that switches on, for a weapon that appears.
+    pub fields: Vec<Take>,
+    /// A small spring-loaded blade that snaps out, for arming a grenade.
+    pub springs: Vec<Take>,
+    /// Short low blips, for a grenade's fuse.
+    pub blips: Vec<Take>,
+    /// Something light that's knocked on, for grabbing.
+    pub taps: Vec<Take>,
+    /// Light metal that's knocked on, for a shot that bounces.
+    pub clinks: Vec<Take>,
 }
 
 static ALL: LazyLock<Recordings> = LazyLock::new(|| Recordings {
@@ -141,6 +157,14 @@ static ALL: LazyLock<Recordings> = LazyLock::new(|| Recordings {
     ],
     steel: takes!["steel_1", "steel_2", "steel_3", "steel_4", "steel_5"],
     zaps: takes!["zap_1", "zap_2", "zap_3", "zap_4", "zap_5", "zap_6", "zap_7", "zap_8"],
+    shots: takes!["shot_1", "shot_2", "shot_3", "shot_4", "shot_5"],
+    blasts: takes!["blast_1", "blast_2", "blast_3", "blast_4"],
+    booms: takes!["boom_1", "boom_2", "boom_3"],
+    fields: takes!["field_1", "field_2", "field_3", "field_4", "field_5"],
+    springs: takes!["spring_1", "spring_2", "spring_3"],
+    blips: takes!["blip_1", "blip_2"],
+    taps: takes!["tap_1", "tap_2", "tap_3", "tap_4", "tap_5"],
+    clinks: takes!["clink_1", "clink_2", "clink_3", "clink_4", "clink_5"],
 });
 
 pub fn all() -> &'static Recordings {
@@ -265,7 +289,22 @@ mod tests {
     #[test]
     fn every_recording_can_be_read_and_the_list_names_them_all() {
         let all = all();
-        let kinds = [&all.motors, &all.buzz, &all.wooshes, &all.thumps, &all.steel, &all.zaps];
+        let kinds = [
+            &all.motors,
+            &all.buzz,
+            &all.wooshes,
+            &all.thumps,
+            &all.steel,
+            &all.zaps,
+            &all.shots,
+            &all.blasts,
+            &all.booms,
+            &all.fields,
+            &all.springs,
+            &all.blips,
+            &all.taps,
+            &all.clinks,
+        ];
         let count: usize = kinds.iter().map(|kind| kind.len()).sum();
         let list = include_str!("../recordings/SOURCES.md");
         let files = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/recordings")).unwrap();

@@ -69,6 +69,9 @@ pub struct Director {
     counted: u32,
     begun: u32,
     dice: Noise,
+    /// The last beat of each armed grenade that was heard, by item, so that a frame
+    /// that's played again online doesn't blip twice.
+    fuses: Vec<(usize, i32)>,
 }
 
 impl Default for Director {
@@ -81,6 +84,7 @@ impl Default for Director {
             counted: 0,
             begun: 0,
             dice: Noise::new(3),
+            fuses: Vec::new(),
         }
     }
 }
@@ -114,9 +118,38 @@ impl Director {
             orders.extend(plays.into_iter().map(Order::Play));
         }
         orders.extend(self.count_down(view).map(|sound| Order::Play(Play::new(sound))));
+        self.listen_to_fuses(view, ears, &mut orders);
         self.listen_to_motion(view, swords, ears, &mut orders);
         self.frame = view.frame;
         orders
+    }
+
+    /// An armed grenade blips at each second that's left, and four times in the last
+    /// one.
+    fn listen_to_fuses(&mut self, view: &View, ears: Ears, orders: &mut Vec<Order>) {
+        let armed = |(i, item): (usize, &sim::ItemView)| {
+            let left = item.blade.fuse.filter(|_| !item.gone)?;
+            let middle = (item.blade.handle + item.blade.tip) * 0.5;
+            Some((i, left, middle))
+        };
+        let now: Vec<(usize, f32, Vec2)> =
+            view.items.iter().enumerate().filter_map(armed).collect();
+        self.fuses.retain(|(item, _)| now.iter().any(|(i, ..)| i == item));
+        for (item, left, at) in now {
+            let beat = if left > 1.0 { left.ceil() as i32 + 4 } else { (left * 4.0).ceil() as i32 };
+            match self.fuses.iter_mut().find(|(i, _)| *i == item) {
+                // The first beat is the arming itself.
+                None => self.fuses.push((item, beat)),
+                Some((_, heard)) if beat < *heard => {
+                    *heard = beat;
+                    if beat > 0 {
+                        let side = ears.side(at.x);
+                        orders.push(Order::Play(Play { side, ..Play::new(Sound::Fuse) }));
+                    }
+                }
+                Some(_) => {}
+            }
+        }
     }
 
     /// Two low notes while everybody waits, and a high one when it begins.
@@ -288,6 +321,33 @@ impl Director {
                 }
             }
             EventKind::MatchOver { .. } => vec![Play { wait: 0.45, ..new(Sound::MatchWon) }],
+            EventKind::Shot { at, pellets, .. } => {
+                let sound = if pellets > 1 { Sound::Blast } else { Sound::Shot };
+                vec![Play { side: ears.side(at.x), ..loose(sound) }]
+            }
+            EventKind::ShotBounced { at, off_sword } => {
+                let gain = if off_sword { 0.0 } else { -5.0 };
+                vec![Play { side: ears.side(at.x), gain, ..loose(Sound::Ricochet) }]
+            }
+            // A blast fills the room like a knockout, so it stays near the middle.
+            EventKind::Blast { at, .. } => {
+                vec![Play { side: ears.side(at.x) * 0.5, ..loose(Sound::Boom) }]
+            }
+            EventKind::Armed { spider, .. } => {
+                vec![Play { side: side_of(spider), ..loose(Sound::Armed) }]
+            }
+            EventKind::Thrown { spider, .. } => {
+                vec![Play { side: side_of(spider), ..loose(Sound::Throw) }]
+            }
+            EventKind::Grabbed { spider, .. } => {
+                vec![Play { side: side_of(spider), ..loose(Sound::Grab) }]
+            }
+            EventKind::Recalled { spider, .. } => {
+                vec![Play { side: side_of(spider), ..loose(Sound::Recall) }]
+            }
+            EventKind::Spawned { at, .. } => {
+                vec![Play { side: ears.side(at.x), ..loose(Sound::Appear) }]
+            }
             // Webs are silent on purpose. Everybody shoots one every moment.
             _ => vec![],
         }
@@ -341,6 +401,31 @@ mod tests {
     fn plays(orders: Vec<Order>) -> Vec<Play> {
         let play = |order| if let Order::Play(play) = order { Some(play) } else { None };
         orders.into_iter().filter_map(play).collect()
+    }
+
+    /// In a long fight with every weapon appearing, the weapons are heard: a gun,
+    /// a grab and new weapons. An armed grenade blips as it runs down,
+    /// and every blip only once.
+    #[test]
+    fn the_weapons_are_heard() {
+        let mut director = Director::default();
+        let mut heard = std::collections::BTreeMap::new();
+        let mut armed = 0;
+        fight(60 * 240, |sim| {
+            let view = sim.view();
+            armed +=
+                sim.events().iter().filter(|it| matches!(it.kind, EventKind::Armed { .. })).count();
+            for play in plays(director.hear(sim.events(), &view, sim.swords(), EARS)) {
+                *heard.entry(format!("{:?}", play.sound)).or_insert(0) += 1;
+            }
+        });
+        for sound in ["Shot", "Grab", "Appear"] {
+            assert!(heard.contains_key(sound), "no {sound} in {heard:?}");
+        }
+        // Two blips a second for the first two seconds and four in the last one:
+        // six for each grenade at most, also when it blows up early.
+        let blips = heard.get("Fuse").copied().unwrap_or(0);
+        assert!(blips <= 6 * armed, "{blips} blips for {armed} grenades");
     }
 
     /// On a fast screen, several pictures show the same frame. They add nothing.

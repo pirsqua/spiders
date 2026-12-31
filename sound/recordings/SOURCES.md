@@ -11,10 +11,12 @@ None of them comes from a film or from another game.
 | Micro Pack: Organic Wooshes | Ben Burnes | Kitchen things and the end of a cable, swung around | The same |
 | Toolbox Rummaging (Sept 2021) | Ben Burnes | A toolbox | The same |
 | Impact Sounds (1.0) | Kenney, kenney.nl | Things that hit other things | Its own `License.txt`: "Creative Commons Zero, CC0" |
+| Sci-Fi Sounds (1.0) | Kenney, kenney.nl | Ray guns, explosions, force fields | Its own `License.txt`: "Creative Commons Zero, CC0" |
+| Smol Mechanisms (May 2021) | Ben Burnes | Small mechanisms: springs, ratchets, clicks | Its own `_README.txt`: "These sounds are public domain (Creative Commons 0)" |
 
 Read on December 31, 2026, in the copy of these packs at github.com/robj1925/free-sfx-library, which has the readme of every pack in its folder `licenses`. What the two micro packs were recorded with is from their page, ben-burnes.gumroad.com/l/MicroPacks.
 
-What we did to them: cut out a piece, took out what's below about 30 to 120 Hz and above 3,500 to 7,000 Hz, turned them into one channel with 16,000 numbers per second, and made each as loud as it goes. The game does the rest while it plays (`../src/recordings.rs`, `../src/hum.rs` and `../src/bank.rs`).
+What we did to them: cut out a piece, took out what's below about 30 to 200 Hz and above 3,000 to 7,000 Hz, turned them into one channel with 16,000 numbers per second, and made each as loud as it goes. The game does the rest while it plays (`../src/recordings.rs`, `../src/hum.rs` and `../src/bank.rs`).
 
 | File | Pack | Piece of |
 |---|---|---|
@@ -66,5 +68,37 @@ What we did to them: cut out a piece, took out what's below about 30 to 120 Hz a
 | zap_6.wav | Micro Pack: Electromagnetic Sounds | NazdyNate - Computer Monitor 3.wav at 6.10 s |
 | zap_7.wav | Micro Pack: Electromagnetic Sounds | NazdyNate - Computer Monitor 3.wav at 5.48 s |
 | zap_8.wav | Micro Pack: Electromagnetic Sounds | NazdyNate - Computer Monitor 1.wav at 1.05 s |
+| shot_1.wav | Sci-Fi Sounds (1.0) | laserLarge_000.ogg |
+| shot_2.wav | Sci-Fi Sounds (1.0) | laserLarge_001.ogg |
+| shot_3.wav | Sci-Fi Sounds (1.0) | laserLarge_002.ogg |
+| shot_4.wav | Sci-Fi Sounds (1.0) | laserLarge_003.ogg |
+| shot_5.wav | Sci-Fi Sounds (1.0) | laserLarge_004.ogg |
+| blast_1.wav | Sci-Fi Sounds (1.0) | explosionCrunch_000.ogg |
+| blast_2.wav | Sci-Fi Sounds (1.0) | explosionCrunch_001.ogg |
+| blast_3.wav | Sci-Fi Sounds (1.0) | explosionCrunch_002.ogg |
+| blast_4.wav | Sci-Fi Sounds (1.0) | explosionCrunch_003.ogg |
+| boom_1.wav | Sci-Fi Sounds (1.0) | lowFrequency_explosion_000.ogg |
+| boom_2.wav | Sci-Fi Sounds (1.0) | lowFrequency_explosion_001.ogg |
+| boom_3.wav | Sci-Fi Sounds (1.0) | explosionCrunch_004.ogg |
+| field_1.wav | Sci-Fi Sounds (1.0) | forceField_000.ogg |
+| field_2.wav | Sci-Fi Sounds (1.0) | forceField_001.ogg |
+| field_3.wav | Sci-Fi Sounds (1.0) | forceField_002.ogg |
+| field_4.wav | Sci-Fi Sounds (1.0) | forceField_003.ogg |
+| field_5.wav | Sci-Fi Sounds (1.0) | forceField_004.ogg |
+| blip_1.wav | Sci-Fi Sounds (1.0) | laserRetro_000.ogg |
+| blip_2.wav | Sci-Fi Sounds (1.0) | laserRetro_001.ogg |
+| spring_1.wav | Smol Mechanisms (May 2021) | Spring Loaded Blade 1.wav |
+| spring_2.wav | Smol Mechanisms (May 2021) | Spring Loaded Blade 2.wav |
+| spring_3.wav | Smol Mechanisms (May 2021) | Spring Loaded Blade 5.wav |
+| tap_1.wav | Impact Sounds (1.0) | impactGeneric_light_000.ogg |
+| tap_2.wav | Impact Sounds (1.0) | impactGeneric_light_001.ogg |
+| tap_3.wav | Impact Sounds (1.0) | impactGeneric_light_002.ogg |
+| tap_4.wav | Impact Sounds (1.0) | impactGeneric_light_003.ogg |
+| tap_5.wav | Impact Sounds (1.0) | impactGeneric_light_004.ogg |
+| clink_1.wav | Impact Sounds (1.0) | impactMetal_light_000.ogg |
+| clink_2.wav | Impact Sounds (1.0) | impactMetal_light_001.ogg |
+| clink_3.wav | Impact Sounds (1.0) | impactMetal_light_002.ogg |
+| clink_4.wav | Impact Sounds (1.0) | impactMetal_light_003.ogg |
+| clink_5.wav | Impact Sounds (1.0) | impactMetal_light_004.ogg |
 
 **A new one** has to come from its author, with a page or a readme that gives it to the public domain. "Free to download" isn't that, and neither is a sound that somebody took from a film. Add it here, or `cargo test` complains.

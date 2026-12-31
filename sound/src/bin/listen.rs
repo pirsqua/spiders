@@ -7,12 +7,14 @@
 //! cargo run -p sound --release --bin listen -- hum hum.wav regular
 //! cargo run -p sound --release --bin listen -- same same.wav regular
 //! cargo run -p sound --release --bin listen -- replay file.wav some.replay 0 10
+//! cargo run -p sound --release --bin listen -- weapons folder
 //! ```
 //!
 //! `tour` plays one sound after another and prints when each one comes. `fight`
 //! is what a match between bots sounds like: the same match that the game plays
 //! with `--demo --seed 7`, so it fits under a film of it. `parts` writes what's
-//! needed to measure all of it.
+//! needed to measure all of it. `weapons` writes each sound of the weapons six times
+//! in a row, the way a match plays them, and a sword's clash and hit to compare.
 
 use harness::bots::Bot;
 use harness::data;
@@ -37,7 +39,11 @@ fn main() {
         ["hum", file, sword] => hum(file, Sword::named(sword)),
         ["same", file, sword] => same(file, Sword::named(sword)),
         ["replay", file, name, from, to] => replay(file, name, from, to),
-        _ => Err("Say tour, fight, parts, hum, same or replay, as at the top of listen.rs.".into()),
+        ["weapons", folder] => weapons(folder),
+        _ => {
+            Err("Say tour, fight, parts, hum, same, replay or weapons, as at listen.rs's top."
+                .into())
+        }
     };
     if let Err(problem) = done {
         eprintln!("{problem}");
@@ -333,4 +339,40 @@ fn bump(begin: f32, seconds: f32, of: impl Fn(f32) -> Motion) -> Vec<(f32, Motio
         (begin + i as f32 / 60.0, of((share * std::f32::consts::PI).sin().max(0.0)))
     };
     (0..=frames).map(one).collect()
+}
+
+/// Each sound of the weapons six times, a little higher or lower and another mixture
+/// each time, as a match plays them, and a sword's clash and hit beside them.
+fn weapons(folder: &str) -> Result<(), String> {
+    let folder = Path::new(folder);
+    std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    let feel = SoundFeel { wind: -60.0, ..feel()? };
+    let bank = Arc::new(Bank::new());
+    let sounds = [
+        Sound::Shot,
+        Sound::Blast,
+        Sound::Boom,
+        Sound::Fuse,
+        Sound::Armed,
+        Sound::Throw,
+        Sound::Grab,
+        Sound::Recall,
+        Sound::Appear,
+        Sound::Ricochet,
+        Sound::Clash,
+        Sound::Hit,
+    ];
+    let mut dice = sound::synth::Noise::new(11);
+    for sound in sounds {
+        let every = if sound == Sound::Boom { 120 } else { 60 };
+        // Six of its mixtures, as the mixer never plays the same one twice in a row.
+        let plays = (0..6).map(|i| {
+            let twin = i as u32;
+            let higher = 0.6 * dice.value();
+            (i * every, Order::Play(Play { twin, higher, ..Play::new(sound) }))
+        });
+        let score = (plays.collect(), 6 * every + 60);
+        write(&folder.join(format!("{sound:?}.wav")), &mix(&bank, &feel, &score))?;
+    }
+    Ok(())
 }

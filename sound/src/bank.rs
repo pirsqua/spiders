@@ -86,10 +86,30 @@ pub enum Sound {
     Burnt,
     /// Lava that's left alone.
     Bubble,
+    /// A pistol goes off.
+    Shot,
+    /// A shotgun goes off.
+    Blast,
+    /// A grenade blows up.
+    Boom,
+    /// A grenade's fuse, once a second and faster at the end.
+    Fuse,
+    /// A grenade is armed.
+    Armed,
+    /// A weapon is thrown.
+    Throw,
+    /// A weapon is grabbed.
+    Grab,
+    /// A weapon is called back.
+    Recall,
+    /// A new weapon appears.
+    Appear,
+    /// A shot bounces off a wall or a sword.
+    Ricochet,
 }
 
 impl Sound {
-    pub const ALL: [Sound; 25] = [
+    pub const ALL: [Sound; 35] = [
         Sound::Jump,
         Sound::Land,
         Sound::Charged,
@@ -116,6 +136,16 @@ impl Sound {
         Sound::Hiss,
         Sound::Burnt,
         Sound::Bubble,
+        Sound::Shot,
+        Sound::Blast,
+        Sound::Boom,
+        Sound::Fuse,
+        Sound::Armed,
+        Sound::Throw,
+        Sound::Grab,
+        Sound::Recall,
+        Sound::Appear,
+        Sound::Ricochet,
     ];
 
     /// How loud it is next to the others at its hardest, in decibels, from the
@@ -145,7 +175,39 @@ impl Sound {
             Sound::Hiss => feel.hiss,
             Sound::Burnt => feel.burnt,
             Sound::Bubble => feel.bubbles,
+            Sound::Shot => feel.shot,
+            Sound::Blast => feel.blast,
+            Sound::Boom => feel.boom,
+            Sound::Fuse => feel.fuse,
+            Sound::Armed => feel.armed,
+            Sound::Throw => feel.throw,
+            Sound::Grab => feel.grab,
+            Sound::Recall => feel.recall,
+            Sound::Appear => feel.appear,
+            Sound::Ricochet => feel.ricochet,
         }
+    }
+
+    /// Whether it's made of recordings that are mixed anew for every twin.
+    fn is_mixed(self) -> bool {
+        matches!(
+            self,
+            Sound::Clash
+                | Sound::Ring(_)
+                | Sound::Scrape
+                | Sound::Hit
+                | Sound::Leap
+                | Sound::Shot
+                | Sound::Blast
+                | Sound::Boom
+                | Sound::Fuse
+                | Sound::Armed
+                | Sound::Throw
+                | Sound::Grab
+                | Sound::Recall
+                | Sound::Appear
+                | Sound::Ricochet
+        )
     }
 
     /// Whether it belongs to the menu, and not to the fight behind it.
@@ -174,6 +236,16 @@ impl Sound {
                 | Sound::Hiss
                 | Sound::Burnt
                 | Sound::Bubble
+                | Sound::Shot
+                | Sound::Blast
+                | Sound::Boom
+                | Sound::Fuse
+                | Sound::Armed
+                | Sound::Throw
+                | Sound::Grab
+                | Sound::Recall
+                | Sound::Appear
+                | Sound::Ricochet
         )
     }
 
@@ -205,8 +277,183 @@ impl Sound {
             Sound::Hiss => hiss(noise),
             Sound::Burnt => burnt(noise),
             Sound::Bubble => bubble(noise),
+            Sound::Shot => shot(noise),
+            Sound::Blast => blast(noise),
+            Sound::Boom => boom(noise),
+            Sound::Fuse => fuse(noise),
+            Sound::Armed => armed(noise),
+            Sound::Throw => throw(noise),
+            Sound::Grab => grab(noise),
+            Sound::Recall => recall(noise),
+            Sound::Appear => appear(noise),
+            Sound::Ricochet => ricochet(noise),
         }
     }
+}
+
+/// A pistol: a ray gun's shot, cut short, on a small punch.
+fn shot(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut ray = Reader::new(one_of(&all.shots, &mut dice));
+    let mut punch = Reader::new(one_of(&all.thumps, &mut dice));
+    let (speed, heavy) = (0.8 + 0.4 * dice.share(), 1.1 + 0.6 * dice.share());
+    let (mut dark, mut thin, mut soft) = (Filter::default(), Filter::default(), Filter::default());
+    render(0.42, |t| {
+        // Its deepest part is more than a small loudspeaker can play.
+        let ray = thin.next(ray.next(speed), 170.0, 0.7).high;
+        let ray = dark.next(ray, 2200.0, 0.7).low * fade(t, 0.20);
+        let punch = punch.next(heavy) * fade(t, 0.05);
+        let all = drive((1.0 * ray + 0.7 * punch) * swell(t, 0.002), 1.3);
+        // Pushing it adds bright tones, and a shot comes often, so they go again.
+        soft.next(all, 2600.0, 0.7).low
+    })
+}
+
+/// A shotgun: a crunchy blast and a heavy punch, and the ray under it, deep.
+fn blast(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut crunch = Reader::new(one_of(&all.blasts, &mut dice));
+    let mut punch = Reader::new(one_of(&all.thumps, &mut dice));
+    let mut ray = Reader::new(one_of(&all.shots, &mut dice));
+    let (speed, heavy, low) =
+        (0.9 + 0.25 * dice.share(), 0.75 + 0.25 * dice.share(), 0.55 + 0.15 * dice.share());
+    let mut dark = Filter::default();
+    render(0.65, |t| {
+        let crunch = crunch.next(speed) * fade(t, 0.28);
+        let punch = punch.next(heavy) * fade(t, 0.09);
+        let ray = dark.next(ray.next(low), 2000.0, 0.7).low * fade(t, 0.12);
+        drive((1.0 * crunch + 0.8 * punch + 0.5 * ray) * swell(t, 0.002), 1.5)
+    })
+}
+
+/// A grenade: an explosion with a crunch in it, a deep rumble under it, and something
+/// heavy.
+fn boom(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    // The last of the booms has the crunch, the others are only the rumble.
+    let mut body = Reader::new(&all.booms[2]);
+    let mut deep = Reader::new(one_of(&all.booms[..2], &mut dice));
+    let mut crunch = Reader::new(one_of(&all.blasts, &mut dice));
+    let mut punch = Reader::new(one_of(&all.thumps, &mut dice));
+    let (low, speed, rough, heavy) = (
+        0.9 + 0.3 * dice.share(),
+        0.85 + 0.3 * dice.share(),
+        0.75 + 0.3 * dice.share(),
+        0.7 + 0.25 * dice.share(),
+    );
+    let (mut thin, mut thinner) = (Filter::default(), Filter::default());
+    render(1.5, |t| {
+        let body = body.next(speed) * fade(t, 0.5);
+        // Pushed hard, like a knockout's boom, so a small loudspeaker plays some of it.
+        let deep = drive(deep.next(low) * 2.0, 3.0) * fade(t, 0.6);
+        let crunch = crunch.next(rough) * fade(t, 0.3);
+        let punch = punch.next(heavy) * fade(t, 0.14);
+        let all = 1.0 * body + 0.35 * deep + 0.8 * crunch + 0.7 * punch;
+        // Below about 100 it's felt more than heard, and a small loudspeaker can't
+        // play it at all, so most of that goes, and the pushing fills it in.
+        let all = thinner.next(thin.next(all, 100.0, 0.7).high, 100.0, 0.7).high;
+        drive(all * swell(t, 0.003), 2.0)
+    })
+}
+
+/// A grenade's fuse: a short low blip.
+fn fuse(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut blip = Reader::new(one_of(&all.blips, &mut dice));
+    let mut knock = Reader::new(one_of(&all.taps, &mut dice));
+    let (speed, heavy) = (0.5 + 0.2 * dice.share(), 0.75 + 0.35 * dice.share());
+    let mut dark = Filter::default();
+    render(0.2, |t| {
+        let blip = dark.next(blip.next(speed), 1500.0, 0.7).low * fade(t, 0.07);
+        (0.5 * blip + 1.3 * knock.next(heavy)) * swell(t, 0.003)
+    })
+}
+
+/// A grenade is armed: a little spring snaps, and the first blip.
+fn armed(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut spring = Reader::new(one_of(&all.springs, &mut dice));
+    let mut blip = Reader::new(one_of(&all.blips, &mut dice));
+    let mut knock = Reader::new(one_of(&all.taps, &mut dice));
+    let (speed, high) = (0.85 + 0.25 * dice.share(), 0.8 + 0.15 * dice.share());
+    let (mut dull, mut dark) = (Filter::default(), Filter::default());
+    render(0.42, |t| {
+        // The spring is small and bright, so a knock under it gives it some weight.
+        let spring = dull.next(spring.next(speed), 1500.0, 0.7).low * fade(t, 0.14);
+        let spring = spring + 1.4 * knock.next(0.7);
+        // The blip comes a moment after the spring.
+        let blip = if t < 0.08 { 0.0 } else { blip.next(high) };
+        let blip = dark.next(blip, 2400.0, 0.7).low * fade(t - 0.08, 0.07);
+        (1.0 * spring + 0.6 * blip * swell(t - 0.08, 0.003)) * swell(t, 0.002)
+    })
+}
+
+/// A weapon flies off: a swing of air that's over quickly.
+fn throw(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let speed = 0.9 + 0.3 * dice.share();
+    let mut gust = Reader::before_its_peak(one_of(&all.wooshes, &mut dice), 0.05, speed);
+    let mut knock = Reader::new(one_of(&all.taps, &mut dice));
+    let mut dull = Filter::default();
+    render(0.32, |t| {
+        let gust = dull.next(gust.next(speed), 1100.0, 0.7).low * fade((t - 0.05).max(0.0), 0.10);
+        (1.1 * gust + 0.8 * knock.next(0.75)) * swell(t, 0.004)
+    })
+}
+
+/// A weapon goes into a hand: a knock and a little metal.
+fn grab(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut knock = Reader::new(one_of(&all.taps, &mut dice));
+    let mut metal = Reader::new(one_of(&all.clinks, &mut dice));
+    let (heavy, high) = (0.65 + 0.2 * dice.share(), 0.6 + 0.2 * dice.share());
+    let mut dull = Filter::default();
+    render(0.28, |t| {
+        let metal = dull.next(metal.next(high), 1300.0, 0.7).low * fade(t, 0.06);
+        (1.0 * knock.next(heavy) + 0.3 * metal) * swell(t, 0.002)
+    })
+}
+
+/// A weapon is called back: a slow swing of air and a field that comes on.
+fn recall(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let speed = 0.6 + 0.25 * dice.share();
+    let mut gust = Reader::before_its_peak(one_of(&all.wooshes, &mut dice), 0.12, speed);
+    let mut field = Reader::anywhere(one_of(&all.fields, &mut dice), &mut dice);
+    let (mut dull, mut dark) = (Filter::default(), Filter::default());
+    render(0.4, |t| {
+        let gust = dull.next(gust.next(speed), 1400.0, 0.7).low * fade((t - 0.12).max(0.0), 0.10);
+        let field = dark.next(field.next(1.2), slide(300.0, 900.0, t, 0.2), 0.7).low;
+        let field = field * swell(t, 0.15) * fade((t - 0.15).max(0.0), 0.10);
+        (1.1 * gust + 0.5 * field) * swell(t, 0.03)
+    })
+}
+
+/// A new weapon appears: a force field that comes on and fades.
+fn appear(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut field = Reader::new(one_of(&all.fields, &mut dice));
+    // An octave up: it hums lower than a small loudspeaker goes.
+    let speed = 1.5 + 0.4 * dice.share();
+    let (mut dark, mut thin) = (Filter::default(), Filter::default());
+    render(0.5, |t| {
+        let field = thin.next(field.next(speed), 120.0, 0.7).high;
+        let field = dark.next(field, 2200.0, 0.7).low;
+        field * swell(t, 0.06) * fade((t - 0.12).max(0.0), 0.14)
+    })
+}
+
+/// A shot bounces off: metal that's knocked, and a little of the ray.
+fn ricochet(mut dice: Noise) -> Vec<f32> {
+    let all = recordings::all();
+    let mut metal = Reader::new(one_of(&all.clinks, &mut dice));
+    let mut knock = Reader::new(one_of(&all.taps, &mut dice));
+    let (high, heavy) = (0.7 + 0.5 * dice.share(), 0.6 + 0.25 * dice.share());
+    let mut dull = Filter::default();
+    render(0.3, |t| {
+        let metal = dull.next(metal.next(high), 1100.0, 0.7).low * fade(t, 0.08);
+        (0.45 * metal + 1.3 * knock.next(heavy)) * swell(t, 0.002)
+    })
 }
 
 /// Eight feet push off: a dull bump, and a puff of air that goes up.
@@ -579,7 +826,7 @@ impl Default for Bank {
 fn family(place: usize, sound: Sound) -> Family {
     let strengths = if sound.has_strengths() { &STRENGTHS[..] } else { &STRENGTHS[3..] };
     let twins = match sound {
-        Sound::Clash | Sound::Ring(_) | Sound::Scrape | Sound::Hit | Sound::Leap => MIXTURES,
+        _ if sound.is_mixed() => MIXTURES,
         Sound::Knockout => TWINS,
         _ if sound.has_note() => 1,
         _ => TWINS,
@@ -623,12 +870,18 @@ mod tests {
     #[test]
     fn nothing_is_tinny_and_nothing_gets_lost_in_a_small_loudspeaker() {
         let bank = Bank::new();
-        for sound in Sound::ALL {
-            let made = bank.get(sound, 1.0, 0);
+        // Every mixture of the weapons' sounds, and the first of the others.
+        let every = |sound: Sound| (0..bank.twins(sound)).map(move |twin| (sound, twin));
+        let weapons = Sound::ALL[25..].iter().flat_map(|&sound| every(sound));
+        for (sound, twin) in Sound::ALL[..25].iter().map(|&sound| (sound, 0)).chain(weapons) {
+            let made = bank.get(sound, 1.0, twin);
             let (body, small) = (share(made, 500.0, false), share(made, 180.0, true));
             let may_be_thin = matches!(sound, Sound::Hiss | Sound::Burnt | Sound::Firework);
-            assert!(may_be_thin || body > -6.0, "{sound:?} has only {body} decibels of body");
-            assert!(small > -5.0, "{sound:?} loses {small} decibels");
+            assert!(
+                may_be_thin || body > -6.0,
+                "{sound:?} {twin} has only {body} decibels of body"
+            );
+            assert!(small > -5.0, "{sound:?} {twin} loses {small} decibels");
         }
     }
 

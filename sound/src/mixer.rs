@@ -73,6 +73,9 @@ impl Default for Motion {
 }
 
 /// What the mixer can be told.
+// The feel file's loudness is big, but it's told once in a while, and orders are
+// copied around, so it stays a plain value.
+#[allow(clippy::large_enum_variant)]
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Order {
     Play(Play),
@@ -320,7 +323,8 @@ const BACK_IN: f32 = 0.12;
 /// How much of a sound goes out into the valley.
 fn echo(sound: Sound) -> f32 {
     match sound {
-        Sound::Knockout | Sound::FallsOut | Sound::Burnt => 0.16,
+        Sound::Knockout | Sound::FallsOut | Sound::Burnt | Sound::Boom => 0.16,
+        Sound::Shot | Sound::Blast => 0.08,
         Sound::Firework => 0.30,
         Sound::Clash | Sound::Ring(_) | Sound::Hit => 0.10,
         Sound::Go | Sound::RoundWon | Sound::NobodyWins | Sound::MatchWon => 0.14,
@@ -335,6 +339,7 @@ fn stays_in_front(sound: Sound) -> bool {
         Sound::Knockout
             | Sound::FallsOut
             | Sound::Burnt
+            | Sound::Boom
             | Sound::Hit
             | Sound::RoundWon
             | Sound::NobodyWins
@@ -469,11 +474,13 @@ impl Mixer {
             }
             let Play { sound, hard, twin, .. } = voice.play;
             if voice.at < voice.step
-                && matches!(sound, Sound::Knockout | Sound::FallsOut | Sound::Burnt)
+                && matches!(sound, Sound::Knockout | Sound::FallsOut | Sound::Burnt | Sound::Boom)
             {
                 self.room = decibels(self.feel.step_back.min(0.0));
             }
-            if voice.at < voice.step && matches!(sound, Sound::Clash | Sound::Hit) {
+            if voice.at < voice.step
+                && matches!(sound, Sound::Clash | Sound::Hit | Sound::Shot | Sound::Blast)
+            {
                 let less = decibels(self.feel.step_aside.min(0.0));
                 self.together.aside = self.together.aside.min(1.0 - (1.0 - less) * hard.sqrt());
             }

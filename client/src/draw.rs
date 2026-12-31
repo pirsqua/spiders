@@ -4,6 +4,7 @@
 use crate::clarity::Mark;
 use crate::effects::Effects;
 use crate::girders;
+use crate::glow::Outside;
 use crate::haze::Haze;
 use crate::heads::head_of;
 use crate::lamps::Lamp;
@@ -132,8 +133,6 @@ pub struct Scene<'a> {
     pub has_names: bool,
     /// Width of the window divided by its height.
     pub aspect: f32,
-    /// Its height in dots.
-    pub dots: f32,
     pub camera: &'a CameraFeel,
     /// For the last knockout in slow motion: who has to be in the picture, and how the
     /// camera follows them, in real time.
@@ -278,9 +277,6 @@ impl Stage {
                     let (speed, width, life) = (10.0 + 18.0 * power, 0.05, 0.4);
                     let burst = Burst { at, ink, count, speed, towards: -way, width, life };
                     effects.sparks.burst(burst, METAL);
-                    if let Some(memory) = self.memories.get_mut(i) {
-                        memory.body.leapt(power);
-                    }
                     effects.flash(at, blade.bright(1.0 + 2.0 * power), 6.0, 0.18);
                     self.haze.drag(at, 2.0, -way * 20.0 * power, 0.9);
                 }
@@ -306,9 +302,6 @@ impl Stage {
                 effects.flash(at, body.bright(0.8), 3.0, 0.15);
                 effects.ring(at, blade.bright(1.4), 0.55, 0.2);
                 self.haze.blast(at, 1.3, 5.0, body.bright(0.05));
-                if let Some(memory) = self.memories.get_mut(spider) {
-                    memory.body.webbed();
-                }
             }
             EventKind::Clash { at, speed, spiders: [a, b] } => {
                 // Steel on steel: a light that throws shadows, and a shower of
@@ -555,17 +548,15 @@ impl Stage {
             self.paint_web(painter, spider, memory, colors);
             memory.charge.paint_arrows(painter, spider, colors.blade);
         }
-        // From afar a leg is only a dot or two wide, and has no room for an edge.
-        let leg = 0.05 * scene.dots / self.lens.size().y;
-        let fine = ((leg - 1.6) / 2.0).clamp(0.0, 1.0);
         for (player, spider, memory) in fighters() {
-            // Whoever sees a flash lights up with it, but keeps their color.
-            let lit = self.effects.falls_on(spider.at, &self.walls);
             let Colors { body, blade } = fighter_colors(&self.swords, player);
-            let [body, blade] = [body, blade].map(|ink| ink.mix(WHITE, 0.4 * lit));
             // Lava makes them glow, and the body keeps enough of its own color.
             let body = body.mix(BLAZE.bright(1.5), 0.55 * spider.heat);
-            memory.body.paint(painter, spider, Colors { body, blade }, fine);
+            // A flash makes the needles paler, but not the head.
+            let flash = self.effects.falling_on(spider.at, &self.walls).map(|(_, strong)| strong);
+            let blade = blade.mix(WHITE, 0.4 * flash.sum::<f32>().min(1.0));
+            let outside = self.outside(view, spider, body);
+            memory.body.paint(painter, spider, Colors { body, blade }, outside);
         }
         for (player, spider, _) in fighters().filter(|(_, spider, _)| !spider.limp) {
             let Some(direction) = scene.next_webs.get(player).copied().flatten() else { continue };
@@ -582,6 +573,41 @@ impl Stage {
                 paint_next_web(painter, spider, end, distance < spider.web_range, ink);
             }
         }
+    }
+
+    /// The lights near a spider that color it a little: swords, blows, explosions and
+    /// lava, as far as no wall is in between.
+    fn outside(&self, view: &View, spider: &SpiderView, body: Ink) -> Outside {
+        let mut outside = Outside::new(spider.at, body);
+        let mut add = |lamp: Vec2, ink: Ink, reach: f32, strong: f32| {
+            let apart = lamp - spider.at;
+            let far = apart.length();
+            let way = apart / far.max(1.0e-3);
+            if far < reach && self.walls.distance(spider.at, way, far) > far - 0.1 {
+                outside.add(lamp, ink, strong * (1.0 - (far / reach).powi(2)).powi(2));
+            }
+        };
+        for (i, (other, memory)) in view.spiders.iter().zip(&self.memories).enumerate() {
+            if other.limp {
+                continue;
+            }
+            let blade = &other.blade;
+            let along = blade.tip - blade.handle;
+            let share = (spider.at - blade.handle).dot(along) / along.length_squared().max(1.0e-6);
+            let lamp = blade.handle + along * share.clamp(0.0, 1.0);
+            // Your own is always there, so it only shows when you swing it.
+            let is_own = other.at == spider.at;
+            let strong = if is_own { 0.04 + 0.22 * memory.power } else { 0.6 + 0.2 * memory.power };
+            let ink = fighter_colors(&self.swords, owner(view, i)).blade;
+            add(lamp, ink, 3.2, strong);
+        }
+        if let Some(lamp) = self.lava.nearest(spider.at) {
+            add(lamp, GLOW, 4.0, 0.6);
+        }
+        for (light, strong) in self.effects.falling_on(spider.at, &self.walls) {
+            outside.add(light.at, light.ink, 0.8 * strong);
+        }
+        outside
     }
 
     fn new_map(&mut self, solids: &[SolidView], room: Vec2, map: &sim::Map) {
@@ -1098,8 +1124,10 @@ mod tests {
         let walls = Walls::new(&[wall], Vec2::splat(20.0));
         let mut effects = Effects::default();
         effects.flash(Vec2::new(-3.0, 0.0), HOT.bright(6.0), 12.0, 0.2);
-        assert!(effects.falls_on(Vec2::new(-5.0, 0.0), &walls) > 0.5);
-        assert_eq!(effects.falls_on(Vec2::new(3.0, 0.0), &walls), 0.0);
+        let strong =
+            |at: Vec2| effects.falling_on(at, &walls).map(|(_, strong)| strong).sum::<f32>();
+        assert!(strong(Vec2::new(-5.0, 0.0)) > 0.5);
+        assert_eq!(strong(Vec2::new(3.0, 0.0)), 0.0);
     }
 
     /// In how many pictures of a real match the words after a win cover the winner
@@ -1269,7 +1297,6 @@ mod tests {
             needed: 5,
             has_names: false,
             aspect,
-            dots: 720.0,
             camera: &data.camera,
             closeup: None,
             seconds: 1.0 / 60.0,

@@ -494,30 +494,31 @@ pub fn side(from: Vec2, to: Vec2) -> Vec2 {
     Vec2::new(-along.y, along.x)
 }
 
+/// What `finish.wgsl` does to the light on its way to the screen.
+#[cfg(test)]
+pub fn tame(Ink(red, green, blue, _): Ink) -> [f32; 3] {
+    let dot = |[a, b, c]: [f32; 3], [x, y, z]: [f32; 3]| a * x + b * y + c * z;
+    let light = [red, green, blue];
+    let film = [
+        [0.597_19, 0.354_58, 0.048_23],
+        [0.076_00, 0.908_34, 0.015_66],
+        [0.028_40, 0.133_83, 0.837_77],
+    ]
+    .map(|row| {
+        let v = dot(row, light).max(0.0);
+        (v * (v + 0.024_578_6) - 0.000_090_537) / (v * (0.983_729 * v + 0.432_951) + 0.238_081)
+    });
+    [
+        [1.604_75, -0.531_08, -0.073_67],
+        [-0.102_08, 1.108_13, -0.006_05],
+        [-0.003_27, -0.072_76, 1.076_02],
+    ]
+    .map(|row| dot(row, film).clamp(0.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What `finish.wgsl` does to the light on its way to the screen.
-    fn tame(Ink(red, green, blue, _): Ink) -> [f32; 3] {
-        let dot = |[a, b, c]: [f32; 3], [x, y, z]: [f32; 3]| a * x + b * y + c * z;
-        let light = [red, green, blue];
-        let film = [
-            [0.597_19, 0.354_58, 0.048_23],
-            [0.076_00, 0.908_34, 0.015_66],
-            [0.028_40, 0.133_83, 0.837_77],
-        ]
-        .map(|row| {
-            let v = dot(row, light).max(0.0);
-            (v * (v + 0.024_578_6) - 0.000_090_537) / (v * (0.983_729 * v + 0.432_951) + 0.238_081)
-        });
-        [
-            [1.604_75, -0.531_08, -0.073_67],
-            [-0.102_08, 1.108_13, -0.006_05],
-            [-0.003_27, -0.072_76, 1.076_02],
-        ]
-        .map(|row| dot(row, film).clamp(0.0, 1.0))
-    }
 
     #[test]
     fn pure_colors_reach_the_screen_as_they_are() {

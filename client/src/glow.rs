@@ -2,35 +2,38 @@
 //! player's own color at the rim, and gets deeper and darker on the way down the legs.
 //! Then it burns once more in the needles at their ends, in the color of the blade.
 //!
-//! And it moves. While a leap charges, the light of the legs gathers in the head. The
-//! leap sends it out through all of them, a landing sends it back up, and a web gets it
-//! from the two legs that hold it.
+//! Light from outside colors it a little, too: swords, blows, explosions and lava.
+//! Whole pieces shift softly towards that color, most on the side that faces it. There
+//! are no bright edges, because the shape of a spider is meant to stay plain.
 
+use crate::draw::PLAYERS;
 use crate::paint::Ink;
 use crate::spider::Colors;
+use sim::Vec2;
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 
-/// How much hotter than its rim the middle of a head is, and how much a full charge
-/// adds to that.
-const HEART: f32 = 2.2;
-const GATHERED: f32 = 0.8;
-/// How bright the color is at the rim, at the knee and right before the ankle.
-const RIM: f32 = 0.90;
-const KNEE: f32 = 0.82;
-const ANKLE: f32 = 0.56;
+/// How much light from outside colors a spider. This is the one number to turn: 0 is
+/// not at all, and much above 1 people start to look like each other.
+const OUTSIDE: f32 = 1.0;
+/// A head takes on less of it than the legs, because it says who somebody is.
+const ON_HEAD: f32 = 0.4;
+/// How far a spider reaches to each side of its middle, in meters. Light fades over it
+/// from the side that faces the lamp to the other one.
+const WIDE: f32 = 1.2;
+
+/// How much hotter than its rim the middle of a head is.
+const HEART: f32 = 2.0;
+/// How bright the color is at the knee and right before the ankle. At the rim of the
+/// head it's 1.
+const KNEE: f32 = 0.86;
+const ANKLE: f32 = 0.52;
 /// Where the knee is, as a share of the way from the hip to the ankle.
 pub const KNEE_AT: f32 = 0.48;
-/// From close by a leg looks like a glass tube with a glowing thread in it. How bright
-/// the glass and the thread are.
-const GLASS: f32 = 0.34;
-const THREAD: f32 = 1.7;
 /// How hot a needle begins, and where its worst heat is over.
 const BURNING: f32 = 2.4;
 const COOLER: f32 = 1.25;
 const COOLS_AT: f32 = 0.30;
-/// How hot the light is that runs through the legs.
-const RUNNING: f32 = 2.6;
 
 /// Hotter light of the same lamp: what gets too bright for a screen spills over into
 /// the other colors. So orange turns to amber, green gets yellowish and blue goes to
@@ -49,17 +52,21 @@ fn hotter(ink: Ink, times: f32) -> Ink {
     Ink(part(red, to_red), part(green, to_green), part(blue, to_blue), cover)
 }
 
+/// How far a color in the head is on its way from the hot middle to the rim, both from
+/// 0 to 1.
+fn cools(out: f32) -> f32 {
+    out.clamp(0.0, 1.0).powf(1.3)
+}
+
 /// The color of a head from 0 in its middle to 1 at its rim, as it should look on the
 /// screen.
 pub fn head_ink(body: Ink, out: f32) -> Ink {
-    // Dark orange looks brown, but a deep one looks like embers.
-    let rim = body.mix(body.deep(), 1.0 - RIM).bright(RIM);
-    hotter(body, HEART).mix(rim, out.clamp(0.0, 1.0))
+    hotter(body, HEART).mix(body, cools(out))
 }
 
 /// The colors of one spider right now, from the middle of its head to the points of
 /// its needles.
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub struct Skin {
     heart: Ink,
     rim: Ink,
@@ -68,114 +75,129 @@ pub struct Skin {
     burning: Ink,
     cooler: Ink,
     tip: Ink,
-    running: Ink,
-    /// How bright the edges of a leg are, and the line in its middle.
-    glass: f32,
-    thread: f32,
+    outside: Outside,
 }
 
 impl Skin {
-    /// `power` is how bright all of it is, and `gathered` how much of the light of the
-    /// legs is in the head. `fine` is 0 where a leg is so small on the screen that its
-    /// edges would only flicker, and 1 where you can see them. All go from 0 to 1.
-    pub fn new(colors: Colors, power: f32, gathered: f32, fine: f32) -> Skin {
+    /// `power` is how bright all of it is, from 0 to 1.
+    pub fn new(colors: Colors, power: f32, outside: Outside) -> Skin {
         let Colors { body, blade } = colors;
         let deep = body.deep();
-        let left = 1.0 - 0.55 * gathered;
         let ink = |ink: Ink| ink.pure().bright(power);
         Skin {
-            heart: ink(hotter(body, HEART + GATHERED * gathered)).bright(1.0 + 0.5 * gathered),
-            rim: ink(head_ink(body, 1.0).bright(1.0 + 0.3 * gathered)),
-            knee: ink(body.mix(deep, 0.8).bright(KNEE * left)),
-            ankle: ink(deep.bright(ANKLE * left)),
+            heart: ink(hotter(body, HEART)),
+            rim: ink(body),
+            knee: ink(body.mix(deep, 0.8).bright(KNEE)),
+            ankle: ink(deep.bright(ANKLE)),
             burning: ink(hotter(blade, BURNING).mix(WHITE, 0.10)).bright(1.5),
             cooler: ink(hotter(blade, COOLER)).bright(1.2),
             tip: ink(blade),
-            running: ink(hotter(body, RUNNING)).bright(1.4),
-            glass: 1.0 + (GLASS - 1.0) * fine,
-            thread: 1.0 + (THREAD - 1.0) * fine,
+            outside,
         }
     }
 
-    /// In the head, from 0 in its middle to 1 at its rim. `run` is how much light runs
-    /// through here, also for the others.
-    pub fn head(&self, out: f32, run: f32) -> Ink {
-        self.heart.mix(self.rim, out.clamp(0.0, 1.0)).mix(self.running, run)
+    /// In the head, from 0 in its middle to 1 at its rim. `at` is the place in the
+    /// world.
+    pub fn head(&self, out: f32, at: Vec2) -> Ink {
+        self.outside.on(self.heart.mix(self.rim, cools(out)), at, ON_HEAD)
     }
 
-    /// Along a leg, from 0 at the hip to 1 at the ankle: at its edge, and in its middle.
-    pub fn leg(&self, share: f32, run: f32) -> [Ink; 2] {
+    /// Along a leg, from 0 at the hip to 1 at the ankle.
+    pub fn leg(&self, share: f32, at: Vec2) -> Ink {
         let ink = if share < KNEE_AT {
             self.rim.mix(self.knee, share / KNEE_AT)
         } else {
             self.knee.mix(self.ankle, (share - KNEE_AT) / (1.0 - KNEE_AT))
         };
-        let ink = ink.mix(self.running, run);
-        [ink.bright(self.glass + (1.0 - self.glass) * run), ink.bright(self.thread)]
+        self.outside.on(ink, at, 1.0)
     }
 
     /// Along a needle, from 0 at the ankle to 1 at its point.
-    pub fn needle(&self, share: f32, run: f32) -> Ink {
-        let ink = if share < COOLS_AT {
+    pub fn needle(&self, share: f32) -> Ink {
+        if share < COOLS_AT {
             self.burning.mix(self.cooler, (share / COOLS_AT).max(0.0))
         } else {
             self.cooler.mix(self.tip, (share - COOLS_AT) / (1.0 - COOLS_AT))
-        };
-        ink.bright(1.0 + 0.8 * run)
+        }
     }
 }
 
-/// A wave of light through the legs, from the head to the points of the needles or the
-/// other way round.
-#[derive(Copy, Clone, Default)]
-pub struct Run {
-    /// Where its front is: 0 is where it starts, and 1 the other end.
-    front: f32,
+/// How different two colors are when both are as bright as they can be.
+fn apart(one: Ink, other: Ink) -> f32 {
+    let hue = |Ink(red, green, blue, _): Ink| {
+        let most = red.max(green).max(blue).max(1.0e-3);
+        [red, green, blue].map(|part| (part.max(0.0) / most).sqrt())
+    };
+    let both = hue(one).into_iter().zip(hue(other));
+    both.map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt()
+}
+
+/// Whether a color still says clearly that it's the player with this body.
+fn keeps(body: Ink, ink: Ink) -> bool {
+    let others = PLAYERS[..4].iter().map(|(_, theirs)| *theirs);
+    let mut others = others.filter(|theirs| apart(*theirs, body) > 0.05);
+    others.all(|theirs| 1.5 * apart(ink, body) < apart(ink, theirs))
+}
+
+/// The light that falls on a spider from outside.
+#[derive(Clone, Default)]
+pub struct Outside {
+    /// The middle of the spider, and its color.
+    middle: Vec2,
+    body: Ink,
+    lamps: Vec<Lamp>,
+}
+
+#[derive(Copy, Clone)]
+struct Lamp {
+    way: Vec2,
     strong: f32,
-    /// How many seconds it takes from one end to the other.
-    takes: f32,
-    inward: bool,
+    /// What it turns a spider of this color into.
+    ink: Ink,
 }
 
-/// It starts a bit outside, so that it doesn't jump in.
-const BEFORE: f32 = -0.15;
-/// How long its tail is. In front it's sharp.
-const TAIL: f32 = 0.24;
-
-impl Run {
-    pub fn out(strong: f32, takes: f32) -> Run {
-        Run { front: BEFORE, strong, takes, inward: false }
+impl Outside {
+    pub fn new(middle: Vec2, body: Ink) -> Outside {
+        Outside { middle, body, lamps: Vec::new() }
     }
 
-    pub fn back(strong: f32, takes: f32) -> Run {
-        Run { inward: true, ..Run::out(strong, takes) }
+    /// `strong` goes from 0 to 1: how much of the light gets here.
+    pub fn add(&mut self, lamp: Vec2, ink: Ink, strong: f32) {
+        // Its color comes on top of what's there, so all of it gets brighter, too.
+        let Ink(red, green, blue, _) = ink;
+        let most = red.max(green).max(blue).max(1.0e-3);
+        let full = Ink(red / most, green / most, blue / most, 1.0);
+        let own = hotter(self.body, 1.4);
+        let mixed = |much: f32| {
+            let Ink(red, green, blue, _) = own.plus(full.bright(much));
+            let most = red.max(green).max(blue).max(1.0);
+            Ink(red / most, green / most, blue / most, 1.0)
+        };
+        // As much as this player can take without looking like somebody else: orange in
+        // blue light could soon be pink.
+        let much = [0.7, 0.5, 0.35, 0.2].into_iter().find(|much| keeps(self.body, mixed(*much)));
+        let ink = mixed(much.unwrap_or(0.0)).pure();
+        // Right on top of the spider it comes from everywhere.
+        let way = (lamp - self.middle) / lamp.distance(self.middle).max(0.4);
+        self.lamps.push(Lamp { way, strong: strong * OUTSIDE, ink });
     }
 
-    pub fn update(&mut self, seconds: f32) {
-        if self.strong > 0.0 {
-            self.front += 1.3 * seconds / self.takes;
-            if self.front > 1.0 + 3.0 * TAIL {
-                self.strong = 0.0;
-            }
-        }
-    }
-
-    /// How bright it is this far along a leg: 0 is the hip and 1 the point of the
-    /// needle. A bit below 0 is the head.
-    pub fn at(&self, share: f32) -> f32 {
-        if self.strong <= 0.0 {
-            return 0.0;
-        }
-        let behind = self.front - if self.inward { 1.0 - share } else { share };
-        let wide = if behind < 0.0 { 0.08 } else { TAIL };
-        self.strong * (-(behind / wide).powi(2)).exp()
+    /// What a color turns into at a place.
+    fn on(&self, ink: Ink, at: Vec2, much: f32) -> Ink {
+        self.lamps.iter().fold(ink, |ink, lamp| {
+            let side = 0.5 + 0.5 * (at - self.middle).dot(lamp.way) / WIDE;
+            let side = side.clamp(0.0, 1.0);
+            let soft = side * side * (3.0 - 2.0 * side);
+            ink.mix(lamp.ink, (lamp.strong * soft * much).min(0.8))
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{PLAYERS, colors};
+    use crate::draw::{SWORDS, colors};
+    use crate::paint::tame;
 
     fn seen(Ink(red, green, blue, _): Ink) -> f32 {
         0.21 * red + 0.72 * green + 0.07 * blue
@@ -183,15 +205,7 @@ mod tests {
 
     #[test]
     fn a_hot_head_still_has_the_color_of_its_player() {
-        // The four seats of a match. What counts is the hue, so both get as bright.
-        let hue = |Ink(red, green, blue, _): Ink| {
-            let most = red.max(green).max(blue);
-            [red, green, blue].map(|part| (part / most).sqrt())
-        };
-        let apart = |one: Ink, other: Ink| {
-            let both = hue(one).into_iter().zip(hue(other));
-            both.map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt()
-        };
+        // The four seats of a match.
         for (i, (name, body)) in PLAYERS[..4].iter().enumerate() {
             for out in [0.0, 0.5, 1.0] {
                 let ink = head_ink(*body, out);
@@ -207,39 +221,56 @@ mod tests {
     #[test]
     fn light_gets_darker_down_a_leg_and_burns_at_its_end() {
         for player in 0..4 {
-            let skin = Skin::new(colors(player), 1.0, 0.0, 0.0);
-            let heart = seen(skin.head(0.0, 0.0));
-            let leg = [0.0, KNEE_AT, 1.0].map(|share| seen(skin.leg(share, 0.0)[0]));
+            let skin = Skin::new(colors(player), 1.0, Outside::default());
+            let heart = seen(skin.head(0.0, Vec2::ZERO));
+            let leg = [0.0, KNEE_AT, 1.0].map(|share| seen(skin.leg(share, Vec2::ZERO)));
             assert!(heart > leg[0] && leg[0] > leg[1] && leg[1] > leg[2], "{heart} {leg:?}");
-            let needle = [0.0, 1.0].map(|share| seen(skin.needle(share, 0.0)));
+            let needle = [0.0, 1.0].map(|share| seen(skin.needle(share)));
             assert!(needle[0] > 2.0 * leg[2] && needle[0] > needle[1], "{leg:?} {needle:?}");
         }
     }
 
+    /// Every player, next to every sword, right beside lava, and next to everybody who
+    /// blows up.
     #[test]
-    fn a_run_goes_from_one_end_to_the_other_and_ends() {
-        for (mut run, [first, last]) in
-            [(Run::out(1.0, 0.16), [0.1, 0.9]), (Run::back(1.0, 0.2), [0.9, 0.1])]
-        {
-            assert!(run.at(first) < 0.01 && run.at(last) < 0.01);
-            let mut brightest = [(0.0, 0); 2];
-            for picture in 0..60 {
-                run.update(1.0 / 60.0);
-                for (best, place) in brightest.iter_mut().zip([first, last]) {
-                    if run.at(place) > best.0 {
-                        *best = (run.at(place), picture);
-                    }
+    fn nobody_looks_like_somebody_else_in_any_light() {
+        let lamps =
+            SWORDS.iter().map(|(_, ink)| *ink).chain(PLAYERS[..4].iter().map(|(_, ink)| *ink));
+        for lamp in lamps.chain([crate::lava::GLOW]) {
+            for (name, body) in &PLAYERS[..4] {
+                let mut outside = Outside::new(Vec2::ZERO, *body);
+                outside.add(Vec2::X, lamp, 1.0);
+                let deep = body.deep().bright(ANKLE).pure();
+                for ink in [body.pure(), deep] {
+                    let lit = outside.on(ink, Vec2::X * WIDE, 1.0);
+                    // What counts is what's on the screen in the end.
+                    let seen = |ink: Ink| {
+                        let [red, green, blue] = tame(ink);
+                        Ink(red, green, blue, 1.0)
+                    };
+                    let to = |other: Ink| apart(seen(lit), seen(other.pure()));
+                    let others = PLAYERS[..4].iter().filter(|(other, _)| other != name);
+                    let nearest = others.map(|(_, other)| to(*other)).fold(f32::MAX, f32::min);
+                    assert!(to(*body) < nearest, "{name} in {lamp:?}: {} {nearest}", to(*body));
                 }
             }
-            let [(one, early), (other, late)] = brightest;
-            assert!(one > 0.6 && other > 0.6 && early < late && late < 15, "{brightest:?}");
-            assert_eq!(run.at(0.5), 0.0);
         }
-        // Nothing moves during a pause.
-        let mut run = Run::out(1.0, 0.16);
-        run.update(0.05);
-        let before = run.at(0.3);
-        run.update(0.0);
-        assert_eq!(run.at(0.3), before);
+    }
+
+    #[test]
+    fn light_from_outside_fades_softly_across_a_spider() {
+        let mut outside = Outside::new(Vec2::ZERO, colors(2).body);
+        let ink = colors(2).body.pure();
+        assert_eq!(outside.on(ink, Vec2::X, 1.0), ink);
+        // A green blade on its right.
+        outside.add(Vec2::X * 1.5, Ink(0.0, 1.0, 0.1, 1.0), 0.5);
+        let green = |x: f32| outside.on(ink, Vec2::X * x, 1.0).1;
+        let steps: Vec<f32> = (-12..=12).map(|i| green(i as f32 / 10.0)).collect();
+        assert!(steps.is_sorted() && steps[24] > steps[0] + 0.1, "{steps:?}");
+        // One smooth change: no step is much bigger than the others.
+        let most = steps.windows(2).map(|two| two[1] - two[0]).fold(0.0, f32::max);
+        assert!(most < (steps[24] - steps[0]) / 12.0, "{steps:?}");
+        // And the head takes on less of it.
+        assert!(outside.on(ink, Vec2::X, ON_HEAD).1 < green(1.0));
     }
 }

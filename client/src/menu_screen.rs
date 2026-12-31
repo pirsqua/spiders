@@ -282,7 +282,8 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         rows.extend([Row::Gap, Row::Keypad { keys, width, lit: lit.unwrap_or(0) }]);
         return Page { title: title.into(), rows, hints };
     }
-    if !rows.is_empty() {
+    // Whoever opened the match has the fullest screen of all, and the room is needed.
+    if !rows.is_empty() && *menu.screen() != Screen::Lobby(Goal::Open) {
         rows.push(Row::Gap);
     }
     let can_start = online.is_none_or(Online::can_start);
@@ -1233,8 +1234,7 @@ mod tests {
             if lost == 0 {
                 tell_the_others(&mut rows, &own, 12345);
             }
-            // As `page` does it when there's a lobby.
-            rows.extend([Row::Places(places.clone()), Row::Gap]);
+            rows.push(Row::Places(places.clone()));
             lobby.rows.splice(0..0, rows);
             pages.push(lobby);
         }

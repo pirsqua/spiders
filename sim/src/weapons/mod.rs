@@ -1,16 +1,18 @@
-//! Weapons. Each kind is one file here plus a data file. The blade is the only
-//! one so far, but spiders only know about [`Weapon`], so a gun fits in later
-//! without changing them.
+//! Weapons. Each kind is one file here plus a data file. A weapon is a thing of
+//! its own, an [`Item`]: it lies around, gets grabbed, thrown, called back and
+//! worn out, and a spider only says which one it holds. The blade is the only
+//! kind so far. A gun is one more variant of [`Weapon`], and the rest stays.
 
 mod blade;
 
 pub use blade::Blade;
 
-use crate::data::Feel;
+use crate::data::{BladeFeel, Feel};
 use crate::event::EventKind;
+use crate::input::{Buttons, Input};
 use crate::spider::Spider;
 use crate::world::World;
-use crate::{Vec2, WeaponKind};
+use crate::{STEP, Vec2, WeaponKind, math};
 use alloc::vec::Vec;
 use rapier2d::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -20,83 +22,249 @@ pub enum Weapon {
     Blade(Blade),
 }
 
+/// A weapon somewhere in the match: in somebody's hand, in the air or on the
+/// ground. Items stay in their list for the whole round, also once they broke,
+/// so that their number never changes.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Item {
+    pub weapon: Weapon,
+    /// The spider that holds it.
+    pub holder: Option<usize>,
+    /// While it's thrown, and dangerous.
+    pub flight: Option<Flight>,
+    /// The spider that called it back. It flies home and is grabbed on arrival.
+    pub called_by: Option<usize>,
+    /// The player whose spider began the round with it. Its values come from that
+    /// player's sword, also when somebody else picks it up.
+    pub origin: usize,
+    /// Broken: it's gone from the match, but keeps its place in the list.
+    pub gone: bool,
+}
+
+#[derive(Copy, Clone, Debug, Serialize, Deserialize)]
+pub struct Flight {
+    /// Who threw it. They can't be hit by it.
+    pub by: usize,
+    pub frames_left: u16,
+}
+
 /// One spider hurting another.
 pub struct Hit {
     pub by: usize,
     pub target: usize,
     pub at: Vec2,
     pub speed: f32,
+    /// What did it.
+    pub item: usize,
 }
 
-impl Weapon {
-    pub fn new(
+impl Item {
+    /// A new weapon in the hand of `holder`, a spider and its body.
+    pub fn held(
         kind: WeaponKind,
         world: &mut World,
-        owner: RigidBodyHandle,
+        holder: (usize, RigidBodyHandle),
+        origin: usize,
         at: Vec2,
         aim: Vec2,
         feel: &Feel,
     ) -> Self {
-        match kind {
-            WeaponKind::Blade => Weapon::Blade(Blade::new(world, owner, at, aim, feel)),
-        }
+        let weapon = match kind {
+            WeaponKind::Blade => Weapon::Blade(Blade::new(world, holder.1, at, aim, &feel.blade)),
+        };
+        Item { weapon, holder: Some(holder.0), flight: None, called_by: None, origin, gone: false }
+    }
+
+    pub fn blade(&self) -> &Blade {
+        let Weapon::Blade(blade) = &self.weapon;
+        blade
+    }
+
+    pub fn blade_mut(&mut self) -> &mut Blade {
+        let Weapon::Blade(blade) = &mut self.weapon;
+        blade
+    }
+
+    pub fn values(&self) -> &BladeFeel {
+        &self.blade().values
+    }
+
+    /// Lies around, or flies. Somebody can pick it up.
+    pub fn is_loose(&self) -> bool {
+        self.holder.is_none() && !self.gone
+    }
+
+    pub fn retune(&mut self, world: &mut World, values: &BladeFeel) {
+        self.blade_mut().retune(world, values);
     }
 
     /// Once per frame, before the physics.
     pub fn start_frame(&mut self) {
-        match self {
-            Weapon::Blade(blade) => blade.start_frame(),
+        self.blade_mut().start_frame();
+        if let Some(flight) = &mut self.flight {
+            flight.frames_left = flight.frames_left.saturating_sub(1);
+            if flight.frames_left == 0 {
+                self.flight = None;
+            }
         }
     }
 
-    /// Once per frame, with whether the attack button is held. When a charge is
-    /// let go, it says how full it was, from 0 to 1.
-    pub fn charge(&mut self, held: bool, feel: &Feel) -> Option<f32> {
-        match self {
-            Weapon::Blade(blade) => blade.charge(held, feel),
-        }
+    /// Nobody holds it anymore. It keeps the speed it has.
+    pub fn let_go(&mut self, world: &mut World) {
+        self.holder = None;
+        self.blade_mut().let_go(world);
     }
 
-    /// Which way it really points, not where the player wants it to.
-    pub fn pointing(&self, world: &World) -> Vec2 {
-        match self {
-            Weapon::Blade(blade) => blade.pointing(world),
+    /// Wears it down. Says whether that broke it.
+    fn wear(&mut self, world: &mut World, share: f32) -> bool {
+        if self.gone || !self.blade_mut().wear(share) {
+            return false;
         }
+        self.gone = true;
+        self.holder = None;
+        self.flight = None;
+        self.called_by = None;
+        self.blade_mut().vanish(world);
+        true
     }
 
-    pub fn retune(&self, world: &mut World, feel: &Feel) {
-        match self {
-            Weapon::Blade(blade) => blade.retune(world, feel),
+    /// The point of it that's closest to `to`, for grabbing.
+    fn nearest_point(&self, world: &World, to: Vec2) -> Vec2 {
+        let [handle, tip] = self.blade().ends(world);
+        math::closest_on_segment(handle, tip, to)
+    }
+}
+
+/// Grabbing, throwing and calling back, from the buttons pressed in this frame.
+/// Before the physics, so that a new hinge and a removed one are used up by the
+/// next step.
+pub fn hands(
+    me: usize,
+    input: &Input,
+    pressed: u16,
+    spiders: &mut [Spider],
+    items: &mut [Item],
+    world: &mut World,
+    events: &mut Vec<EventKind>,
+) {
+    if spiders[me].limp {
+        return;
+    }
+    if pressed & Buttons::THROW != 0
+        && let Some(item) = spiders[me].holding
+    {
+        throw(me, item, input, spiders, items, world, events);
+        return;
+    }
+    if pressed & Buttons::GRAB == 0 {
+        return;
+    }
+    let spider = &spiders[me];
+    let at = spider.position(world);
+    let reach = spider.feel.hands.grab_reach;
+    let nearest = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.is_loose())
+        .map(|(i, item)| (i, math::length(item.nearest_point(world, at) - at)))
+        .filter(|&(_, distance)| distance <= reach)
+        .reduce(|best, next| if next.1 < best.1 { next } else { best });
+    match nearest {
+        Some((item, _)) => {
+            if let Some(old) = spiders[me].holding {
+                items[old].let_go(world);
+            }
+            grab(me, item, spiders, items, world, events);
+        }
+        None => {
+            // Nothing in reach: the last one comes back, if it can.
+            let Some(last) = spiders[me].last_held else { return };
+            let item = &mut items[last];
+            if spiders[me].holding.is_none() && item.is_loose() {
+                item.called_by = Some(me);
+                item.flight = None;
+                events.push(EventKind::Recalled { spider: me, item: last });
+            }
         }
     }
+}
 
-    /// Before every physics step: turn towards where the player aims. `grip` is
-    /// the direction away from the surface that the owner holds, if any.
-    pub fn push(
-        &mut self,
-        world: &mut World,
-        owner: RigidBodyHandle,
-        aim: Vec2,
-        grip: Option<Vec2>,
-        feel: &Feel,
-    ) {
-        match self {
-            Weapon::Blade(blade) => blade.push(world, owner, aim, grip, feel),
+fn throw(
+    me: usize,
+    item: usize,
+    input: &Input,
+    spiders: &mut [Spider],
+    items: &mut [Item],
+    world: &mut World,
+    events: &mut Vec<EventKind>,
+) {
+    let spider = &mut spiders[me];
+    let values = items[item].values().clone();
+    let from = spider.position(world);
+    let aim = input.aim_direction();
+    let velocity = spider.velocity(world) + aim * values.throw_speed;
+    items[item].let_go(world);
+    items[item].blade_mut().fly(world, velocity, values.throw_spin);
+    items[item].flight = Some(Flight { by: me, frames_left: math::frames(values.throw_time) });
+    spider.holding = None;
+    spider.last_held = Some(item);
+    events.push(EventKind::Thrown { spider: me, item, at: from });
+}
+
+fn grab(
+    me: usize,
+    item: usize,
+    spiders: &mut [Spider],
+    items: &mut [Item],
+    world: &mut World,
+    events: &mut Vec<EventKind>,
+) {
+    let spider = &mut spiders[me];
+    let (at, velocity) = (spider.position(world), spider.velocity(world));
+    let thing = &mut items[item];
+    thing.holder = Some(me);
+    thing.flight = None;
+    thing.called_by = None;
+    thing.blade_mut().take_hold(world, spider.body, at, spider.aim, velocity);
+    spider.holding = Some(item);
+    spider.last_held = Some(item);
+    events.push(EventKind::Grabbed { spider: me, item });
+}
+
+/// Before every physics step: whatever nobody holds falls, and whatever was
+/// called back flies home. One that arrives is grabbed.
+pub fn move_loose(
+    spiders: &mut [Spider],
+    items: &mut [Item],
+    world: &mut World,
+    events: &mut Vec<EventKind>,
+) {
+    for i in 0..items.len() {
+        if !items[i].is_loose() {
+            continue;
         }
-    }
-
-    /// The owner changed speed by itself, like when it falls, jumps or gets
-    /// pulled by a web. What it holds comes along.
-    pub fn carry(&self, world: &mut World, change: Vec2) {
-        match self {
-            Weapon::Blade(blade) => blade.carry(world, change),
-        }
-    }
-
-    /// The owner is out: let go, and stop being dangerous.
-    pub fn fall(&mut self, world: &mut World) {
-        match self {
-            Weapon::Blade(blade) => blade.fall(world),
+        let body = items[i].blade().body;
+        if let Some(me) = items[i].called_by {
+            let spider = &spiders[me];
+            if spider.limp || spider.holding.is_some() {
+                items[i].called_by = None;
+                continue;
+            }
+            let home = spider.position(world);
+            let at = items[i].nearest_point(world, home);
+            if math::length(home - at) <= spider.feel.hands.grab_reach {
+                grab(me, i, spiders, items, world, events);
+                continue;
+            }
+            // Straight home, on top of where the spider goes.
+            let towards = math::unit_or(home - at, Vec2::ZERO);
+            let speed = spider.feel.hands.recall_speed;
+            let velocity = spider.velocity(world) + towards * speed;
+            world.bodies[body].set_linvel(velocity, true);
+        } else {
+            let fall = items[i].values().fall;
+            let thing = &mut world.bodies[body];
+            thing.set_linvel(thing.linvel() - Vec2::Y * (fall * STEP), true);
         }
     }
 }
@@ -106,40 +274,82 @@ impl Weapon {
 /// fast things were going before they bumped into each other.
 pub struct Before {
     spiders: Vec<SpiderBefore>,
+    items: Vec<blade::Motion>,
 }
 
 struct SpiderBefore {
     at: Vec2,
     velocity: Vec2,
-    blade: blade::Motion,
 }
 
 impl Before {
-    pub fn new(world: &World, spiders: &[Spider]) -> Self {
-        let look = |spider: &Spider| {
-            let Weapon::Blade(blade) = &spider.weapon;
-            SpiderBefore {
-                at: spider.position(world),
-                velocity: spider.velocity(world),
-                blade: blade.motion(world, &spider.feel),
-            }
+    pub fn new(world: &World, spiders: &[Spider], items: &[Item]) -> Self {
+        let look = |spider: &Spider| SpiderBefore {
+            at: spider.position(world),
+            velocity: spider.velocity(world),
         };
-        Before { spiders: spiders.iter().map(look).collect() }
+        Before {
+            spiders: spiders.iter().map(look).collect(),
+            items: items.iter().map(|item| item.blade().motion(world)).collect(),
+        }
     }
 }
 
-/// After every physics step: blades that clashed push both spiders back.
+/// After every physics step: blades that clashed push both spiders back, and a
+/// held blade stops a thrown one. Both wear down.
 pub fn clashes(
     world: &mut World,
     spiders: &mut [Spider],
+    items: &mut [Item],
     before: &Before,
     events: &mut Vec<EventKind>,
 ) {
-    blade::clashes(world, spiders, before, events);
+    for [a, b] in blade::clashes(world, spiders, items, before, events) {
+        for item in [a, b] {
+            let share = items[item].values().wear_clash;
+            wear(item, share, spiders, items, world, events);
+        }
+    }
 }
 
 /// After every physics step: who got hurt. Nothing is applied yet, so two
-/// spiders can knock each other out at the same moment.
-pub fn hits(world: &World, spiders: &[Spider], before: &Before) -> Vec<Hit> {
-    blade::hits(world, spiders, before)
+/// spiders can knock each other out at the same moment. What hit somebody
+/// wears down.
+pub fn hits(
+    world: &mut World,
+    spiders: &mut [Spider],
+    items: &mut [Item],
+    before: &Before,
+    events: &mut Vec<EventKind>,
+) -> Vec<Hit> {
+    let hits = blade::hits(world, spiders, items, before);
+    for hit in &hits {
+        let share = items[hit.item].values().wear_hit;
+        wear(hit.item, share, spiders, items, world, events);
+    }
+    hits
+}
+
+/// Wears an item down, and lets the spider that held it know when it broke.
+fn wear(
+    item: usize,
+    share: f32,
+    spiders: &mut [Spider],
+    items: &mut [Item],
+    world: &mut World,
+    events: &mut Vec<EventKind>,
+) {
+    let holder = items[item].holder;
+    let at = items[item].blade().ends(world)[1];
+    if items[item].wear(world, share) {
+        if let Some(spider) = holder {
+            spiders[spider].holding = None;
+        }
+        for spider in spiders.iter_mut() {
+            if spider.last_held == Some(item) {
+                spider.last_held = None;
+            }
+        }
+        events.push(EventKind::Broke { item, at });
+    }
 }

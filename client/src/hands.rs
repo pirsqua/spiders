@@ -162,7 +162,7 @@ impl Hands<'_, '_> {
     /// While a match runs: whether anybody pressed anything. Keys that are about the
     /// window don't count, and neither does letting go or a button that stays down.
     pub fn pressed(&self) -> Pressed {
-        const PLAY_KEYS: [KeyCode; 11] = [
+        const PLAY_KEYS: [KeyCode; 13] = [
             KeyCode::KeyW,
             KeyCode::KeyA,
             KeyCode::KeyS,
@@ -172,11 +172,14 @@ impl Hands<'_, '_> {
             KeyCode::ArrowDown,
             KeyCode::ArrowRight,
             KeyCode::KeyE,
+            KeyCode::KeyQ,
+            KeyCode::KeyF,
             KeyCode::Space,
             KeyCode::ShiftLeft,
         ];
-        const PLAY_BUTTONS: [GamepadButton; 9] = [
+        const PLAY_BUTTONS: [GamepadButton; 10] = [
             GamepadButton::South,
+            GamepadButton::West,
             GamepadButton::LeftTrigger,
             GamepadButton::LeftTrigger2,
             GamepadButton::RightTrigger,

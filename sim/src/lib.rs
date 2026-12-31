@@ -30,8 +30,8 @@ mod world;
 
 pub use data::{
     AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel, Floor,
-    GameData, HumFeel, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool, REGULAR_SWORD, RoundRules,
-    Solid, SoundFeel, SpiderType, Tunnel, WeaponKind, WeaponType, WebFeel,
+    GameData, HandsFeel, HumFeel, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool, REGULAR_SWORD,
+    RoundRules, Solid, SoundFeel, SpiderType, Tunnel, WeaponKind, WeaponType, WebFeel,
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};
@@ -43,7 +43,7 @@ pub use replay::{
 pub use round::Phase;
 pub use sim::{Look, MOST_WINS, MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
 pub use trial::trial_match;
-pub use view::{BladeView, PlayerView, SolidView, SpiderView, View};
+pub use view::{BladeView, ItemView, PlayerView, SolidView, SpiderView, View};
 
 /// A position, a direction or a speed: `x` to the right, `y` up.
 pub type Vec2 = rapier2d::math::Vector;

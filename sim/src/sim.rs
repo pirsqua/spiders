@@ -9,7 +9,7 @@ use crate::modifiers::{Level, ModifierPick, modified};
 use crate::rng::Rng;
 use crate::round::{Phase, Player};
 use crate::spider::Spider;
-use crate::weapons::{self, Before};
+use crate::weapons::{self, Before, Item};
 use crate::world::{Scratch, World};
 use crate::{STEPS_PER_FRAME, Vec2, WeaponKind, hash, math};
 use alloc::format;
@@ -90,6 +90,8 @@ pub(crate) struct State {
     pub world: World,
     pub players: Vec<Player>,
     pub spiders: Vec<Spider>,
+    /// Every weapon in the round: held, thrown, lying around or broken.
+    pub items: Vec<Item>,
     /// One per spider on a map with lava, and none on others. It's saved and hashed
     /// apart from the rest (`State::hash`).
     #[serde(skip)]
@@ -221,6 +223,7 @@ impl Sim {
             world: World::new(&rules.map),
             players: alloc::vec![player; config.players.len()],
             spiders: Vec::new(),
+            items: Vec::new(),
             burns: Vec::new(),
         };
         let mut sim = Sim {
@@ -316,6 +319,10 @@ impl Sim {
                 self.state.spiders[spider].retune(&mut self.state.world, feel);
             }
         }
+        for item in &mut self.state.items {
+            let (feel, _) = &self.rules.spiders[item.origin];
+            item.retune(&mut self.state.world, &feel.blade);
+        }
     }
 
     fn keep_events(&mut self, events: Vec<EventKind>) {
@@ -330,6 +337,7 @@ impl Sim {
         state.phase = Phase::GetReady { frames_left: math::frames(self.rules.round.start_delay) };
         state.world = World::new(&self.rules.map);
         state.spiders.clear();
+        state.items.clear();
         self.scratch = Scratch::new();
 
         let mut places = self.rules.map.spawns.clone();
@@ -342,8 +350,14 @@ impl Sim {
             let (feel, weapon) = &self.rules.spiders[i];
             // Look towards the middle of the map.
             let aim = math::unit_or(-places[i], Vec2::X);
-            let spider = Spider::new(&mut state.world, feel, *weapon, places[i], aim);
-            player.spider = Some(state.spiders.len());
+            let mut spider = Spider::new(&mut state.world, feel, places[i], aim);
+            let me = state.spiders.len();
+            let holder = (me, spider.body);
+            let item = Item::held(*weapon, &mut state.world, holder, i, places[i], aim, feel);
+            spider.holding = Some(state.items.len());
+            spider.last_held = spider.holding;
+            state.items.push(item);
+            player.spider = Some(me);
             state.spiders.push(spider);
         }
         let burning = if self.rules.lava.is_empty() { 0 } else { state.spiders.len() };
@@ -365,6 +379,9 @@ impl Sim {
 
     fn read_inputs(&mut self, inputs: &[Input], events: &mut Vec<EventKind>) {
         let waiting = matches!(self.state.phase, Phase::GetReady { .. });
+        for item in &mut self.state.items {
+            item.start_frame();
+        }
         for i in 0..self.state.players.len() {
             let mut input = inputs.get(i).copied().unwrap_or_default();
             if waiting {
@@ -379,24 +396,26 @@ impl Sim {
             if self.state.players[i].gone {
                 self.knock_out(spider, None, false, events);
             }
-            let State { spiders, world, .. } = &mut self.state;
-            spiders[spider].start_frame(spider, input, world, events);
+            let State { spiders, world, items, .. } = &mut self.state;
+            let pressed = spiders[spider].start_frame(spider, input, world, items, events);
+            weapons::hands(spider, &input, pressed, spiders, items, world, events);
         }
     }
 
     fn step_physics(&mut self, events: &mut Vec<EventKind>) {
-        let State { spiders, world, phase, .. } = &mut self.state;
+        let State { spiders, world, phase, items, .. } = &mut self.state;
         for (i, spider) in spiders.iter_mut().enumerate() {
-            spider.push(i, world, &self.rules.lava, events);
+            spider.push(i, world, items, &self.rules.lava, events);
         }
-        let before = Before::new(world, spiders);
+        weapons::move_loose(spiders, items, world, events);
+        let before = Before::new(world, spiders, items);
         world.step(&mut self.scratch);
         if matches!(phase, Phase::GetReady { .. }) {
             return;
         }
-        weapons::clashes(world, spiders, &before, events);
-        for hit in weapons::hits(world, spiders, &before) {
-            let weapons::Hit { by, target, at, speed } = hit;
+        weapons::clashes(world, spiders, items, &before, events);
+        for hit in weapons::hits(world, spiders, items, &before, events) {
+            let weapons::Hit { by, target, at, speed, .. } = hit;
             events.push(EventKind::Hit { by, target, at, speed });
             if self.state.spiders[target].take_hit() {
                 self.knock_out(target, Some(by), false, events);
@@ -411,9 +430,9 @@ impl Sim {
         burnt: bool,
         events: &mut Vec<EventKind>,
     ) {
-        let State { spiders, world, .. } = &mut self.state;
+        let State { spiders, world, items, .. } = &mut self.state;
         if !spiders[spider].limp {
-            spiders[spider].go_limp(world);
+            spiders[spider].go_limp(world, items);
             events.push(EventKind::KnockedOut { spider, by, burnt });
         }
     }

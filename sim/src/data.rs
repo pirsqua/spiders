@@ -64,6 +64,7 @@ pub struct Feel {
     pub jump: JumpFeel,
     pub air: AirFeel,
     pub web: WebFeel,
+    pub hands: HandsFeel,
     pub blade: BladeFeel,
 }
 
@@ -155,6 +156,20 @@ pub struct BladeFeel {
     pub charge_length: f32,
     pub snap_time: f32,
     pub leap: f32,
+    pub throw_speed: f32,
+    pub throw_spin: f32,
+    pub throw_time: f32,
+    pub fall: f32,
+    pub wear_clash: f32,
+    pub wear_hit: f32,
+    pub breaks: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandsFeel {
+    pub grab_reach: f32,
+    pub recall_speed: f32,
 }
 
 /// The rules of a match, from `[round]` in the feel file.
@@ -629,6 +644,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         jump: JumpFeel,
         air: AirFeel,
         web: WebFeel,
+        hands: HandsFeel,
         blade: BladeFeel,
         round: RoundRules,
         #[serde(default)]
@@ -646,9 +662,9 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     const FILE: &str = "feel.toml";
     // Reading it straight from the text first gives errors with line numbers.
     let sections: Sections = read(FILE, text)?;
-    let Sections { body, crawl, jump, air, web, blade, round, sword, .. } = sections;
+    let Sections { body, crawl, jump, air, web, hands, blade, round, sword, .. } = sections;
     let Sections { lava, camera, sound, last_knockout, .. } = sections;
-    let feel = Feel { body, crawl, jump, air, web, blade };
+    let feel = Feel { body, crawl, jump, air, web, hands, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
         return Err(DataError::new(FILE, "[round] wins_needed must be at least 1"));
@@ -800,7 +816,7 @@ fn read_map(file: &str, text: &str) -> Result<Map, DataError> {
 /// Stops values that would break the physics, like a weight of 0. Whether a
 /// value plays well is not checked here.
 pub(crate) fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
-    let Feel { body, crawl, jump, air, web, blade } = feel;
+    let Feel { body, crawl, jump, air, web, hands, blade } = feel;
     let checks = [
         ("body", "radius", body.radius, 0.05, 5.0),
         ("body", "weight", body.weight, 0.01, 100.0),
@@ -859,6 +875,15 @@ pub(crate) fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
         ("blade", "charge_length", blade.charge_length, 0.05, 1.0),
         ("blade", "snap_time", blade.snap_time, 0.02, 60.0),
         ("blade", "leap", blade.leap, 0.0, 200.0),
+        ("blade", "throw_speed", blade.throw_speed, 0.0, 200.0),
+        ("blade", "throw_spin", blade.throw_spin, -100.0, 100.0),
+        ("blade", "throw_time", blade.throw_time, 0.0, 60.0),
+        ("blade", "fall", blade.fall, 0.0, 500.0),
+        ("blade", "wear_clash", blade.wear_clash, 0.0, 1.0),
+        ("blade", "wear_hit", blade.wear_hit, 0.0, 1.0),
+        ("blade", "breaks", blade.breaks, 0.0, 1.0),
+        ("hands", "grab_reach", hands.grab_reach, 0.0, 20.0),
+        ("hands", "recall_speed", hands.recall_speed, 0.0, 200.0),
     ];
     for (section, name, value, min, max) in checks {
         check_range(file, section, name, value, min, max)?;

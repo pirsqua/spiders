@@ -1,6 +1,7 @@
 //! Paints the match: neon in a valley at dusk. Everything that moves is a light,
 //! and the rest shows up in the color of whatever is near it.
 
+use crate::blade::{Blade, paint_grip};
 use crate::clarity::Mark;
 use crate::comfort::Comfort;
 use crate::effects::Effects;
@@ -65,9 +66,10 @@ pub fn sword_ink(name: &str) -> Ink {
     found.map_or(SWORDS[1].1, |(_, ink)| *ink)
 }
 
-/// A fighter's colors: the body is the player's, the rest is the sword's.
-fn fighter_colors(looks: &Looks, swords: &[Ink], player: usize) -> Colors {
-    let blade = swords.get(player).copied().unwrap_or(SWORDS[1].1);
+/// A fighter's colors: the body is the player's, the rest is the sword's. Swords
+/// change hands, so `sword` is the player whose sword it was at the start.
+fn fighter_colors(looks: &Looks, swords: &[Ink], player: usize, sword: usize) -> Colors {
+    let blade = swords.get(sword).copied().unwrap_or(SWORDS[1].1);
     Colors { body: looks.colors(player).body, blade }
 }
 
@@ -196,6 +198,9 @@ pub struct Stage {
     /// Seconds since something in lava threw sparks.
     sizzled: f32,
     memories: Vec<Memory>,
+    /// What the drawing remembers about each weapon of the round, for the light that
+    /// a thrown one leaves behind.
+    items: Vec<Blade>,
     effects: Effects,
     sign: Sign,
     /// For how many seconds somebody has been where the words are.
@@ -277,7 +282,10 @@ impl Stage {
     fn react_to(&mut self, event: EventKind, view: &View) {
         let effects = &mut self.effects;
         let (looks, swords) = (self.looks.clone(), self.swords.clone());
-        let colors_of = |spider: usize| fighter_colors(&looks, &swords, owner(view, spider));
+        let colors_of = |spider: usize| {
+            let sword = view.spiders.get(spider).map_or(0, |it| it.blade.sword);
+            fighter_colors(&looks, &swords, owner(view, spider), sword)
+        };
         // A little dust from where the feet push off.
         let dust = |spider: &SpiderView, ink: Ink, count: u32, speed: f32| {
             let (at, out) = spider.grip.unwrap_or((spider.at, Vec2::Y));
@@ -468,10 +476,16 @@ impl Stage {
         self.effects.paint_behind(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories[i].broken {
-                let colors = fighter_colors(&self.looks, &self.swords, owner(view, i));
+                let colors = fighter_colors(
+                    &self.looks,
+                    &self.swords,
+                    owner(view, i),
+                    view.spiders[i].blade.sword,
+                );
                 self.memories[i].body.paint_down(&mut painter, spider, colors);
             }
         }
+        self.paint_items(&mut painter, view);
         self.effects.paint(&mut painter);
         let (top, size) = top(&self.lens);
         self.sign.paint(&mut painter, top, size);
@@ -671,7 +685,7 @@ impl Stage {
         }
         // Everything soft first, so that nobody's glow lies on somebody else.
         for (player, spider, memory) in fighters() {
-            let colors = fighter_colors(&self.looks, &self.swords, player);
+            let colors = fighter_colors(&self.looks, &self.swords, player, spider.blade.sword);
             memory.body.paint_glow(painter, spider, colors, memory.power);
             self.paint_web(painter, spider, memory, colors);
             memory.charge.paint_arrows(painter, spider, colors.blade);
@@ -679,7 +693,8 @@ impl Stage {
         for (player, spider, memory) in fighters() {
             // Whoever sees a flash lights up with it, but keeps their color.
             let lit = self.effects.falls_on(spider.at, &self.walls);
-            let Colors { body, blade } = fighter_colors(&self.looks, &self.swords, player);
+            let Colors { body, blade } =
+                fighter_colors(&self.looks, &self.swords, player, spider.blade.sword);
             let [body, blade] = [body, blade].map(|ink| ink.mix(WHITE, 0.4 * lit));
             // Lava makes them glow, and the body keeps enough of its own color.
             let body = body.mix(BLAZE.bright(1.5), 0.55 * spider.heat);
@@ -727,7 +742,43 @@ impl Stage {
         self.map_version += 1;
     }
 
+    /// Weapons that nobody holds. One in the air is a whole blade with its light,
+    /// and spins. One on the ground is only its grip, with a little light that rises
+    /// from it, so that it's easy to find and hides nothing.
+    fn paint_items(&self, painter: &mut Painter, view: &View) {
+        let time = view.frame as f32 / sim::FRAMES_PER_SECOND as f32;
+        for (i, item) in view.items.iter().enumerate() {
+            if item.holder.is_some() || item.gone {
+                continue;
+            }
+            let Some(memory) = self.items.get(i) else { continue };
+            let ink = self.swords.get(item.blade.sword).copied().unwrap_or(SWORDS[1].1);
+            let flies = item.thrown_by.is_some() || item.called_by.is_some();
+            if flies || item.velocity.length() > 4.0 {
+                memory.paint_glow(painter, &item.blade, ink, 1.0);
+                memory.paint(painter, &item.blade, ink);
+                continue;
+            }
+            let handle = item.blade.handle;
+            painter.glow(handle, 0.55, ink.deep().bright(0.45));
+            paint_grip(painter, &item.blade, ink, 1.0);
+            // Two sparks rise from it, one after the other, and fade.
+            for spark in 0..2 {
+                let age = (time * 0.8 + spark as f32 * 0.5 + i as f32 * 0.37).fract();
+                let at = handle + Vec2::new(0.12 * (age * 9.0 + i as f32).sin(), 0.25 + age * 1.1);
+                painter.glow(at, 0.09, ink.mix(WHITE, 0.6).bright(1.4 * (1.0 - age)));
+            }
+        }
+    }
+
     fn remember(&mut self, view: &View, seconds: f32) {
+        self.items.truncate(view.items.len());
+        for (i, item) in view.items.iter().enumerate() {
+            if self.items.len() <= i {
+                self.items.push(Blade::new(i as u32 * 7919 + 13));
+            }
+            self.items[i].update(&item.blade, seconds);
+        }
         self.memories.truncate(view.spiders.len());
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories.len() <= i {
@@ -825,7 +876,12 @@ impl Stage {
         }
         self.effects.sparks.shine(painter);
         for (i, spider) in view.spiders.iter().enumerate() {
-            let colors = fighter_colors(&self.looks, &self.swords, owner(view, i));
+            let colors = fighter_colors(
+                &self.looks,
+                &self.swords,
+                owner(view, i),
+                view.spiders[i].blade.sword,
+            );
             let body = colors.body;
             if spider.limp {
                 Light { at: spider.at, ink: body.bright(0.10), reach: 2.5 }.paint(
@@ -874,7 +930,13 @@ impl Stage {
         let armed = view.spiders.iter().enumerate().filter(|(_, spider)| !spider.limp);
         armed.flat_map(move |(i, spider)| {
             let power = self.memories.get(i).map_or(0.0, |memory| memory.power);
-            let ink = fighter_colors(&self.looks, &self.swords, owner(view, i)).blade;
+            let ink = fighter_colors(
+                &self.looks,
+                &self.swords,
+                owner(view, i),
+                view.spiders[i].blade.sword,
+            )
+            .blade;
             let ink = ink.deep().even().bright(BLADE_FILLS[0] + BLADE_FILLS[1] * power);
             let lamps = self.blade_lamps(spider).skip(1);
             lamps.map(move |at| Light { at, ink, reach: BLADE_FLOODS })

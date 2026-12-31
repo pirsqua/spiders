@@ -418,7 +418,9 @@ fn read_keyboard(
     let attack = keys.pressed(KeyCode::KeyE) || mouse.pressed(MouseButton::Middle);
     let buttons = pressed(Buttons::JUMP, keys.pressed(KeyCode::Space))
         | pressed(Buttons::WEB, shoots)
-        | pressed(Buttons::USE, attack);
+        | pressed(Buttons::USE, attack)
+        | pressed(Buttons::THROW, keys.pressed(KeyCode::KeyQ))
+        | pressed(Buttons::GRAB, keys.pressed(KeyCode::KeyF));
     Input::new(movement, aim, web, buttons)
 }
 
@@ -435,11 +437,14 @@ fn read_gamepad(pad: &Gamepad, previous_aim: u16) -> Input {
     let aim = stick(GamepadAxis::RightStickX, GamepadAxis::RightStickY);
     let (aim, web) = (Input::steps(aim, previous_aim), Input::steps(movement, WEB_AT_REST));
 
-    let jump = [GamepadButton::LeftTrigger, GamepadButton::LeftTrigger2, GamepadButton::South];
-    // Bevy calls the bumper a trigger, and the trigger a second one.
+    let jump = [GamepadButton::LeftTrigger, GamepadButton::South];
+    // Bevy calls the bumper a trigger, and the trigger a second one. Throwing is on a
+    // trigger, so the right thumb can stay on the stick that aims it.
     let buttons = pressed(Buttons::JUMP, pad.any_pressed(jump))
         | pressed(Buttons::WEB, pad.pressed(GamepadButton::RightTrigger))
-        | pressed(Buttons::USE, pad.pressed(GamepadButton::RightTrigger2));
+        | pressed(Buttons::USE, pad.pressed(GamepadButton::RightTrigger2))
+        | pressed(Buttons::THROW, pad.pressed(GamepadButton::LeftTrigger2))
+        | pressed(Buttons::GRAB, pad.pressed(GamepadButton::West));
     Input::new(movement, aim, web, buttons)
 }
 

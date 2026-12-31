@@ -218,45 +218,50 @@ fn a_replay_from_an_older_version_says_so() {
     assert!(second.contains("missing field"), "{second}");
 }
 
-/// Two places to start on the small map have moved since this match. A replay has
-/// its own copy of the map, so that changes nothing.
-#[test]
-fn a_replay_from_before_the_small_map_changed_plays_to_the_same_end() {
-    let bytes = include_bytes!("fixtures/before_places_moved.replay");
-    let mut playback = Playback::new(Replay::from_bytes(bytes).unwrap()).unwrap();
-    assert_eq!(playback.sim().config().map, "first");
-    assert_eq!(playback.replay().frames(), 2315);
-    playback.verify().unwrap();
+/// Replays in formats 1 to 3 are from before weapons could be dropped, grabbed and
+/// thrown. Their setup is still read, so a list of replays can show what they were,
+/// but the rules have changed, so they can't be played anymore and say why.
+fn from_before_weapons(bytes: &[u8]) -> Replay {
+    let replay = Replay::from_bytes(bytes).unwrap();
+    let error = Playback::new(replay.clone()).err().unwrap().to_string();
+    let first = error.lines().next().unwrap();
+    assert_eq!(
+        first,
+        "This replay is from another version of the game, so this one can't play it."
+    );
+    replay
 }
 
-/// Format 2 had modifiers, but nobody could pick a color or a head yet. So everybody
-/// looks like their seat did, and the match is the same.
+/// Two places to start on the small map moved before this match was recorded.
 #[test]
-fn a_replay_from_before_anybody_picked_a_look_plays_to_the_same_end() {
-    let bytes = include_bytes!("fixtures/before_looks.replay");
-    let mut playback = Playback::new(Replay::from_bytes(bytes).unwrap()).unwrap();
-    let config = playback.sim().config();
+fn a_replay_from_before_the_small_map_changed_is_still_read() {
+    let replay = from_before_weapons(include_bytes!("fixtures/before_places_moved.replay"));
+    assert_eq!(replay.config().map, "first");
+    assert_eq!(replay.frames(), 2315);
+}
+
+/// Format 2 had modifiers, but nobody could pick a color or a head yet.
+#[test]
+fn a_replay_from_before_anybody_picked_a_look_is_still_read() {
+    let replay = from_before_weapons(include_bytes!("fixtures/before_looks.replay"));
+    let config = replay.config();
     let live_wire = ModifierPick { modifier: "live_wire".into(), level: Level::Strong };
     assert_eq!(config.modifiers, [live_wire]);
     assert_eq!(config.players, ["long", "short"].map(PlayerSetup::new));
-    assert_eq!(playback.replay().frames(), 400);
-    playback.verify().unwrap();
+    assert_eq!(replay.frames(), 400);
 }
 
-/// Format 3 is from before anybody could pick how many rounds win. So it's the number in
-/// the replay's own feel file.
+/// Format 3 is from before anybody could pick how many rounds win.
 #[test]
-fn a_replay_from_before_anybody_picked_the_rounds_plays_to_the_same_end() {
-    let bytes = include_bytes!("fixtures/before_wins.replay");
-    let mut playback = Playback::new(Replay::from_bytes(bytes).unwrap()).unwrap();
-    let config = playback.sim().config();
+fn a_replay_from_before_anybody_picked_the_rounds_is_still_read() {
+    let replay = from_before_weapons(include_bytes!("fixtures/before_wins.replay"));
+    let config = replay.config();
     let overgrown = ModifierPick { modifier: "overgrown".into(), level: Level::Normal };
     assert_eq!((&config.modifiers[..], config.wins_needed), (&[overgrown][..], None));
     let looks = [("violet", ""), ("", "skull")];
     let looks = looks.map(|(color, head)| Look { color: color.into(), head: head.into() });
     assert_eq!([0, 1].map(|player| config.players[player].look.clone()), looks);
-    assert_eq!((playback.sim().wins_needed(), playback.replay().frames()), (5, 400));
-    playback.verify().unwrap();
+    assert_eq!(replay.frames(), 400);
 }
 
 /// What people look like is in the replay, and changes nothing else.

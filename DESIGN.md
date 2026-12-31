@@ -176,6 +176,20 @@ The "has left" bit travels as an input, so a replay reproduces a disconnect exac
 - **Leap:** holding attack pulls the blade in. Letting go snaps it out, which stabs, and throws the spider where the blade points. The longer the charge, the faster, until the blade is all the way in. It comes on top of the speed the spider had, so a leap right after a jump goes much further.
 - **Knockout:** a blade that moves towards a body faster than a set speed knocks that spider out in one hit, but never through a wall. The number of hits is a value in the feel file.
 
+### Weapons are things of their own
+
+Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs`), and a spider only says which one it holds. Every spider starts a round with its own sword in hand.
+
+- **It keeps its values.** A sword is short, regular or long because of the `[blade]` values it got from the spider that began the round with it, modifiers included. Whoever picks it up gets those, and the drawing gives it that sword's color.
+- **Throw** (Q, or the left trigger) sends it where the right stick aims, at `throw_speed` on top of the spider's own speed, spinning at `throw_spin`. For `throw_time` it knocks out whoever it touches fast enough, except the one who threw it. A held blade that meets it bats it away, and then it's harmless.
+- **Grab** (F, or X) picks up the nearest weapon within `grab_reach` that nobody holds. With nothing in reach it calls back the last one the spider had, which flies home at `recall_speed` and is grabbed on arrival.
+- **On the ground** a weapon falls with its own `fall`, collides with the map only, and passes through spiders.
+- **A knocked out spider drops** what it holds, and anybody can pick it up.
+- **Wear:** each clash takes `wear_clash` of a sword's length and each knockout `wear_hit`, and below `breaks` it's gone. Both are 0 in `data/feel.toml` until weapons appear around the map, because a round with no weapon left would never end.
+- **Joints only come apart through `World::take_apart`** (section 3, rule 9), and grabbing makes its hinge before the physics, so a snapshot that goes through bytes stays in step. `sim/tests/snapshot_bytes.rs` throws and grabs on purpose.
+
+Replays from before this (formats 1 to 3, and 4 until now) are still read, but say that they're from another version, because their feel files have none of these values.
+
 The first version of the blade collided with the map. A blade pointing up then jammed against the ceiling and stopped the spider from climbing there. So by default the map doesn't block blades, and leaning over does the job. `hits_walls = true` in the feel file brings the collision back.
 
 ### Speed
@@ -376,7 +390,7 @@ None of these were built in the first six milestones, and most still aren't. The
 | More levels | One file per map. Moving parts follow a path driven by the frame counter. | The map loader knows nothing about any specific map. |
 | Saved players | A profile file holds a name, a spider and colors. The parts that affect play go into the match setup, which everyone receives. | `MatchConfig` holds one `PlayerSetup` per slot from the start. It has a `Look` in it, with names for the color and the head, which the sim only hands on. |
 | Characters with trade-offs | A spider file changes feel values: heavier body, shorter web, stronger blade. | Each spider has **its own copy of the feel values** in the state. No rule reads the shared file directly. |
-| More weapons and guns | Each weapon type is one module in `sim` plus a data file. Before the second one, weapons have to become things of their own that lie around, get picked up and fly, because today the blade is part of the spider. | The blade goes through the same weapon interface that guns will use. |
+| More weapons and guns | Each weapon type is one variant of `Weapon` in `sim/src/weapons` plus a data file. Weapons are things of their own since 31 December 2026: they lie around, get grabbed, thrown, called back and worn out (section 4). | Guns plug into the same `Item`. |
 | Things that move, like hanging platforms | A web that sticks to one remembers the object and the spot on it, and lets go when the object breaks. | A web remembers a point on the map. |
 | Freezes and slow motion in a match | Online, time has to slow down for everyone in the same frame, so the rules get a clock of their own that can run slower. | Slow motion is only for tuning, on one machine. |
 | Modes for 1 to 4 players, like waves of enemies | Each mode is one file in `sim/src/modes` that decides when a round ends and, later, what appears in it. Enemies are sim objects with their own logic. | The mode is part of the match setup. The state separates "spider" from "player", so an enemy can use the same body. |

@@ -2,7 +2,6 @@
 //! can change the match.
 
 use crate::data::{Map, Pool};
-use crate::weapons::Weapon;
 use crate::{Phase, Sim, Vec2};
 use alloc::vec::Vec;
 
@@ -13,6 +12,9 @@ pub struct View {
     pub phase: Phase,
     pub players: Vec<PlayerView>,
     pub spiders: Vec<SpiderView>,
+    /// Every weapon of the round, held or not, in the order that events name them.
+    /// Broken ones are still in the list, as `gone`.
+    pub items: Vec<ItemView>,
     /// The pools of lava. They don't move.
     pub lava: Vec<Pool>,
 }
@@ -51,6 +53,8 @@ pub struct SpiderView {
     pub burns: bool,
 }
 
+/// The blade a spider holds. A spider with empty hands has one of length 0 in its
+/// middle, with `armed` false.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct BladeView {
     pub handle: Vec2,
@@ -58,6 +62,28 @@ pub struct BladeView {
     pub width: f32,
     /// How far it's charged, from 0 to 1. The blade gets shorter with it.
     pub charge: f32,
+    pub armed: bool,
+    /// The player whose sword it was at the start of the round, so the drawing can
+    /// give it that sword's color.
+    pub sword: usize,
+    /// How much of it is left, from 1 to 0.
+    pub wear: f32,
+    /// Its place in `View::items`.
+    pub item: usize,
+}
+
+/// A weapon anywhere in the match.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct ItemView {
+    pub blade: BladeView,
+    /// The spider that holds it.
+    pub holder: Option<usize>,
+    /// Thrown, and still dangerous. By whom.
+    pub thrown_by: Option<usize>,
+    /// Called back by this spider, and on its way.
+    pub called_by: Option<usize>,
+    pub velocity: Vec2,
+    pub gone: bool,
 }
 
 /// A box of the map.
@@ -73,10 +99,47 @@ impl Sim {
     pub fn view(&self) -> View {
         let state = &self.state;
         let world = &state.world;
+        let blade_of = |i: usize| {
+            let item = &state.items[i];
+            let blade = item.blade();
+            let [handle, tip] = blade.ends(world);
+            BladeView {
+                handle,
+                tip,
+                width: blade.values.width,
+                charge: blade.charged(),
+                armed: true,
+                sword: item.origin,
+                wear: blade.wear,
+                item: i,
+            }
+        };
+        let items = (0..state.items.len()).map(|i| {
+            let item = &state.items[i];
+            ItemView {
+                blade: blade_of(i),
+                holder: item.holder,
+                thrown_by: item.flight.map(|flight| flight.by),
+                called_by: item.called_by,
+                velocity: world.bodies[item.blade().body].linvel(),
+                gone: item.gone,
+            }
+        });
         let spiders = state.spiders.iter().enumerate().map(|(i, spider)| {
             let burn = state.burns.get(i);
-            let Weapon::Blade(blade) = &spider.weapon;
-            let [handle, tip] = blade.ends(world, &spider.feel);
+            // Empty hands reach out where it aims. The arm is drawn to there.
+            let hand = spider.position(world) + spider.aim * (spider.feel.blade.hold * 0.7);
+            let player = state.players.iter().position(|player| player.spider == Some(i));
+            let empty = BladeView {
+                handle: hand,
+                tip: hand + spider.aim * 0.01,
+                width: 0.0,
+                charge: 0.0,
+                armed: false,
+                sword: player.unwrap_or(0),
+                wear: 0.0,
+                item: usize::MAX,
+            };
             SpiderView {
                 at: spider.position(world),
                 velocity: spider.velocity(world),
@@ -87,12 +150,7 @@ impl Sim {
                 web: spider.web.map(|web| web.anchor),
                 web_range: spider.feel.web.max_length,
                 web_wait: spider.web_wait(),
-                blade: BladeView {
-                    handle,
-                    tip,
-                    width: spider.feel.blade.width,
-                    charge: blade.charged(),
-                },
+                blade: spider.holding.map_or(empty, blade_of),
                 hits_left: spider.hits_left,
                 limp: spider.limp,
                 heat: burn.map_or(0.0, |burn| burn.heat),
@@ -110,6 +168,7 @@ impl Sim {
             phase: state.phase,
             players: players.collect(),
             spiders: spiders.collect(),
+            items: items.collect(),
             lava: self.rules.lava.pools().to_vec(),
         }
     }

@@ -71,6 +71,10 @@ impl Picture {
         for (i, spider) in view.spiders.iter().enumerate() {
             picture.draw_web(spider, color(i));
         }
+        for item in view.items.iter().filter(|item| item.holder.is_none() && !item.gone) {
+            let blade = &item.blade;
+            picture.line(blade.handle, blade.tip, blade.width, color_of(blade.sword));
+        }
         for (i, spider) in view.spiders.iter().enumerate() {
             picture.draw_spider(spider, color(i));
         }
@@ -177,6 +181,10 @@ impl Picture {
             return;
         }
         let blade = &spider.blade;
+        if !blade.armed {
+            self.line(at, at, radius * 2.0, color);
+            return;
+        }
         self.line(blade.handle, blade.tip, blade.width, color);
         // The hot middle of it, so that you can tell a blade from a web.
         self.line(blade.handle, blade.tip, 2.0 / self.scale, WORDS);

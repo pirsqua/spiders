@@ -66,6 +66,10 @@ impl Bot {
             self.think(me, escape.unwrap_or(way), solids, view);
         }
         let mut input = self.plan;
+        // Empty hands: grab what's in reach, or call the last weapon back.
+        if me.is_some_and(|me| !me.blade.armed && !me.limp) && view.frame.is_multiple_of(20) {
+            input.buttons |= Buttons::GRAB;
+        }
         input.aim = match (me, other) {
             (Some(me), Some(other)) => {
                 let fights = view.phase == Phase::Fight;

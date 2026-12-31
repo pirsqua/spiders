@@ -558,7 +558,9 @@ impl Body {
         power: f32,
     ) {
         let Colors { body, blade } = colors;
-        self.blade.paint_glow(painter, &spider.blade, blade, power);
+        if spider.blade.armed {
+            self.blade.paint_glow(painter, &spider.blade, blade, power);
+        }
         painter.glow(spider.at, spider.radius * 3.6, body.deep().bright(0.16));
         self.paint_pool(painter, spider, body);
         let ink = blade.deep().even().bright(SHINE);
@@ -589,14 +591,18 @@ impl Body {
             let thick = 1.0 - 0.07 * (i / 2) as f32;
             paint_limb(painter, self.leg(spider, i), [thick, 1.0], &skin);
         }
-        self.blade.paint(painter, &spider.blade, colors.blade);
+        if spider.blade.armed {
+            self.blade.paint(painter, &spider.blade, colors.blade);
+        }
         paint_limb(painter, self.arm(spider), [STRONG, SHOULDERS], &skin);
         self.paint_head(painter, spider, |out| skin.head(out));
     }
 
     /// What's left when it's down: a dead shell without its legs and its light.
     pub fn paint_down(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
-        paint_grip(painter, &spider.blade, colors.blade, 0.25);
+        if spider.blade.armed {
+            paint_grip(painter, &spider.blade, colors.blade, 0.25);
+        }
         self.paint_head(painter, spider, |_| colors.body.bright(0.10));
     }
 
@@ -696,7 +702,16 @@ mod tests {
 
     #[test]
     fn legs_stay_whole_whatever_the_feet_do() {
-        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16, charge: 0.0 };
+        let blade = BladeView {
+            handle: Vec2::X,
+            tip: Vec2::X * 2.0,
+            width: 0.16,
+            charge: 0.0,
+            armed: true,
+            sword: 0,
+            wear: 1.0,
+            item: 0,
+        };
         let mut spider = SpiderView {
             at: Vec2::new(0.0, 0.47),
             velocity: Vec2::new(6.9, 0.0),
@@ -746,8 +761,16 @@ mod tests {
     fn in_a_corner_the_feet_go_up_the_wall_and_never_into_it() {
         let aim = Vec2::new(1.0, 0.6).normalize();
         let place = |at: Vec2| {
-            let blade =
-                BladeView { handle: at + aim * 1.3, tip: at + aim * 5.2, width: 0.13, charge: 0.0 };
+            let blade = BladeView {
+                handle: at + aim * 1.3,
+                tip: at + aim * 5.2,
+                width: 0.13,
+                charge: 0.0,
+                armed: true,
+                sword: 0,
+                wear: 1.0,
+                item: 0,
+            };
             SpiderView {
                 at,
                 velocity: Vec2::ZERO,
@@ -821,7 +844,16 @@ mod tests {
 
     #[test]
     fn it_turns_over_when_it_starts_at_the_ceiling() {
-        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16, charge: 0.0 };
+        let blade = BladeView {
+            handle: Vec2::X,
+            tip: Vec2::X * 2.0,
+            width: 0.16,
+            charge: 0.0,
+            armed: true,
+            sword: 0,
+            wear: 1.0,
+            item: 0,
+        };
         let spider = SpiderView {
             at: Vec2::ZERO,
             velocity: Vec2::ZERO,
@@ -850,7 +882,16 @@ mod tests {
 
     #[test]
     fn a_body_never_gets_thin_while_it_turns() {
-        let blade = BladeView { handle: Vec2::X, tip: Vec2::X * 2.0, width: 0.16, charge: 0.0 };
+        let blade = BladeView {
+            handle: Vec2::X,
+            tip: Vec2::X * 2.0,
+            width: 0.16,
+            charge: 0.0,
+            armed: true,
+            sword: 0,
+            wear: 1.0,
+            item: 0,
+        };
         let mut spider = SpiderView {
             at: Vec2::ZERO,
             velocity: Vec2::ZERO,

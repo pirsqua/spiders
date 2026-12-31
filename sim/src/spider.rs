@@ -8,9 +8,9 @@ use crate::data::Feel;
 use crate::event::EventKind;
 use crate::input::{Buttons, Input};
 use crate::lava::Lava;
-use crate::weapons::Weapon;
+use crate::weapons::Item;
 use crate::world::{Surface, World, group};
-use crate::{STEP, Vec2, WeaponKind, math};
+use crate::{STEP, Vec2, math};
 use alloc::vec::Vec;
 use rapier2d::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,10 @@ pub struct Spider {
     collider: ColliderHandle,
     /// This spider's own numbers. No rule reads the shared feel file.
     pub feel: Feel,
-    pub weapon: Weapon,
+    /// The item it holds, by its place in the list of the match.
+    pub holding: Option<usize>,
+    /// The last one it held. The grab button calls it back.
+    pub last_held: Option<usize>,
     /// Where the right stick points, always of length 1.
     pub aim: Vec2,
     /// The left stick in this frame, at most of length 1.
@@ -84,7 +87,8 @@ impl Timers {
 }
 
 impl Spider {
-    pub fn new(world: &mut World, feel: &Feel, weapon: WeaponKind, at: Vec2, aim: Vec2) -> Self {
+    /// A spider that holds nothing yet.
+    pub fn new(world: &mut World, feel: &Feel, at: Vec2, aim: Vec2) -> Self {
         // It never spins and never falls asleep.
         let body = RigidBodyBuilder::dynamic()
             .translation(at)
@@ -101,7 +105,8 @@ impl Spider {
         Spider {
             body,
             collider,
-            weapon: Weapon::new(weapon, world, body, at, aim, feel),
+            holding: None,
+            last_held: None,
             feel: feel.clone(),
             aim,
             stick: Vec2::ZERO,
@@ -125,7 +130,6 @@ impl Spider {
             ball.set_shape(SharedShape::ball(feel.body.radius));
             ball.set_mass(feel.body.weight);
         }
-        self.weapon.retune(world, feel);
     }
 
     pub fn position(&self, world: &World) -> Vec2 {
@@ -157,7 +161,8 @@ impl Spider {
         self.hits_left == 0
     }
 
-    pub fn go_limp(&mut self, world: &mut World) {
+    /// Lets go of what it holds.
+    pub fn go_limp(&mut self, world: &mut World, items: &mut [Item]) {
         self.limp = true;
         self.grip = None;
         self.web = None;
@@ -167,23 +172,26 @@ impl Spider {
             ball.set_collision_groups(group::LIMP_THING);
             ball.set_friction(0.8);
         }
-        self.weapon.fall(world);
+        if let Some(item) = self.holding.take() {
+            items[item].let_go(world);
+        }
     }
 
-    /// Reads the buttons: once per frame, before the physics.
+    /// Reads the buttons: once per frame, before the physics. Says which ones were
+    /// pressed just now.
     pub fn start_frame(
         &mut self,
         me: usize,
         input: Input,
         world: &mut World,
+        items: &mut [Item],
         events: &mut Vec<EventKind>,
-    ) {
+    ) -> u16 {
         self.timers.count_down();
-        self.weapon.start_frame();
         let pressed = input.buttons & !self.held;
         self.held = input.buttons;
         if self.limp {
-            return;
+            return 0;
         }
         self.stick = input.stick();
         self.aim = input.aim_direction();
@@ -193,12 +201,17 @@ impl Spider {
         }
         let can_jump = self.grip.is_some() || self.timers.late > 0;
         if self.timers.early > 0 && can_jump {
-            self.jump(world);
+            self.jump(world, items);
             events.push(EventKind::Jumped { spider: me });
         }
 
-        if let Some(power) = self.weapon.charge(input.holds(Buttons::USE), &self.feel) {
-            self.leap(power, world);
+        let charged = self.holding.and_then(|item| {
+            let blade = items[item].blade_mut();
+            let power = blade.charge(input.holds(Buttons::USE))?;
+            Some((power, blade.values.leap * power, blade.pointing(world)))
+        });
+        if let Some((power, speed, forward)) = charged {
+            self.leap(power, forward * speed, world, items);
             events.push(EventKind::Leapt { spider: me, power });
         }
 
@@ -208,7 +221,7 @@ impl Spider {
         if let Some(towards) = self.next_web.take_if(|_| self.timers.web == 0) {
             // Also when the last one is still out, because a tap lasts a moment.
             self.let_go_of_web(me, events);
-            events.push(self.shoot_web(me, towards, world));
+            events.push(self.shoot_web(me, towards, world, items));
         } else if let Some(web) = &mut self.web {
             // Even a short tap gives a real pull.
             web.age = web.age.saturating_add(1);
@@ -216,17 +229,20 @@ impl Spider {
                 self.let_go_of_web(me, events);
             }
         }
+        pressed
     }
 
     /// Changes the speed of the spider and of what it holds, so that the weapon
     /// comes along instead of being dragged behind and twisted.
-    fn change_velocity(&self, world: &mut World, to: Vec2) {
+    fn change_velocity(&self, world: &mut World, items: &[Item], to: Vec2) {
         let change = to - self.velocity(world);
         self.set_velocity(world, to);
-        self.weapon.carry(world, change);
+        if let Some(item) = self.holding {
+            items[item].blade().carry(world, change);
+        }
     }
 
-    fn jump(&mut self, world: &mut World) {
+    fn jump(&mut self, world: &mut World, items: &[Item]) {
         let jump = &self.feel.jump;
         let direction = math::unit_or(self.away + self.stick * jump.tilt, self.away);
         // Speed along the surface is kept. Speed into or away from it is
@@ -237,23 +253,28 @@ impl Spider {
         self.timers.late = 0;
         self.timers.early = 0;
         self.grip = None;
-        self.change_velocity(world, along * jump.keep + direction * jump.speed);
+        self.change_velocity(world, items, along * jump.keep + direction * jump.speed);
     }
 
     /// Follows the weapon that just snapped out. It comes on top of the speed
     /// it had, so a leap right after a jump goes much further.
-    fn leap(&mut self, power: f32, world: &mut World) {
+    fn leap(&mut self, power: f32, forward: Vec2, world: &mut World, items: &[Item]) {
         let regrip = math::frames(self.feel.jump.regrip * power);
         if regrip > 0 {
             self.timers.regrip = self.timers.regrip.max(regrip);
             self.timers.late = 0;
             self.grip = None;
         }
-        let forward = self.weapon.pointing(world) * (self.feel.blade.leap * power);
-        self.change_velocity(world, self.velocity(world) + forward);
+        self.change_velocity(world, items, self.velocity(world) + forward);
     }
 
-    fn shoot_web(&mut self, me: usize, towards: Vec2, world: &mut World) -> EventKind {
+    fn shoot_web(
+        &mut self,
+        me: usize,
+        towards: Vec2,
+        world: &mut World,
+        items: &[Item],
+    ) -> EventKind {
         let from = self.position(world);
         let feel = &self.feel.web;
         // It counts from the shot, and it's always the same.
@@ -266,7 +287,7 @@ impl Spider {
                 // webs would be faster than one that's held.
                 let velocity = self.velocity(world);
                 let tug = (feel.tug - velocity.dot(towards)).clamp(0.0, feel.tug);
-                self.change_velocity(world, velocity + towards * tug);
+                self.change_velocity(world, items, velocity + towards * tug);
                 EventKind::WebStuck { spider: me, at: anchor }
             }
             None => EventKind::WebMissed { spider: me, towards },
@@ -290,7 +311,14 @@ impl Spider {
     }
 
     /// Pushes the body around: before every physics step.
-    pub fn push(&mut self, me: usize, world: &mut World, lava: &Lava, events: &mut Vec<EventKind>) {
+    pub fn push(
+        &mut self,
+        me: usize,
+        world: &mut World,
+        items: &mut [Item],
+        lava: &Lava,
+        events: &mut Vec<EventKind>,
+    ) {
         let position = self.position(world);
         let mut velocity = self.velocity(world);
         let depth = lava.depth(position, self.feel.body.radius);
@@ -328,9 +356,11 @@ impl Spider {
         }
         velocity = math::limit(velocity, self.feel.body.max_speed);
         self.speed_before = math::length(velocity);
-        self.change_velocity(world, velocity);
+        self.change_velocity(world, items, velocity);
         let held = self.grip.map(|grip| grip.normal);
-        self.weapon.push(world, self.body, self.aim, held, &self.feel);
+        if let Some(item) = self.holding {
+            items[item].blade_mut().push(world, self.body, self.aim, held);
+        }
     }
 
     /// Picks what to hold when several surfaces are in reach, like in a corner:

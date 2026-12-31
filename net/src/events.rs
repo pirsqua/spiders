@@ -79,6 +79,10 @@ fn is_same(a: &EventKind, b: &EventKind) -> bool {
         | EventKind::WebReleased { spider }
         | EventKind::TouchedLava { spider, .. }
         | EventKind::KnockedOut { spider, .. } => (Some(spider), None),
+        EventKind::Grabbed { spider, item }
+        | EventKind::Thrown { spider, item, .. }
+        | EventKind::Recalled { spider, item } => (Some(spider), Some(item)),
+        EventKind::Broke { item, .. } => (None, Some(item)),
         EventKind::Clash { spiders: [a, b], .. } => (Some(a), Some(b)),
         EventKind::Hit { by, target, .. } => (Some(by), Some(target)),
         EventKind::RoundOver { winner } => (winner, None),

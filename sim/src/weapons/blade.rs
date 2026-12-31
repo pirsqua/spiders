@@ -2,8 +2,8 @@
 //! towards the aim with limited strength, so another blade can block it or
 //! knock it aside. Near a wall it leans over instead of getting jammed.
 
-use super::{Before, Hit, Weapon};
-use crate::data::Feel;
+use super::{Before, Hit, Item};
+use crate::data::BladeFeel;
 use crate::event::EventKind;
 use crate::spider::Spider;
 use crate::world::{World, group};
@@ -19,9 +19,15 @@ const CLASH_PAUSE: u16 = 8;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Blade {
-    body: RigidBodyHandle,
+    pub(crate) body: RigidBodyHandle,
     collider: ColliderHandle,
-    hinge: ImpulseJointHandle,
+    /// To the spider that holds it.
+    hinge: Option<ImpulseJointHandle>,
+    /// How it handles. They're the values of the sword it was, whoever holds it.
+    pub values: BladeFeel,
+    /// How much is left of it, from 1 to 0. Clashes and knockouts wear it down, and
+    /// it gets shorter with it.
+    pub wear: f32,
     clash_pause: u16,
     /// From 0 to 1, while the attack button is held. It pulls the blade in.
     charge: f32,
@@ -46,7 +52,7 @@ impl Blade {
         owner: RigidBodyHandle,
         at: Vec2,
         aim: Vec2,
-        feel: &Feel,
+        values: &BladeFeel,
     ) -> Self {
         let body = RigidBodyBuilder::dynamic()
             .pose(Pose::from_parts(at, math::rotation_to(aim)))
@@ -56,18 +62,20 @@ impl Blade {
             // each other instead of ending up crossed.
             .soft_ccd_prediction(0.6);
         let body = world.bodies.insert(body);
-        let length = feel.blade.length;
-        let shape = ColliderBuilder::new(shape(feel, length))
-            .mass(feel.blade.weight)
+        let length = values.length;
+        let shape = ColliderBuilder::new(shape(values, length))
+            .mass(values.weight)
             .friction(0.1)
-            .restitution(feel.blade.bounce)
-            .collision_groups(groups(feel));
+            .restitution(values.bounce)
+            .collision_groups(groups(values));
         let collider = world.colliders.insert_with_parent(shape, body, &mut world.bodies);
-        let hinge = joints::hinge(&mut world.joints, owner, body);
+        let hinge = Some(joints::hinge(&mut world.joints, owner, body));
         Blade {
             body,
             collider,
             hinge,
+            values: values.clone(),
+            wear: 1.0,
             clash_pause: 0,
             charge: 0.0,
             snap: 0.0,
@@ -80,13 +88,13 @@ impl Blade {
         self.clash_pause = self.clash_pause.saturating_sub(1);
     }
 
-    pub fn charge(&mut self, held: bool, feel: &Feel) -> Option<f32> {
+    pub fn charge(&mut self, held: bool) -> Option<f32> {
         // It has to be all the way out before the next charge.
         if self.snap > 0.0 {
             return None;
         }
         if held {
-            let step = 1.0 / f32::from(math::frames(feel.blade.charge_time).max(1));
+            let step = 1.0 / f32::from(math::frames(self.values.charge_time).max(1));
             self.charge = (self.charge + step).min(1.0);
             return None;
         }
@@ -105,25 +113,27 @@ impl Blade {
 
     /// Before every physics step: a charge pulls the blade in, and letting go
     /// snaps it out.
-    fn change_length(&mut self, world: &mut World, feel: &Feel) {
-        self.snap = (self.snap - STEP / feel.blade.snap_time).max(0.0);
-        let pulled_in = self.charged() * (1.0 - feel.blade.charge_length);
+    fn change_length(&mut self, world: &mut World) {
+        let values = &self.values;
+        self.snap = (self.snap - STEP / values.snap_time).max(0.0);
+        let pulled_in = self.charged() * (1.0 - values.charge_length);
         self.length_before = self.length;
-        self.length = feel.blade.length * (1.0 - pulled_in);
+        self.length = values.length * self.wear * (1.0 - pulled_in);
         if self.length != self.length_before
             && let Some(collider) = world.colliders.get_mut(self.collider)
         {
-            collider.set_shape(shape(feel, self.length));
+            collider.set_shape(shape(values, self.length));
         }
     }
 
-    pub fn retune(&self, world: &mut World, feel: &Feel) {
+    pub fn retune(&mut self, world: &mut World, values: &BladeFeel) {
+        self.values = values.clone();
         let Some(collider) = world.colliders.get_mut(self.collider) else { return };
-        collider.set_shape(shape(feel, self.length));
-        collider.set_mass(feel.blade.weight);
-        collider.set_restitution(feel.blade.bounce);
-        if collider.collision_groups() != group::LIMP_THING {
-            collider.set_collision_groups(groups(feel));
+        collider.set_shape(shape(values, self.length));
+        collider.set_mass(values.weight);
+        collider.set_restitution(values.bounce);
+        if self.hinge.is_some() {
+            collider.set_collision_groups(groups(values));
         }
     }
 
@@ -133,13 +143,13 @@ impl Blade {
         owner: RigidBodyHandle,
         aim: Vec2,
         grip: Option<Vec2>,
-        feel: &Feel,
     ) {
-        self.change_length(world, feel);
+        self.change_length(world);
+        let feel = &self.values;
         let owner_weight = world.bodies[owner].mass();
         let pointing = self.pointing(world);
         let from = world.bodies[owner].translation();
-        let reach = feel.blade.hold + self.length + 0.15;
+        let reach = feel.hold + self.length + 0.15;
         let aim = aim_with_room(world, from, aim, grip, reach);
         let missing = turn_with_room(world, from, pointing, aim, reach);
         let body = &mut world.bodies[self.body];
@@ -148,15 +158,15 @@ impl Blade {
         // little too, which makes it easier than around a fixed point.
         let weight = body.mass();
         let both = weight * owner_weight / (weight + owner_weight);
-        let middle = feel.blade.hold + self.length / 2.0;
+        let middle = feel.hold + self.length / 2.0;
         let inertia = body.mass_properties().local_mprops.principal_inertia();
         let inertia = inertia + both * middle * middle;
 
         // Never turn faster than it can still brake, or it would swing past.
-        let brake = 0.7 * feel.blade.strength / inertia;
-        let most = feel.blade.turn_speed.min(libm::sqrtf(2.0 * brake * missing.abs()));
-        let wanted = (missing * feel.blade.turn_snap).clamp(-most, most);
-        let strongest = feel.blade.strength * STEP;
+        let brake = 0.7 * feel.strength / inertia;
+        let most = feel.turn_speed.min(libm::sqrtf(2.0 * brake * missing.abs()));
+        let wanted = (missing * feel.turn_snap).clamp(-most, most);
+        let strongest = feel.strength * STEP;
         let push = ((wanted - body.angvel()) * inertia).clamp(-strongest, strongest);
         body.apply_torque_impulse(push, true);
     }
@@ -166,30 +176,86 @@ impl Blade {
         body.set_linvel(body.linvel() + change, true);
     }
 
-    pub fn fall(&mut self, world: &mut World) {
-        world.take_apart(self.hinge);
+    /// Off the hinge: it falls or flies, and only the map stops it. A charge that
+    /// pulled it in is over, so it's as long as it can be.
+    pub fn let_go(&mut self, world: &mut World) {
+        if let Some(hinge) = self.hinge.take() {
+            world.take_apart(hinge);
+        }
+        (self.charge, self.snap) = (0.0, 0.0);
+        self.length = self.values.length * self.wear;
+        self.length_before = self.length;
         if let Some(collider) = world.colliders.get_mut(self.collider) {
+            collider.set_shape(shape(&self.values, self.length));
             collider.set_collision_groups(group::LIMP_THING);
             collider.set_friction(0.8);
         }
     }
 
-    /// The handle and the tip.
-    pub fn ends(&self, world: &World, feel: &Feel) -> [Vec2; 2] {
-        self.ends_at(world, feel, self.length)
+    /// In the hand of a spider, pointing where it aims.
+    pub fn take_hold(
+        &mut self,
+        world: &mut World,
+        owner: RigidBodyHandle,
+        at: Vec2,
+        aim: Vec2,
+        velocity: Vec2,
+    ) {
+        let body = &mut world.bodies[self.body];
+        body.set_position(Pose::from_parts(at, math::rotation_to(aim)), true);
+        body.set_linvel(velocity, true);
+        body.set_angvel(0.0, true);
+        if let Some(collider) = world.colliders.get_mut(self.collider) {
+            collider.set_collision_groups(groups(&self.values));
+            collider.set_friction(0.1);
+        }
+        self.hinge = Some(joints::hinge(&mut world.joints, owner, self.body));
+        self.length_before = self.length;
     }
 
-    fn ends_at(&self, world: &World, feel: &Feel, length: f32) -> [Vec2; 2] {
+    /// Thrown: it leaves from where it is, spinning.
+    pub fn fly(&mut self, world: &mut World, velocity: Vec2, spin: f32) {
+        let body = &mut world.bodies[self.body];
+        body.set_linvel(velocity, true);
+        body.set_angvel(spin, true);
+    }
+
+    /// Takes this share of it away. Says whether that broke it.
+    pub fn wear(&mut self, share: f32) -> bool {
+        self.wear = (self.wear - share).max(0.0);
+        self.wear < self.values.breaks
+    }
+
+    /// Broken: it touches nothing anymore and stays where it is.
+    pub fn vanish(&mut self, world: &mut World) {
+        if let Some(hinge) = self.hinge.take() {
+            world.take_apart(hinge);
+        }
+        if let Some(collider) = world.colliders.get_mut(self.collider) {
+            collider.set_collision_groups(InteractionGroups::none());
+        }
+        let body = &mut world.bodies[self.body];
+        body.set_linvel(Vec2::ZERO, false);
+        body.set_angvel(0.0, false);
+        body.set_body_type(RigidBodyType::Fixed, false);
+    }
+
+    /// The handle and the tip.
+    pub fn ends(&self, world: &World) -> [Vec2; 2] {
+        self.ends_at(world, self.length)
+    }
+
+    fn ends_at(&self, world: &World, length: f32) -> [Vec2; 2] {
         let along = self.pointing(world);
-        let handle = world.bodies[self.body].translation() + along * feel.blade.hold;
+        let handle = world.bodies[self.body].translation() + along * self.values.hold;
         [handle, handle + along * length]
     }
 
     /// Where it was before the step and how fast it goes in it. A blade that
     /// snaps out stabs, so the tip gets that speed on top.
-    pub fn motion(&self, world: &World, feel: &Feel) -> Motion {
+    pub fn motion(&self, world: &World) -> Motion {
         let body = &world.bodies[self.body];
-        let [handle, tip] = self.ends_at(world, feel, self.length_before);
+        let [handle, tip] = self.ends_at(world, self.length_before);
         let snap = self.pointing(world) * ((self.length - self.length_before) / STEP);
         Motion {
             handle,
@@ -261,15 +327,15 @@ fn turn_with_room(world: &World, from: Vec2, pointing: Vec2, aim: Vec2, reach: f
 }
 
 /// A capsule that starts at the handle and points right, seen from the hinge.
-fn shape(feel: &Feel, length: f32) -> SharedShape {
-    let round = (feel.blade.width / 2.0).min(length / 2.0);
-    let handle = Vec2::X * (feel.blade.hold + round);
-    let tip = Vec2::X * (feel.blade.hold + length - round);
+fn shape(feel: &BladeFeel, length: f32) -> SharedShape {
+    let round = (feel.width / 2.0).min(length / 2.0);
+    let handle = Vec2::X * (feel.hold + round);
+    let tip = Vec2::X * (feel.hold + length - round);
     SharedShape::capsule(handle, tip, round)
 }
 
-fn groups(feel: &Feel) -> InteractionGroups {
-    if feel.blade.hits_walls { group::SOLID_BLADE } else { group::PASSING_BLADE }
+fn groups(feel: &BladeFeel) -> InteractionGroups {
+    if feel.hits_walls { group::SOLID_BLADE } else { group::PASSING_BLADE }
 }
 
 /// How far along the line from `handle` to `tip` a point is, from 0 to 1.
@@ -278,47 +344,82 @@ fn share(handle: Vec2, tip: Vec2, point: Vec2) -> f32 {
     ((point - handle).dot(along) / along.dot(along).max(1.0e-8)).clamp(0.0, 1.0)
 }
 
+/// Which spider swings an item and can hurt somebody with it: the one that holds
+/// it, or the one that threw it while it flies.
+fn wielder(item: &Item, spiders: &[Spider]) -> Option<usize> {
+    if item.gone {
+        return None;
+    }
+    match (item.holder, item.flight) {
+        (Some(holder), _) => (!spiders[holder].limp).then_some(holder),
+        (None, Some(flight)) => Some(flight.by),
+        (None, None) => None,
+    }
+}
+
+/// Two held blades that meet push their spiders apart. A held blade that meets
+/// a thrown one stops it and bats it away. Says which items met.
 pub fn clashes(
     world: &mut World,
     spiders: &mut [Spider],
+    items: &mut [Item],
     before: &Before,
     events: &mut Vec<EventKind>,
-) {
-    for a in 0..spiders.len() {
-        for b in a + 1..spiders.len() {
-            let (Weapon::Blade(blade_a), Weapon::Blade(blade_b)) =
-                (&spiders[a].weapon, &spiders[b].weapon);
+) -> Vec<[usize; 2]> {
+    let mut met = Vec::new();
+    for a in 0..items.len() {
+        for b in a + 1..items.len() {
+            let (Some(by_a), Some(by_b)) =
+                (wielder(&items[a], spiders), wielder(&items[b], spiders))
+            else {
+                continue;
+            };
+            let (blade_a, blade_b) = (items[a].blade(), items[b].blade());
+            let held = (items[a].holder.is_some(), items[b].holder.is_some());
             let resting = blade_a.clash_pause > 0 || blade_b.clash_pause > 0;
-            let limp = spiders[a].limp || spiders[b].limp;
-            if limp || resting {
+            // Nobody fights their own sword, and two thrown ones fly through each other.
+            if by_a == by_b || resting || held == (false, false) {
                 continue;
             }
-            let ends_a = blade_a.ends(world, &spiders[a].feel);
-            let ends_b = blade_b.ends(world, &spiders[b].feel);
+            let ends_a = blade_a.ends(world);
+            let ends_b = blade_b.ends(world);
             let (at, gap) = closest(ends_a, ends_b);
-            let widths = spiders[a].feel.blade.width + spiders[b].feel.blade.width;
+            let widths = blade_a.values.width + blade_b.values.width;
             if gap > widths / 2.0 + 0.05 {
                 continue;
             }
             let velocity = |i: usize, ends: [Vec2; 2]| {
-                before.spiders[i].blade.velocity_at(share(ends[0], ends[1], at))
+                before.items[i].velocity_at(share(ends[0], ends[1], at))
             };
             let speed = math::length(velocity(a, ends_a) - velocity(b, ends_b));
-            if speed < spiders[a].feel.blade.clash_min.min(spiders[b].feel.blade.clash_min) {
+            if speed < blade_a.values.clash_min.min(blade_b.values.clash_min) {
                 continue;
             }
-            let apart = spiders[b].position(world) - spiders[a].position(world);
-            let apart = math::unit_or(apart, Vec2::X);
-            for (spider, away) in [(a, -apart), (b, apart)] {
-                let spider = &mut spiders[spider];
-                let pushed = spider.velocity(world) + away * spider.feel.blade.clash_push;
-                spider.set_velocity(world, pushed);
-                let Weapon::Blade(blade) = &mut spider.weapon;
-                blade.clash_pause = CLASH_PAUSE;
+            if held == (true, true) {
+                let apart = spiders[by_b].position(world) - spiders[by_a].position(world);
+                let apart = math::unit_or(apart, Vec2::X);
+                for (spider, away, item) in [(by_a, -apart, a), (by_b, apart, b)] {
+                    let spider = &mut spiders[spider];
+                    let pushed = spider.velocity(world) + away * items[item].values().clash_push;
+                    spider.set_velocity(world, pushed);
+                }
+            } else {
+                // The thrown one bounces off, back the way it came, and is harmless.
+                let (thrown, holder) = if held.0 { (b, by_a) } else { (a, by_b) };
+                items[thrown].flight = None;
+                let body = items[thrown].blade().body;
+                let away = math::unit_or(at - spiders[holder].position(world), Vec2::X);
+                let speed = math::length(world.bodies[body].linvel()) * 0.4;
+                world.bodies[body].set_linvel(away * speed, true);
             }
-            events.push(EventKind::Clash { spiders: [a, b], at, speed });
+            for item in [a, b] {
+                items[item].blade_mut().clash_pause = CLASH_PAUSE;
+            }
+            events.push(EventKind::Clash { spiders: [by_a, by_b], at, speed });
+            met.push([a, b]);
         }
     }
+    met
 }
 
 /// Where two lines are closest to each other: the point halfway between them,
@@ -350,15 +451,13 @@ fn closest(a: [Vec2; 2], b: [Vec2; 2]) -> (Vec2, f32) {
     ((best.0 + best.1) / 2.0, math::length(best.0 - best.1))
 }
 
-pub fn hits(world: &World, spiders: &[Spider], before: &Before) -> Vec<Hit> {
+pub fn hits(world: &World, spiders: &[Spider], items: &[Item], before: &Before) -> Vec<Hit> {
     let mut hits = Vec::new();
-    for (by, attacker) in spiders.iter().enumerate() {
-        if attacker.limp {
-            continue;
-        }
-        let Weapon::Blade(blade) = &attacker.weapon;
-        let was = &before.spiders[by].blade;
-        let [handle, tip] = blade.ends(world, &attacker.feel);
+    for (i, item) in items.iter().enumerate() {
+        let Some(by) = wielder(item, spiders) else { continue };
+        let blade = item.blade();
+        let was = &before.items[i];
+        let [handle, tip] = blade.ends(world);
         for (target, victim) in spiders.iter().enumerate() {
             if target == by || !victim.can_be_hit() {
                 continue;
@@ -366,7 +465,7 @@ pub fn hits(world: &World, spiders: &[Spider], before: &Before) -> Vec<Hit> {
             let victim_was = &before.spiders[target];
             let victim_at = victim.position(world);
             // A little extra, because the physics keeps things from overlapping.
-            let reach = victim.feel.body.radius + attacker.feel.blade.width / 2.0 + 0.03;
+            let reach = victim.feel.body.radius + blade.values.width / 2.0 + 0.03;
 
             // Look at a few moments during the step, so that nothing fast
             // slips through between the start and the end.
@@ -388,19 +487,20 @@ pub fn hits(world: &World, spiders: &[Spider], before: &Before) -> Vec<Hit> {
                     // moves away or slides past does nothing.
                     let speed = (was.velocity_at(share) - victim_was.velocity)
                         .dot(math::unit_or(towards, Vec2::ZERO));
-                    Some(Hit { by, target, at, speed })
+                    Some(Hit { by, target, at, speed, item: i })
                 })
                 .reduce(|best, hit| if hit.speed > best.speed { hit } else { best });
-            if let Some(hit) = fastest
-                && hit.speed >= attacker.feel.blade.knockout_speed
-            {
-                // Not through a wall.
-                let way = hit.at - attacker.position(world);
-                let distance = math::length(way);
-                let way = math::unit_or(way, Vec2::X);
-                if world.first_solid(attacker.position(world), way, distance).is_none() {
-                    hits.push(hit);
-                }
+            let Some(hit) = fastest.filter(|hit| hit.speed >= blade.values.knockout_speed) else {
+                continue;
+            };
+            // Not through a wall. A thrown one can't be behind one, because the map
+            // stops it.
+            let from = if item.holder.is_some() { spiders[by].position(world) } else { was.handle };
+            let way = hit.at - from;
+            let distance = math::length(way);
+            let way = math::unit_or(way, Vec2::X);
+            if item.holder.is_none() || world.first_solid(from, way, distance).is_none() {
+                hits.push(hit);
             }
         }
     }

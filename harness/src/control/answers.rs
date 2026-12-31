@@ -93,6 +93,23 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
     });
     let players: Vec<Value> = players.collect();
     add("players", json!(players));
+    let owner = |spider: Option<usize>| {
+        spider.and_then(|spider| view.players.iter().position(|it| it.spider == Some(spider)))
+    };
+    let items = view.items.iter().map(|item| {
+        json!({
+            "sword_of": item.blade.sword,
+            "held_by": owner(item.holder),
+            "thrown_by": owner(item.thrown_by),
+            "called_by": owner(item.called_by),
+            "handle": pair(item.blade.handle),
+            "tip": pair(item.blade.tip),
+            "velocity": pair(item.velocity),
+            "wear": number(item.blade.wear),
+            "broken": item.gone,
+        })
+    });
+    add("items", items.collect());
     if !view.lava.is_empty() {
         let pool = |pool: &Pool| json!({ "at": pair(pool.at), "size": pair(pool.size) });
         add("lava", view.lava.iter().map(pool).collect());
@@ -119,6 +136,8 @@ fn state_of(spider: &SpiderView) -> Value {
         "web": spider.web.map(pair),
         "web_wait": number(spider.web_wait),
         "blade": { "handle": pair(spider.blade.handle), "tip": pair(spider.blade.tip) },
+        // Which of the items it holds, if any.
+        "holds": spider.blade.armed.then_some(spider.blade.item),
         "charge": number(spider.blade.charge),
         "hits_left": spider.hits_left,
         // From 0 to 1, and at 1 lava has knocked it out.
@@ -210,6 +229,16 @@ fn event(event: &Event, view: &View) -> Value {
             let by = by.and_then(owner);
             ("knocked_out", json!({ "player": owner(spider), "by": by, "burnt": burnt }))
         }
+        EventKind::Grabbed { spider, item } => {
+            ("grabbed", json!({ "player": owner(spider), "item": item }))
+        }
+        EventKind::Thrown { spider, item, at } => {
+            ("thrown", json!({ "player": owner(spider), "item": item, "at": pair(at) }))
+        }
+        EventKind::Recalled { spider, item } => {
+            ("recalled", json!({ "player": owner(spider), "item": item }))
+        }
+        EventKind::Broke { item, at } => ("broke", json!({ "item": item, "at": pair(at) })),
         EventKind::RoundOver { winner } => ("round_over", json!({ "winner": winner })),
         EventKind::MatchOver { winner } => ("match_over", json!({ "winner": winner })),
     };

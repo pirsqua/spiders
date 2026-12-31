@@ -65,6 +65,13 @@ swing      = 16.0     # how hard the stick pushes along the swing
 least      = 0.25     # seconds a web lasts after a short tap, unless the next one goes out
 wait       = 0.15     # seconds from one web to the next, always the same
 
+# Grabbing weapons that lie around, and calling back the one you threw. The
+# grab button does both: a weapon within reach is picked up, otherwise the last
+# one you had flies back to you.
+[hands]
+grab_reach   = 1.6    # how close to the sword a spider has to be to grab it
+recall_speed = 30.0   # how fast a called-back weapon flies home
+
 [blade]
 length     = 4.8
 width      = 0.13
@@ -83,6 +90,14 @@ charge_time   = 0.6   # seconds to charge, while the attack button is held
 charge_length = 0.35  # how much of the blade is left when it's fully charged
 snap_time     = 0.05  # seconds for it to snap out again
 leap          = 14.0  # speed that a full charge gives, where the blade points
+throw_speed   = 30.0  # a thrown sword flies this fast, on top of the spider's own speed
+throw_spin    = -12.0 # and turns this fast, in radians per second. Below 0 is clockwise
+throw_time    = 2.0   # seconds that a thrown sword can knock somebody out
+fall          = 20.0  # how fast a sword falls that nobody holds
+wear_clash    = 0.0   # each clash takes this share of its length, and a knockout
+wear_hit      = 0.0   # this share. That's how a sword wears out. Off until weapons
+                      # appear around the map, or a round could end with none left
+breaks        = 0.2   # with less than this share of its length left, it breaks
 
 # The other two swords. Each one is [blade] with these values changed, and a
 # spider file says which one it holds (spiders/short.toml, spiders/long.toml).

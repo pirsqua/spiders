@@ -219,7 +219,16 @@ mod tests {
 
     #[test]
     fn the_drawn_blade_ends_where_the_real_one_does_and_is_never_much_wider() {
-        let view = BladeView { handle: Vec2::X, tip: Vec2::X * 4.9, width: 0.13, charge: 0.0 };
+        let view = BladeView {
+            handle: Vec2::X,
+            tip: Vec2::X * 4.9,
+            width: 0.13,
+            charge: 0.0,
+            armed: true,
+            sword: 0,
+            wear: 1.0,
+            item: 0,
+        };
         let mut blade = Blade::new(3);
         let (mut sum, mut count) = (0.0, 0.0);
         for _ in 0..600 {

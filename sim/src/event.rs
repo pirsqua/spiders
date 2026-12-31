@@ -68,6 +68,27 @@ pub enum EventKind {
         /// It stayed in lava for too long.
         burnt: bool,
     },
+    /// A spider picked up a weapon. Items are named by their place in the list of
+    /// the round, like in `View::items`.
+    Grabbed {
+        spider: usize,
+        item: usize,
+    },
+    Thrown {
+        spider: usize,
+        item: usize,
+        at: Vec2,
+    },
+    /// The grab button called the last weapon back. It's on its way.
+    Recalled {
+        spider: usize,
+        item: usize,
+    },
+    /// A weapon was worn out and broke.
+    Broke {
+        item: usize,
+        at: Vec2,
+    },
     /// Nobody wins when the last spiders go down together.
     RoundOver {
         winner: Option<usize>,

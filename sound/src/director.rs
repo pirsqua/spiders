@@ -155,10 +155,13 @@ impl Director {
             let moved = (tip - before).length();
             let sword = sword(view, swords, i);
             let mut motion = Motion { sword, side: ears.side(spider.at.x), ..Motion::default() };
-            motion.is_on = !spider.limp;
+            // Only a blade hums. A gun, a grenade and empty hands are quiet.
+            let blade = spider.blade.armed
+                && matches!(spider.blade.kind, sim::ItemKind::Sword | sim::ItemKind::Spear);
+            motion.is_on = !spider.limp && blade;
             motion.is_out = spider.limp;
             motion.far = ears.far();
-            if !spider.limp {
+            if !spider.limp && blade {
                 // How fast the tip goes around, not how fast it's carried along.
                 let speed = moved * sim::FRAMES_PER_SECOND as f32 / frames as f32;
                 motion.swing = between(speed, SLOWEST_SWING, fastest(sword));

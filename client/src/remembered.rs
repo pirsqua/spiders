@@ -1,7 +1,8 @@
 //! What the menu remembers until the next time: your name, the last address, how
-//! loud you like it, and what was picked for the last match.
+//! loud you like it, how much a hit shakes and flashes, and what was picked for the last match.
 //! It's a small text file next to the data folder.
 
+use crate::comfort::{Amount, Comfort};
 use crate::looks::{from_names, read_names};
 use crate::picks::{Picks, read_swords};
 use crate::speaker::{LOUDEST, TO_START_WITH};
@@ -16,6 +17,7 @@ pub struct Remembered {
     pub name: String,
     pub address: String,
     pub volume: u8,
+    pub comfort: Comfort,
     pub picks: Picks,
 }
 
@@ -31,6 +33,8 @@ impl Remembered {
         let name = Some(clean_name(value("name"))).filter(|name| !name.is_empty());
         let address = clean(value("address"));
         let volume = value("volume").parse().map_or(TO_START_WITH, |step: u8| step.min(LOUDEST));
+        let [shake, flashes] = ["shake", "flashes"].map(|key| Amount::read(value(key)));
+        let comfort = Comfort { shake, flashes };
         let mut picks = Picks::default();
         if !value("map").is_empty() {
             picks.map = value("map").into();
@@ -41,7 +45,8 @@ impl Remembered {
         }
         picks.wins_needed = value("wins").parse().ok();
         picks.looks = from_names(&read_names(value("colors")), &read_names(value("heads")));
-        Remembered { path, name: name.unwrap_or_else(default_name), address, volume, picks }
+        let name = name.unwrap_or_else(default_name);
+        Remembered { path, name, address, volume, comfort, picks }
     }
 
     /// Saves the file if something is new. It's only a convenience, so nothing
@@ -61,6 +66,13 @@ impl Remembered {
         }
     }
 
+    /// And for how much the picture shakes and flashes.
+    pub fn keep_comfort(&mut self, comfort: Comfort) {
+        if std::mem::replace(&mut self.comfort, comfort) != comfort {
+            self.write();
+        }
+    }
+
     /// The same for the map, how long a match takes, and everybody's sword and look.
     pub fn keep_picks(&mut self, picks: &Picks) {
         if self.picks != *picks {
@@ -70,14 +82,16 @@ impl Remembered {
     }
 
     fn write(&self) {
-        let Remembered { path, name, address, volume, picks } = self;
+        let Remembered { path, name, address, volume, comfort, picks } = self;
+        let [shake, flashes] = [comfort.shake, comfort.flashes].map(Amount::name);
         let Picks { map, swords, wins_needed, .. } = picks;
         let wins = wins_needed.map_or(String::new(), |wins| wins.to_string());
         let [swords, colors, heads] =
             [swords, &picks.colors(), &picks.heads()].map(|names| names.join(","));
         let text = format!(
             "name={name}\naddress={address}\nvolume={volume}\nmap={map}\nswords={swords}\n\
-             colors={colors}\nheads={heads}\nwins={wins}\n"
+             colors={colors}\nheads={heads}\nwins={wins}\nshake={shake}\n\
+             flashes={flashes}\n"
         );
         if let Err(error) = std::fs::write(path, text) {
             eprintln!("I can't remember what's in the menu: {}: {error}", path.display());
@@ -144,6 +158,11 @@ mod tests {
         first.keep_picks(&picks);
         let next = Remembered::read(path.clone());
         assert_eq!((next.picks, next.volume), (picks, 0));
+        assert_eq!(next.comfort, Comfort::default());
+        let comfort = Comfort { shake: Amount::Off, flashes: Amount::Less };
+        first.keep_comfort(comfort);
+        let next = Remembered::read(path.clone());
+        assert_eq!((next.comfort, next.volume), (comfort, 0));
         std::fs::remove_file(path).unwrap();
     }
 

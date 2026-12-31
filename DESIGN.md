@@ -645,7 +645,7 @@ The menu has six entries: play here, open, join, watch a replay, the volume, qui
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
 - `banner.rs` says which modifiers are on when a round begins, under the big words. Once the fight is on, it goes as soon as a sword could reach it.
-- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, the map, how many rounds win, the swords and what everybody looked like in `online.txt`, next to `data`.
+- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, how much the screen shakes and flashes, the map, how many rounds win, the swords and what everybody looked like in `online.txt`, next to `data`.
 - `picks.rs` knows what there is to pick from. It asks the data files, so a new sword or map shows up in the menu by itself.
 
 How it behaves, and why:
@@ -656,6 +656,7 @@ How it behaves, and why:
 - **The map is a screen of its own** after that, because it's for all of them, and anybody may pick it. The drawings all have the same scale, so a small map looks small. For 0.4 seconds nothing there begins a match, because two people often say "go on" at once.
 - **How long a match takes** is right below the maps: 1 to 10 won rounds, 5 if nobody says anything else. Left and right change it, for everybody, and whoever opened an online match does it in the same place. The game remembers it for the next evening, like the map. Ten is the most because the marks that count wins still fit next to each other then, for four players on any screen.
 - **Modifiers have a screen of their own**, one button below the maps and one in the lobby of whoever opened the match. Each has its name, what it does, and off, on and strong next to each other, which left and right change. Whoever plays here may turn them, and that counts at once.
+- **Shake and flashes** are one button below the volume, in the menu, in a pause and while an online match goes on. Each can be full, less or off, and that's only for this screen (see "Less shaking, less flashes" below). The game remembers it.
 - **A rematch keeps everything.** Other swords or another map are one step away, from the pause and after a match, and nobody has to join again.
 - **Typing an address:** numbers or a name, with an optional port. The usual one is 7777. Names like the ones Tailscale gives out are looked up on the side, because that can take seconds. IPv6 isn't supported.
 - **Without a keyboard**, a gamepad gets keys on the screen, digits for the address and letters for the name.
@@ -782,6 +783,15 @@ Two rules keep it honest online. A knocked-out spider first only goes limp, and 
 
 Single frames, slow motion and live feel values are there from the first version, because tuning the feel is the point of it. Their keys only work together with F1: R and T are right next to E, and a leap that goes wrong shouldn't end the match.
 
+### Less shaking, less flashes
+
+Some people don't like a picture that shakes and flashes, and some get a headache from it. So everybody can turn both down for their own screen (`comfort.rs`), to less, which is 40%, or off. Full is how the game is meant to look, and the default. A match never knows about it: it isn't in the setup, not in a replay, and online nobody else notices.
+
+- **Shake** is how far a hit pushes and turns the camera, and how far the colors slide apart then, also when the last knockout comes in slow motion. The camera still follows the fight.
+- **Flashes** are the lights that go on for a blink and light up the room: clashes, hits, leaps, knockouts, lava, the start of a round and fireworks. With them go the bright glows in the middle of a blow and an explosion.
+- **Off still shows what happened.** Sparks, a small dim star where two blades met, the rays, flying legs and paint of a knockout, and the splash in lava all stay. A new effect that lights up the room has to go through `Effects::flash`, so that this counts for it as well.
+- **It's no promise for people with epilepsy.** Nobody has checked the game for that, blades and sparks stay bright, and they move fast.
+
 ### The sound
 
 Everything is made in code, from tones, noise and filters. There are no recordings and no files, and nothing imitates a sound from another game or a film. The rule of the drawing holds here too: **clear first.** A sound that covers a more important one gets cut back.
@@ -852,7 +862,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 - **Versus settings and presets:** score to win (that one is in, section 10), which maps, which weapons.
 - **Waves for 1 to 4 players:** three lives, three waves per map, an upgrade to pick in between. The first enemies are a flyer that charges with a blade, an armored ball that chases you, and a darting shooter. Hurting your friends can be switched off.
 - **More weapons and maps:** a bigger and a double blade, a mine, a rocket launcher, bouncing saws and a laser. Platforms that move, spin and break.
-- **Around the match:** a plain menu (that one is in), a practice room while you wait, a replay of the last knockout in slow motion, and settings for screen shake and flashes.
+- **Around the match:** a plain menu (that one is in), a practice room while you wait, a replay of the last knockout in slow motion (in, section 10), and settings for screen shake and flashes (in as well).
 
 ### Later
 

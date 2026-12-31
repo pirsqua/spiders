@@ -2,10 +2,11 @@
 //! the menu, and follows what happens online.
 
 use crate::address::Address;
+use crate::comfort::Comfort;
 use crate::controls::{Device, Pick, Push, Seats};
 use crate::couch;
 use crate::hands::{Hands, Knob};
-use crate::menu::{Ahead, Goal, Item, Menu, Order, Press, Screen};
+use crate::menu::{Ahead, Behind, Goal, Item, Menu, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
 use crate::watch::Watching;
 use crate::{Clock, Options, Session};
@@ -58,6 +59,7 @@ struct Answer {
     picks: (Vec<Look>, Vec<String>, Vec<Pick>),
     modifiers: Vec<ModifierPick>,
     wins: u32,
+    comfort: Comfort,
 }
 
 impl Answer {
@@ -67,7 +69,8 @@ impl Answer {
         let picks = (seats.wishes(), seats.swords(), seats.picking());
         let modifiers = menu.modifiers.clone();
         let (screen, seats) = (menu.screen().clone(), seats.devices.len());
-        Answer { screen, seats, small, picks, modifiers, wins: menu.wins() }
+        let (wins, comfort) = (menu.wins(), menu.comfort);
+        Answer { screen, seats, small, picks, modifiers, wins, comfort }
     }
 
     /// Only for what somebody did. When a screen comes up by itself, it's silent.
@@ -488,7 +491,12 @@ fn follow_online(session: &mut Session, demo: bool, skip_result: bool) {
             return;
         }
         Now::LookingUp | Now::Lobby(_) | Now::Checking => Screen::Lobby(goal(&online.plan)),
-        Now::Playing if *session.menu.screen() == Screen::Leave => Screen::Leave,
+        // The match goes on behind these.
+        Now::Playing
+            if matches!(session.menu.screen(), Screen::Leave | Screen::Comfort(Behind::Leave)) =>
+        {
+            return;
+        }
         Now::Playing => Screen::Closed,
         Now::Over(why) => Screen::Over(why.into()),
     };

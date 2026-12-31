@@ -253,6 +253,7 @@ impl OnScreen<'_> {
             seconds,
             real_seconds: seconds,
             hide_fighters: false,
+            comfort: session.menu.comfort,
         });
     }
 

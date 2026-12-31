@@ -182,6 +182,7 @@ pub fn listen(mut session: ResMut<Session>, options: Res<Options>, clock: Res<Cl
     speaker.film(options.film.as_ref().is_some_and(|film| film.has(clock.pictures)));
     if let Some(remembered) = &mut session.remembered {
         remembered.keep_volume(step);
+        remembered.keep_comfort(session.menu.comfort);
     }
 }
 

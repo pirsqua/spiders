@@ -125,12 +125,16 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
         };
         return vec![choose, hint(turn, "softer or louder")];
     }
-    if matches!(menu.lit(), Some(Item::Modifier(_))) {
+    if matches!(menu.lit(), Some(Item::Modifier(_) | Item::Shake | Item::Flashes)) {
         let turn = match tool.is_gamepad() {
             true => vec![Button::Stick("L")],
             false => vec![Button::Key("Left"), Button::Key("Right")],
         };
-        return vec![hint(turn, "off, on, or strong"), back("done")];
+        let steps = match menu.lit() {
+            Some(Item::Modifier(_)) => "off, on, or strong",
+            _ => "off, less, or full",
+        };
+        return vec![hint(turn, steps), back("done")];
     }
     if menu.lit() == Some(Item::Wins) {
         let turn = match tool.is_gamepad() {
@@ -162,7 +166,7 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
         Screen::Map(Ahead::Match) if menu.lit() == Some(Item::Modifiers) => {
             vec![choose, ok("go"), back("back")]
         }
-        Screen::Modifiers(_) => vec![choose, ok("done"), back("done")],
+        Screen::Modifiers(_) | Screen::Comfort(_) => vec![choose, ok("done"), back("done")],
         Screen::Map(Ahead::Match) => vec![choose, ok("fight here"), back("back")],
         Screen::Map(Ahead::Lobby) => vec![choose, ok("take this one"), back("back")],
         Screen::JoinHere | Screen::Players(_) => {

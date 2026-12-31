@@ -3,7 +3,6 @@
 
 use crate::controls::{MOST_PLAYERS, Seats};
 use crate::lettering::{Motif, Painted};
-use crate::menu::Screen;
 use crate::shown::Shown;
 use crate::{Clock, Options, Session};
 use bevy::prelude::*;
@@ -62,7 +61,7 @@ pub fn show(
     let strength = ((stays - *fight_for) / FADE).clamp(0.0, 1.0);
 
     // Not for a fight between bots, or in the pictures of a script.
-    let is_paused = *session.menu.screen() == Screen::Paused;
+    let is_paused = session.menu.is_paused();
     let people_play = match shown {
         Shown::Here(game) => !game.by_script && (is_paused || !session.menu.is_open()),
         Shown::Online(..) => true,

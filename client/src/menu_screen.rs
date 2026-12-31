@@ -2,6 +2,7 @@
 
 use crate::Session;
 use crate::address::{Own, with_port};
+use crate::comfort::{Amount, Comfort};
 use crate::controls::{MOST_PLAYERS, Pick, Seats};
 use crate::draw::{PLAYERS, sword_ink};
 use crate::hints::{self, Button, Hint, Tool};
@@ -21,7 +22,7 @@ use crate::sign::LEAN;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use harness::looks::is_free;
-use sim::{Level, ModifierPick};
+use sim::ModifierPick;
 
 const WRONG: Color = Color::srgb(1.0, 0.45, 0.4);
 /// Something to pick that isn't chosen, and a place at the table.
@@ -63,8 +64,8 @@ enum Row {
     Places(Vec<Place>),
     /// The maps, next to each other.
     Maps(Vec<Card>),
-    /// Modifiers, one below the other.
-    Twists(Vec<Switch>),
+    /// Modifiers or settings, one below the other.
+    Switches(Vec<Switch>),
     /// Buttons next to each other: the item, what it says, and whether it's lit
     /// and works.
     Buttons(Vec<(usize, String, [bool; 2])>),
@@ -77,6 +78,7 @@ enum Row {
         text: String,
         lit: bool,
         works: bool,
+        high: f32,
     },
     Field {
         item: usize,
@@ -132,12 +134,15 @@ struct Card {
     works: bool,
 }
 
-/// A modifier, and how much of it is on.
+/// Something with three steps from off to all of it, like a modifier.
 #[derive(Clone, Debug, PartialEq)]
 struct Switch {
     item: usize,
-    twist: picks::Twist,
-    level: Option<Level>,
+    name: String,
+    does: String,
+    steps: [&'static str; 3],
+    /// Which of the steps it is.
+    now: usize,
     lit: bool,
 }
 
@@ -247,8 +252,14 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
             "WHERE?"
         }
         Screen::Modifiers(_) => {
-            rows.push(Row::Twists(switches(menu)));
+            rows.push(Row::Switches(switches(menu)));
             "MODIFIERS"
+        }
+        Screen::Comfort(_) => {
+            rows.push(Row::Switches(comforts(menu)));
+            rows.push(Row::Gap);
+            rows.push(line("Only for this screen. A match stays the same.", SMALL, WORDS));
+            "SHAKE AND FLASHES"
         }
         Screen::Lobby(goal) => {
             if let Some(online) = online {
@@ -290,11 +301,14 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
     // Below the players there's only room for one line of buttons.
     let is_in_line = *menu.screen() == Screen::JoinHere;
     let mut line_of_buttons = Vec::new();
+    // The pause has the most of them, once somebody new wants to join.
+    let is_crowded = *menu.screen() == Screen::Paused && menu.one_more.is_some();
+    let high = if is_crowded { LOW_BUTTON } else { BUTTON };
     for (i, item) in menu.items().iter().enumerate() {
         let lit = Some(*item) == menu.lit();
         rows.push(match item {
             // They're there already.
-            Item::Map(_) | Item::Modifier(_) => continue,
+            Item::Map(_) | Item::Modifier(_) | Item::Shake | Item::Flashes => continue,
             Item::Address => field(i, "Address", &menu.address, lit),
             Item::Name => field(i, "Name", &menu.name, lit),
             Item::Replay(replay) => {
@@ -335,7 +349,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                     line_of_buttons.insert(0, (i, text, [lit, works]));
                     continue;
                 }
-                Row::Button { item: i, text, lit, works }
+                Row::Button { item: i, text, lit, works, high }
             }
         });
     }
@@ -354,7 +368,8 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
             let used = if used.is_empty() { &[pad, Tool::Keyboard] } else { used };
             rows.extend([Row::Gap, Row::Controls(hints::controls(used))]);
             if *menu.screen() == Screen::Paused && used.contains(&Tool::Keyboard) {
-                rows.extend([Row::Gap, Row::Hints(hints::clicks())]);
+                rows.extend((!is_crowded).then_some(Row::Gap));
+                rows.push(Row::Hints(hints::clicks()));
             }
         }
         Screen::Replays => {
@@ -415,6 +430,7 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Replays => "Replays",
         Item::Older => "Older",
         Item::Newer => "Newer",
+        Item::Comfort => "Shake and flashes",
         Item::Quit => "Quit",
         Item::StartHere => "Next",
         Item::PickAgain => "Picks and map",
@@ -432,13 +448,13 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Again if opens => "Open again",
         Item::Again => "Join again",
         Item::Back if matches!(menu.screen(), Screen::Over(_)) => "Menu",
-        Item::Back if matches!(menu.screen(), Screen::Modifiers(_)) => "Done",
+        Item::Back if matches!(menu.screen(), Screen::Modifiers(_) | Screen::Comfort(_)) => "Done",
         Item::Back => "Back",
         // These have their own place on the screen, or a number in them.
         Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
         Item::OneMore | Item::Volume | Item::Map(_) | Item::PickMap => "",
         Item::Modifiers | Item::Modifier(_) | Item::Wins => "",
-        Item::Erase | Item::Clear | Item::Done => "",
+        Item::Erase | Item::Clear | Item::Done | Item::Shake | Item::Flashes => "",
     }
 }
 
@@ -524,11 +540,34 @@ fn switches(menu: &Menu) -> Vec<Switch> {
     let first = lit.saturating_sub(MODIFIERS_SHOWN / 2).min(last_first);
     let switch = |(item, twist): (usize, &picks::Twist)| Switch {
         item,
-        twist: twist.clone(),
-        level: picks::level_of(&menu.modifiers, &twist.id),
+        name: twist.name.clone(),
+        does: twist.does.clone(),
+        steps: ["off", "on", "strong"],
+        now: LEVELS
+            .iter()
+            .position(|it| *it == picks::level_of(&menu.modifiers, &twist.id))
+            .unwrap_or(0),
         lit: item == lit,
     };
     all.iter().enumerate().skip(first).take(MODIFIERS_SHOWN).map(switch).collect()
+}
+
+/// The two for shaking and flashes.
+fn comforts(menu: &Menu) -> Vec<Switch> {
+    let Comfort { shake, flashes } = menu.comfort;
+    let all = [
+        (Item::Shake, "Screen shake", "how far hits push the picture", shake),
+        (Item::Flashes, "Flashes", "how brightly hits light it up", flashes),
+    ];
+    let switch = |(item, (what, name, does, amount)): (usize, (Item, &str, &str, Amount))| Switch {
+        item,
+        name: name.into(),
+        does: does.into(),
+        steps: Amount::ALL.map(Amount::name),
+        now: amount as usize,
+        lit: menu.lit() == Some(what),
+    };
+    all.into_iter().enumerate().map(switch).collect()
 }
 
 /// Says which ones are on, in as many lines as that takes. Nothing if none are.
@@ -683,7 +722,7 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Places(places) => spawn_places(panel, places),
         Row::Maps(cards) => spawn_maps(panel, cards),
-        Row::Twists(switches) => {
+        Row::Switches(switches) => {
             let column =
                 Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() };
             panel.spawn(column).with_children(|column| {
@@ -695,7 +734,7 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         Row::Buttons(buttons) => {
             panel.spawn(in_a_row(12.0)).with_children(|row| {
                 for (item, text, how) in buttons {
-                    spawn_word(row, *item, text, *how, 330.0);
+                    spawn_word(row, *item, text, *how, Vec2::new(330.0, BUTTON));
                 }
             });
         }
@@ -726,8 +765,8 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
                 }
             });
         }
-        Row::Button { item, text, lit, works } => {
-            spawn_word(panel, *item, text, [*lit, *works], 400.0);
+        Row::Button { item, text, lit, works, high } => {
+            spawn_word(panel, *item, text, [*lit, *works], Vec2::new(400.0, *high));
         }
         Row::Field { item, label, text, lit } => {
             let (quiet, ink) = if *lit { (EDGE, ON_LIT) } else { (QUIET, Color::WHITE) };
@@ -804,13 +843,17 @@ fn in_a_row(gap: f32) -> Node {
     }
 }
 
+/// How high a button is, and how high where there are a lot of them.
+const BUTTON: f32 = 48.0;
+const LOW_BUTTON: f32 = 42.0;
+
 /// A button with a word on it.
 fn spawn_word(
     parent: &mut ChildSpawnerCommands,
     item: usize,
     text: &str,
     [lit, works]: [bool; 2],
-    wide: f32,
+    size: Vec2,
 ) {
     let ink = match (works, lit) {
         (false, true) => SLAB_EDGE,
@@ -818,8 +861,8 @@ fn spawn_word(
         (_, true) => ON_LIT,
         _ => WORDS,
     };
-    spawn_item(parent, item, Vec2::new(wide, 48.0), lit, false).with_children(|button| {
-        spawn_fitting(button, text, PICK, wide - 40.0, ink);
+    spawn_item(parent, item, size, lit, false).with_children(|button| {
+        spawn_fitting(button, text, PICK, size.x - 40.0, ink);
     });
 }
 
@@ -1029,13 +1072,13 @@ fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: 
     });
 }
 
-/// A modifier: its name, what it does, and off, on and strong next to each other. The
+/// Its name, what it does, and its three steps next to each other. The
 /// one that counts is a pale slab, so what's on can be seen from the couch.
 fn spawn_switch(column: &mut ChildSpawnerCommands, switch: &Switch) {
     const SIZE: Vec2 = Vec2::new(1080.0, 56.0);
     const STEP: Vec2 = Vec2::new(106.0, 36.0);
-    let Switch { item, twist, level, lit } = switch;
-    let is_on = level.is_some();
+    let Switch { item, name: called, does, steps, now, lit } = switch;
+    let is_on = *now > 0;
     let mut slab = spawn_item(column, *item, SIZE, false, true);
     if *lit {
         slab.insert(glow(LIT.with_alpha(0.6), 18.0));
@@ -1049,15 +1092,15 @@ fn spawn_switch(column: &mut ChildSpawnerCommands, switch: &Switch) {
             |wide: f32| Node { width: px(wide), align_items: AlignItems::Center, ..default() };
         let name = if is_on || *lit { Color::WHITE } else { WORDS };
         slab.spawn(part(310.0)).with_children(|part| {
-            spawn_fitting(part, &twist.name, READ, 296.0, name);
+            spawn_fitting(part, called, READ, 296.0, name);
         });
         slab.spawn(part(370.0)).with_children(|part| {
-            spawn_fitting(part, &twist.does, SMALL, 356.0, WORDS);
+            spawn_fitting(part, does, SMALL, 356.0, WORDS);
         });
-        for (word, step) in ["off", "on", "strong"].into_iter().zip(LEVELS) {
+        for (step, word) in steps.iter().enumerate() {
             let node = Node { width: px(STEP.x), height: px(STEP.y), ..in_a_row(0.0) };
             slab.spawn(node).with_children(|node| {
-                let ink = match (step == *level, is_on) {
+                let ink = match (step == *now, is_on) {
                     (true, true) => {
                         spawn_slab(node, STEP.x, STEP.y, LIT);
                         ON_LIT
@@ -1112,9 +1155,10 @@ mod tests {
     use crate::controls::Device;
     use crate::files::DataFolder;
     use crate::fits::{self, SIZES};
+    use crate::menu::Behind;
     use crate::replays::Summary;
     use net::LobbyEntry;
-    use sim::PlayerSetup;
+    use sim::{Level, PlayerSetup};
     use std::net::Ipv4Addr;
 
     /// The longest name there can be, and the widest one.
@@ -1136,6 +1180,7 @@ mod tests {
             Screen::Players(Goal::Open),
             Screen::Lobby(Goal::Join),
             Screen::Leave,
+            Screen::Comfort(Behind::Start),
             Screen::Over("Gone.".into()),
         ]
     }
@@ -1198,7 +1243,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 6 + 3 + 3 + 15 + 2 + 5 + 6 + 5 + 40 + 8 + 2 + 1 + 4 + 2);
+        assert_eq!(items, 7 + 3 + 4 + 15 + 2 + 5 + 6 + 6 + 40 + 8 + 2 + 1 + 4 + 3 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of

@@ -8,6 +8,7 @@ mod again;
 mod banner;
 mod blade;
 mod clarity;
+mod comfort;
 mod controls;
 mod couch;
 mod draw;
@@ -63,6 +64,7 @@ use bevy::render::RenderPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiSystems;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
+use comfort::{Amount, Comfort};
 use controls::{MOST_PLAYERS, Seats};
 use draw::Stage;
 use files::DataFolder;
@@ -163,7 +165,7 @@ impl Session {
 
     /// Whether there's only the fight behind the menu, which nobody plays.
     fn is_show(&self) -> bool {
-        let is_match = matches!(self.menu.screen(), Screen::Closed | Screen::Paused);
+        let is_match = !self.menu.is_open() || self.menu.is_paused();
         !is_match && !matches!(self.match_shown(), Shown::Online(..))
     }
 
@@ -214,6 +216,7 @@ impl Session {
 /// last. In the menu, both can still change. `--colors violet,mint` and
 /// `--heads skull,alien` do the same for what the spiders look like. `--modifiers dust,overgrown=strong`
 /// switches these on. With `--wins 3`, three won rounds win a match.
+/// `--shake off` and `--flashes less` say how much of a hit this screen shows.
 ///
 /// `--control` takes commands from a script through standard input and answers
 /// through standard output (see `script.rs`). Nothing else turns that on.
@@ -238,6 +241,7 @@ struct Options {
     modifiers: Vec<ModifierPick>,
     /// Rounds that win.
     wins: Option<u32>,
+    comfort: Option<Comfort>,
     film: Option<Film>,
     control: bool,
 }
@@ -425,6 +429,7 @@ fn start(options: &Options) -> Result<Session, String> {
     let mut menu = Menu::new(name, address);
     menu.port = options.open.unwrap_or(menu.port);
     menu.volume = remembered.volume;
+    menu.comfort = options.comfort.unwrap_or(remembered.comfort);
     menu.offer(choices);
     menu.pick_map(&picks.map);
     menu.modifiers.clone_from(&picks.modifiers);
@@ -507,6 +512,13 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
                 options.modifiers = picks::read_modifiers(&words.next().unwrap_or_default());
             }
             "--wins" => options.wins = words.next().and_then(|text| text.parse().ok()),
+            "--shake" | "--flashes" => {
+                let amount = Amount::read(&words.next().unwrap_or_default());
+                let comfort = options.comfort.get_or_insert_default();
+                let which =
+                    if word == "--shake" { &mut comfort.shake } else { &mut comfort.flashes };
+                *which = amount;
+            }
             "--replay" => options.replay = Some(words.next().unwrap_or_default()),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());
@@ -728,7 +740,7 @@ fn play(
     match session.menu.screen() {
         Screen::Closed => {}
         // Nothing happens until somebody goes on.
-        Screen::Paused => return seats.look_away(),
+        _ if session.menu.is_paused() => return seats.look_away(),
         _ => seats.let_go(),
     }
     // Whatever skips the slow motion isn't a jump as well.

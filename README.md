@@ -72,7 +72,10 @@ F11 is full screen.
 from off to 10. The game remembers it. How loud each kind of sound is, stands under
 `[sound]` in `data/feel.toml`, and changes there count while you play.
 
-**Something with a gamepad?**
+**Shake and flashes** is right below it: full, less or off for each. That's only for your
+own screen, and online nobody else notices.
+
+from off to 10. The game remembers it. a gamepad?**
 
 - When a battery is empty or a cable comes off, the match pauses and says whose it is.
   Plug it in again and go on. Or press A on another gamepad, or Space, to take its place.

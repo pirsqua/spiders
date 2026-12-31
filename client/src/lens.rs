@@ -114,6 +114,9 @@ pub struct Lens {
     trouble: f32,
     /// How far the shaking may push the picture, down and left, and up and right.
     slack: [Vec2; 2],
+    /// How much of the shaking is taken away, from 0 to 1. Whoever is at the screen
+    /// decides (`comfort.rs`).
+    pub calmed: f32,
     time: f32,
 }
 
@@ -207,8 +210,9 @@ impl Lens {
         self.trouble = (self.trouble + strength).min(1.0);
     }
 
+    /// How badly the picture was hit, as far as whoever looks at it wants to know.
     pub fn trouble(&self) -> f32 {
-        self.trouble
+        self.trouble * (1.0 - self.calmed)
     }
 
     /// Width and height of what it shows, in meters.
@@ -218,7 +222,7 @@ impl Lens {
 
     /// How far the shaking moves and turns the camera right now.
     pub fn shaken(&self) -> (Vec2, f32) {
-        let strength = self.trouble * self.trouble;
+        let strength = self.trouble * self.trouble * (1.0 - self.calmed);
         let wave = |seed| wander(self.time * 17.0, seed) * strength;
         let push = Vec2::new(wave(1), wave(2)) * 0.75;
         (push.clamp(self.slack[0], self.slack[1]), wave(3) * 0.022)
@@ -373,6 +377,10 @@ mod tests {
             let [left, _, _, top] = seen(&lens);
             let (push, _) = lens.shaken();
             assert!(left + push.x < -6.0 - REACH && top + push.y > REACH, "{push}");
+            // Whoever doesn't want that gets less of it, or none at all.
+            let calmer = |calmed: f32| Lens { calmed, ..lens.clone() }.shaken();
+            assert!(calmer(0.6).0.length() <= push.length());
+            assert_eq!(calmer(1.0), (Vec2::ZERO, 0.0));
         }
     }
 }

@@ -2,6 +2,7 @@
 //! network in here: a press goes in, and sometimes an order comes out.
 
 use crate::address::{Address, PORT};
+use crate::comfort::{Amount, Comfort};
 use crate::picks::{self, Choices, LEVELS, turn_wins};
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
 use crate::replays::Entry;
@@ -36,8 +37,18 @@ pub enum Screen {
     Lobby(Goal),
     /// "Really leave?", while the match goes on.
     Leave,
+    /// How much the picture shakes and flashes.
+    Comfort(Behind),
     /// Why there's no match, or not anymore.
     Over(String),
+}
+
+/// The screen that somebody comes from and goes back to.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Behind {
+    Start,
+    Paused,
+    Leave,
 }
 
 /// What comes after the map, or after the modifiers.
@@ -65,6 +76,11 @@ pub enum Item {
     Replays,
     /// Left and right make everything softer or louder.
     Volume,
+    /// Leads to the next two, from wherever the volume is.
+    Comfort,
+    /// Left and right turn these up and down.
+    Shake,
+    Flashes,
     Quit,
     /// Everyone on this screen has what they want.
     StartHere,
@@ -197,6 +213,8 @@ pub struct Menu {
     pub port: u16,
     /// From 0, which is off, to `LOUDEST`.
     pub volume: u8,
+    /// How much this screen shakes and flashes.
+    pub comfort: Comfort,
     /// The swords and maps there are.
     pub choices: Choices,
     /// Which of the maps is picked.
@@ -226,6 +244,7 @@ impl Menu {
             address: address.into(),
             port: PORT,
             volume: TO_START_WITH,
+            comfort: Comfort::default(),
             choices: Choices::default(),
             map: 0,
             modifiers: Vec::new(),
@@ -245,6 +264,11 @@ impl Menu {
 
     pub fn is_open(&self) -> bool {
         self.screen != Screen::Closed
+    }
+
+    /// Whether a match on this computer stands still behind the menu.
+    pub fn is_paused(&self) -> bool {
+        matches!(self.screen, Screen::Paused | Screen::Comfort(Behind::Paused))
     }
 
     pub fn show(&mut self, screen: Screen) {
@@ -299,7 +323,7 @@ impl Menu {
             Screen::Closed => vec![],
             Screen::Start => {
                 let play = [Item::PlayHere, Item::Open, Item::Join, Item::Replays];
-                play.into_iter().chain([Item::Volume, Item::Quit]).collect()
+                play.into_iter().chain([Item::Volume, Item::Comfort, Item::Quit]).collect()
             }
             Screen::JoinHere => vec![Item::StartHere, Item::Back],
             Screen::Map(_) => {
@@ -316,7 +340,7 @@ impl Menu {
             }
             Screen::Paused => {
                 let mut items = vec![Item::GoOn, Item::Restart, Item::PickAgain];
-                items.extend([Item::Volume, Item::LeaveMatch]);
+                items.extend([Item::Volume, Item::Comfort, Item::LeaveMatch]);
                 if self.one_more.is_some() {
                     items.insert(0, Item::OneMore);
                 }
@@ -334,7 +358,8 @@ impl Menu {
                 items.chain([Item::LeaveMatch]).collect()
             }
             Screen::Lobby(Goal::Join) => vec![Item::LeaveMatch],
-            Screen::Leave => vec![Item::Stay, Item::Volume, Item::LeaveMatch],
+            Screen::Leave => vec![Item::Stay, Item::Volume, Item::Comfort, Item::LeaveMatch],
+            Screen::Comfort(_) => vec![Item::Shake, Item::Flashes, Item::Back],
             Screen::Over(_) => vec![Item::Again, Item::Back],
         }
     }
@@ -389,7 +414,7 @@ impl Menu {
             Press::Start => match self.screen {
                 Screen::Paused | Screen::Leave => return self.go_back(),
                 Screen::Keypad | Screen::Letters(_) => return self.pick(Item::Done),
-                Screen::Modifiers(_) => return self.go_back(),
+                Screen::Modifiers(_) | Screen::Comfort(_) => return self.go_back(),
                 // It says "go on", and not "one more round".
                 Screen::Map(_) if self.lit() == Some(Item::Wins) => {
                     return self.pick(Item::Map(self.map));
@@ -446,10 +471,24 @@ impl Menu {
                     picks::turn_modifier(&mut self.modifiers, &twist.id, by);
                 }
             }
+            Screen::Comfort(_) => {
+                if let Some(amount) = self.lit_amount() {
+                    *amount = amount.turned(by);
+                }
+            }
             _ if self.lit() == Some(Item::Volume) => {
                 self.volume = self.volume.saturating_add_signed(by as i8).min(LOUDEST);
             }
             _ => {}
+        }
+    }
+
+    /// What left and right change on the screen for shaking and flashes.
+    fn lit_amount(&mut self) -> Option<&mut Amount> {
+        match self.lit() {
+            Some(Item::Shake) => Some(&mut self.comfort.shake),
+            Some(Item::Flashes) => Some(&mut self.comfort.flashes),
+            _ => None,
         }
     }
 
@@ -520,6 +559,17 @@ impl Menu {
             // One step louder, for people with only a mouse. After the loudest one
             // it's off.
             Item::Volume => self.volume = (self.volume + 1) % (LOUDEST + 1),
+            Item::Comfort => self.show(Screen::Comfort(match self.screen {
+                Screen::Paused => Behind::Paused,
+                Screen::Leave => Behind::Leave,
+                _ => Behind::Start,
+            })),
+            // It goes around, like the modifiers.
+            Item::Shake | Item::Flashes => {
+                if let Some(amount) = self.lit_amount() {
+                    *amount = amount.next();
+                }
+            }
             Item::Open => self.show(Screen::Form(Goal::Open)),
             Item::Join => self.show(Screen::Form(Goal::Join)),
             Item::Replays => return Some(Order::ListReplays),
@@ -612,6 +662,14 @@ impl Menu {
             Screen::Modifiers(Ahead::Lobby) => {
                 self.show(Screen::Lobby(Goal::Open));
                 self.light(Item::Modifiers);
+            }
+            Screen::Comfort(behind) => {
+                self.show(match behind {
+                    Behind::Start => Screen::Start,
+                    Behind::Paused => Screen::Paused,
+                    Behind::Leave => Screen::Leave,
+                });
+                self.light(Item::Comfort);
             }
             Screen::Paused => return Some(Order::GoOn),
             Screen::Keypad => self.show(Screen::Form(Goal::Join)),
@@ -852,11 +910,38 @@ mod tests {
     }
 
     #[test]
+    fn shaking_and_flashes_go_down_to_nothing() {
+        for (screen, paused) in
+            [(Screen::Start, false), (Screen::Paused, true), (Screen::Leave, false)]
+        {
+            let mut menu = menu();
+            menu.show(screen.clone());
+            menu.light(Item::Comfort);
+            assert_eq!((menu.press(A), menu.lit()), (None, Some(Item::Shake)));
+            assert_eq!(menu.is_paused(), paused, "behind {screen:?}");
+            menu.press(Press::Right);
+            assert_eq!(menu.comfort, Comfort::default(), "that's all there is");
+            menu.press(Press::Left);
+            menu.press(Press::Down);
+            (0..3).for_each(|_| _ = menu.press(Press::Left));
+            let wanted = Comfort { shake: Amount::Less, flashes: Amount::Off };
+            assert_eq!(menu.comfort, wanted);
+            // With a mouse or a button it goes around instead.
+            (0..3).for_each(|_| _ = menu.press(A));
+            menu.press(Press::Click(0));
+            menu.press(Press::Click(0));
+            assert_eq!(menu.comfort, Comfort { shake: Amount::Off, ..wanted });
+            assert_eq!(menu.press(Press::Start), None);
+            assert_eq!((menu.screen(), menu.lit()), (&screen, Some(Item::Comfort)));
+        }
+    }
+
+    #[test]
     fn a_pause_ends_with_start_and_can_offer_a_seat() {
         let mut menu = menu();
         menu.show(Screen::Paused);
-        let items = [Item::GoOn, Item::Restart, Item::PickAgain, Item::Volume, Item::LeaveMatch];
-        assert_eq!(menu.items(), items);
+        let items = [Item::GoOn, Item::Restart, Item::PickAgain, Item::Volume, Item::Comfort];
+        assert_eq!(menu.items(), [&items[..], &[Item::LeaveMatch]].concat());
         assert_eq!(menu.press(A), Some(Order::GoOn));
         menu.press(Press::Down);
         // Start always means the same here, wherever the light is.
@@ -865,8 +950,7 @@ mod tests {
         assert_eq!(menu.press(A), Some(Order::Restart));
         menu.press(Press::Down);
         assert_eq!(menu.press(A), Some(Order::PickAgain));
-        menu.press(Press::Down);
-        menu.press(Press::Down);
+        (0..3).for_each(|_| _ = menu.press(Press::Down));
         assert_eq!(menu.press(A), Some(Order::Leave));
         menu.show(Screen::Closed);
         menu.one_more = Some(3);
@@ -1014,6 +1098,9 @@ mod tests {
             (Screen::Replays, None, Screen::Start),
             (Screen::Players(Goal::Open), None, Screen::Form(Goal::Open)),
             (Screen::Leave, None, Screen::Closed),
+            (Screen::Comfort(Behind::Start), None, Screen::Start),
+            (Screen::Comfort(Behind::Paused), None, Screen::Paused),
+            (Screen::Comfort(Behind::Leave), None, Screen::Leave),
             (Screen::Lobby(Goal::Open), Some(Order::Leave), Screen::Lobby(Goal::Open)),
             (Screen::Over("Gone.".into()), Some(Order::Leave), Screen::Over("Gone.".into())),
             (Screen::Closed, Some(Order::Leave), Screen::Closed),
@@ -1080,9 +1167,8 @@ mod tests {
         assert_eq!(menu.press(ENTER), None);
         assert_eq!(*menu.screen(), Screen::Closed);
         menu.show(Screen::Leave);
-        // Past the volume.
-        menu.press(Press::Down);
-        menu.press(Press::Down);
+        // Past the volume and the shaking.
+        (0..3).for_each(|_| _ = menu.press(Press::Down));
         assert_eq!(menu.press(ENTER), Some(Order::Leave));
         // Without a menu, nothing can be picked.
         menu.show(Screen::Closed);

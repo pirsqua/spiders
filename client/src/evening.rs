@@ -2,10 +2,11 @@
 //! and matches, on one screen and between two computers. Everything from the
 //! messages of the driver on is the real game.
 
+use crate::comfort::Amount;
 use crate::controls::{Device, Seats};
 use crate::files::DataFolder;
 use crate::hints::Tool;
-use crate::menu::{Ahead, Goal, Item, Screen};
+use crate::menu::{Ahead, Behind, Goal, Item, Screen};
 use crate::neon::Eye;
 use crate::online::Now;
 use crate::picks::Picks;
@@ -795,6 +796,17 @@ fn an_evening_between_two_homes() {
     // Start asks before it leaves, and the match goes on meanwhile.
     both[1].tap(5, PadButton::Start);
     assert_eq!(*both[1].screen(), Screen::Leave);
+    // Less flashes for Bo alone, while the match goes on.
+    both[1].pick(5, Item::Comfort);
+    both[1].tap(5, PadButton::Down);
+    both[1].tap(5, PadButton::Left);
+    let frame = both[1].frame();
+    until(&mut both, "the match goes on behind it", |both| both[1].frame() > frame + 30);
+    assert_eq!(*both[1].screen(), Screen::Comfort(Behind::Leave));
+    let flashes = both.each_ref().map(|it| it.session().menu.comfort.flashes);
+    assert_eq!(flashes, [Amount::Full, Amount::Less]);
+    both[1].tap(5, PadButton::B);
+    assert_eq!(*both[1].screen(), Screen::Leave);
     both[1].tap(5, PadButton::Start);
     assert_eq!(*both[1].screen(), Screen::Closed);
 
@@ -881,6 +893,31 @@ fn every_moment_is_heard_once() {
     let told = couch.session_mut().speaker.told();
     let calm = told.iter().filter(|order| **order == Order::Calm).count();
     assert_eq!((couch.screen(), calm), (&Screen::Paused, 1));
+}
+
+/// In a pause and in the menu, and the match doesn't move for it.
+#[test]
+fn whoever_wants_less_shaking_gets_it_and_plays_the_same_match() {
+    let mut couch = Computer::new("comfort");
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.begin_here(&[0, 1]);
+    couch.wait(1.0);
+    couch.tap(0, PadButton::Start);
+    let before = couch.session().game.sim().hash();
+    couch.pick(0, Item::Comfort);
+    assert_eq!(*couch.screen(), Screen::Comfort(Behind::Paused));
+    couch.tap(1, PadButton::Left);
+    couch.wait(1.0);
+    let (menu, sim) = (&couch.session().menu, couch.session().game.sim());
+    assert_eq!((menu.comfort.shake, menu.comfort.flashes), (Amount::Less, Amount::Full));
+    assert_eq!(sim.hash(), before, "it's still a pause");
+    // Back to the pause, and from there back to the match.
+    couch.tap(0, PadButton::Start);
+    assert_eq!(*couch.screen(), Screen::Paused);
+    couch.tap(0, PadButton::Start);
+    assert_eq!(*couch.screen(), Screen::Closed);
+    couch.wait(0.5);
+    assert_ne!(couch.session().game.sim().hash(), before);
 }
 
 #[test]

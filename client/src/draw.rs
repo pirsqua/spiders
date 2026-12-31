@@ -2,6 +2,7 @@
 //! and the rest shows up in the color of whatever is near it.
 
 use crate::clarity::Mark;
+use crate::comfort::Comfort;
 use crate::effects::Effects;
 use crate::girders;
 use crate::haze::Haze;
@@ -156,6 +157,8 @@ pub struct Scene<'a> {
     pub real_seconds: f32,
     /// Leaves out the spiders, to measure how well they stand out.
     pub hide_fighters: bool,
+    /// What whoever is at this screen wants to see of a hit.
+    pub comfort: Comfort,
 }
 
 /// Everything that's only there to look at. It never flows back into the sim.
@@ -410,7 +413,9 @@ impl Stage {
     }
 
     pub fn paint(&mut self, scene: &Scene) {
-        let Scene { view, room, seconds, .. } = *scene;
+        let Scene { view, room, seconds, comfort, .. } = *scene;
+        self.lens.calmed = 1.0 - comfort.shake.share();
+        self.effects.dimmed = 1.0 - comfort.flashes.share();
         if self.walls.solids != scene.solids || self.lava.pools != scene.map.lava {
             self.new_map(scene.solids, room, scene.map);
         }
@@ -1218,6 +1223,9 @@ mod tests {
         effects.flash(Vec2::new(-3.0, 0.0), HOT.bright(6.0), 12.0, 0.2);
         assert!(effects.falls_on(Vec2::new(-5.0, 0.0), &walls) > 0.5);
         assert_eq!(effects.falls_on(Vec2::new(3.0, 0.0), &walls), 0.0);
+        effects.dimmed = 1.0;
+        assert_eq!(effects.falls_on(Vec2::new(-5.0, 0.0), &walls), 0.0);
+        assert_eq!(effects.lights().count(), 0);
     }
 
     /// In how many pictures of a real match the words after a win cover the winner
@@ -1510,6 +1518,7 @@ mod tests {
             seconds: 1.0 / 60.0,
             real_seconds: 1.0 / 60.0,
             hide_fighters: false,
+            comfort: Comfort::default(),
         }
     }
 }

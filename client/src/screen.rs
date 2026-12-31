@@ -157,6 +157,7 @@ pub fn show(
         seconds,
         real_seconds: clock.seconds.min(0.1),
         hide_fighters: options.hide_fighters,
+        comfort: session.menu.comfort,
     });
 
     let stage = &session.stage;
@@ -179,7 +180,8 @@ pub fn show(
         (place.translation.x, place.translation.y) = (slide.x, slide.y);
     }
 
-    finish.split = 0.0035 * lens.trouble().powi(2) + 0.012 * again::jolt(session);
+    finish.split = 0.0035 * lens.trouble().powi(2)
+        + 0.012 * again::jolt(session) * session.menu.comfort.shake.share();
     finish.corners = 0.25;
     finish.time = clock.pictures as f32 / 60.0;
 

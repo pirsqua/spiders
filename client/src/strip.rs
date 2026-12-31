@@ -4,7 +4,6 @@
 use crate::controls::Seats;
 use crate::hints::{self, Hint};
 use crate::look::{EDGE, STRIP, spawn_hints};
-use crate::menu::Screen;
 use crate::shown::Shown;
 use crate::{Options, Session};
 use bevy::prelude::*;
@@ -44,15 +43,15 @@ pub fn show(
     let (root, mut node, mut visibility) = root.into_inner();
     let tools = hints::tools(&seats, &pads);
     // During a pause everything stays where it is.
-    let hints = match session.menu.screen() {
-        Screen::Paused => last.clone(),
-        _ => describe(&session, &seats, &tools, options.demo),
+    let hints = match session.menu.is_paused() {
+        true => last.clone(),
+        false => describe(&session, &seats, &tools, options.demo),
     };
     let lines = if tools.len() > 2 { 2.0 } else { 1.0 };
     let high = LINE * lines;
     let whole = (window.height() / scale.0).max(1.0);
     // During a pause the menu says the same, with more words.
-    let is_paused = *session.menu.screen() == Screen::Paused;
+    let is_paused = session.menu.is_paused();
     let lens = &mut session.stage.lens;
     lens.wants_free = if hints.is_empty() { 0.0 } else { high / whole };
     // It comes in from below together with the camera, and leaves the same way.

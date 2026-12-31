@@ -61,6 +61,8 @@ struct Star {
     age: f32,
 }
 const STAR_LIFE: f32 = 0.13;
+/// How much of its arms stays when somebody has switched off the flashes.
+const LEFT: f32 = 0.3;
 
 /// The heart of an explosion: thin rays of light that shoot out and fade.
 #[derive(Clone)]
@@ -147,13 +149,17 @@ pub struct Effects {
     /// Goes up all the time, to make everything a little irregular.
     count: u32,
     time: f32,
+    /// How much of every flash is taken away, from 0 to 1. Whoever is at the screen
+    /// decides (`comfort.rs`).
+    pub dimmed: f32,
 }
 
 impl Effects {
     /// A clean room for the next round. Only the dust stays.
     pub fn clear(&mut self) {
         let motes = std::mem::take(&mut self.motes);
-        *self = Effects { motes, count: self.count, time: self.time, ..Effects::default() };
+        let Effects { count, time, dimmed, .. } = *self;
+        *self = Effects { motes, count, time, dimmed, ..Effects::default() };
     }
 
     fn next(&mut self) -> f32 {
@@ -413,7 +419,13 @@ impl Effects {
 
     /// Everything here that shines on its surroundings.
     pub fn lights(&self) -> impl Iterator<Item = Light> + '_ {
-        self.flashes.iter().map(Flash::light)
+        let shown = if self.dimmed < 1.0 { &self.flashes[..] } else { &[] };
+        shown.iter().map(|flash| self.light_of(flash))
+    }
+
+    fn light_of(&self, flash: &Flash) -> Light {
+        let light = flash.light();
+        Light { ink: light.ink.faded(1.0 - self.dimmed), ..light }
     }
 
     /// How much of that falls on a place, from 0 to 1. A spider that sees a
@@ -432,7 +444,7 @@ impl Effects {
         self.flashes
             .iter()
             .filter(|flash| flash.life < 0.5)
-            .map(Flash::light)
+            .map(|flash| self.light_of(flash))
             .map(of)
             .sum::<f32>()
             .min(1.0)
@@ -490,7 +502,7 @@ impl Effects {
             painter.orb(drop.at, shape, along, drop.ink.bright(1.25), drop.ink.bright(0.85));
         }
         for blast in &self.blasts {
-            paint_blast(painter, blast);
+            paint_blast(painter, blast, self.dimmed);
         }
         for ring in &self.rings {
             let age = ring.age / ring.life;
@@ -500,16 +512,18 @@ impl Effects {
         self.sparks.paint(painter);
         for star in &self.stars {
             let left = 1.0 - star.age / STAR_LIFE;
+            // The glow goes, and a small dim star still shows where it was.
+            let glow = 1.0 - self.dimmed;
             for i in 0..4 {
                 let along = towards(star.turn + i as f32 * PI / 4.0);
                 let long = star.size * (if i % 2 == 0 { 0.5 } else { 0.24 }) * (0.45 + 0.55 * left);
                 let wide = Vec2::new(-along.y, along.x) * star.size * 0.035 * left;
-                let ink = star.ink.light().faded(left);
+                let ink = star.ink.light().faded(left * (LEFT + (1.0 - LEFT) * glow));
                 let (tip, middle) = (along * long, star.at);
                 painter.shape(&[middle - tip, middle - wide, middle + tip, middle + wide], ink);
             }
-            painter.glow(star.at, star.size * 0.75, STEEL.bright(1.6 * left * left));
-            painter.glow(star.at, star.size * 0.22, star.ink.faded(0.7 * left));
+            painter.glow(star.at, star.size * 0.75, STEEL.bright(1.6 * left * left * glow));
+            painter.glow(star.at, star.size * 0.22, star.ink.faded(0.7 * left * glow));
         }
     }
 }
@@ -526,12 +540,14 @@ fn bounce(at: &mut Vec2, velocity: &mut Vec2, walls: &Walls, seconds: f32, keep:
 
 /// A small white heart, and rays of all lengths that shoot out of it. They get
 /// thinner until nothing is left, so it's gone fast and never turns into a ring.
-fn paint_blast(painter: &mut Painter, blast: &Blast) {
+/// The rays also stay without any flashes, only dimmer, because they say who went down.
+fn paint_blast(painter: &mut Painter, blast: &Blast, dimmed: f32) {
     let age = blast.age / BLAST_LIFE;
     let left = (1.0 - age).max(0.0);
     let grown = 1.0 - (1.0 - (blast.age / 0.09).min(1.0)).powi(3);
     let (body, hot) = (blast.colors.body.pure(), blast.colors.body.mix(WHITE, 0.6));
-    painter.glow(blast.at, blast.size * 0.75, blast.colors.body.bright(1.5 * left * left));
+    let glow = 1.0 - dimmed;
+    painter.glow(blast.at, blast.size * 0.75, blast.colors.body.bright(1.5 * left * left * glow));
     const RAYS: u32 = 19;
     let turn = chance(blast.seed) * TAU;
     for i in 0..RAYS {
@@ -540,13 +556,13 @@ fn paint_blast(painter: &mut Painter, blast: &Blast) {
         let far = blast.size * (0.28 + 0.72 * b * b) * (0.35 + 0.65 * grown);
         let wide = Vec2::new(-along.y, along.x) * (0.05 + 0.13 * a) * left.powf(1.4);
         let belly = blast.at + along * far * 0.30;
-        for (size, ink) in [(1.0, body.bright(1.2)), (0.5, hot.bright(3.0))] {
+        for (size, ink) in [(1.0, body.bright(1.2)), (0.5, hot.bright(3.0 - 2.0 * dimmed))] {
             let ink = ink.light().faded(0.25 + 0.75 * left);
             let (wide, tip) = (wide * size, blast.at + along * far * (0.55 + 0.45 * size));
             painter.shape(&[blast.at, belly + wide, tip, belly - wide], ink);
         }
     }
-    painter.glow(blast.at, 1.5 * left, hot.bright(3.0 * left));
+    painter.glow(blast.at, 1.5 * left, hot.bright(3.0 * left * glow));
 }
 
 fn paint_leg(painter: &mut Painter, leg: &Leg) {
@@ -597,6 +613,19 @@ mod tests {
         let colors = Colors { body: ink, blade: ink };
         effects.explosion(Vec2::new(0.0, -4.0), colors, Vec2::X, &[], &mut haze, &mut lens);
         assert!(lens.trouble() > 0.5);
+        // Without flashes there's less light, and the same rays in the same places.
+        let mut painted = |dimmed: f32| {
+            let mut painter = Painter::default();
+            effects.dimmed = dimmed;
+            effects.paint(&mut painter);
+            let light = |ink: &[f32; 4]| ink[0] + ink[1] + ink[2];
+            let light: f32 = painter.colors.iter().map(light).sum();
+            (light, painter.corners.len())
+        };
+        let [full, less, off] = [0.0, 0.6, 1.0].map(&mut painted);
+        assert!(full.0 > less.0 && less.0 > off.0 && off.0 > 0.1 * full.0, "{full:?} {off:?}");
+        assert_eq!(full.1, off.1);
+        effects.dimmed = 0.0;
         for _ in 0..90 {
             effects.update(&walls, &haze, room, 1.0 / 60.0);
         }

@@ -10,6 +10,9 @@ const SHOT_SPEED: f32 = 42.0;
 /// How fast a shotgun's pellets fly, and how far.
 const PELLET_SPEED: f32 = 30.0;
 const PELLET_RANGE: f32 = 14.0;
+/// How fast a thrown grenade flies, and how fast it falls.
+const GRENADE_SPEED: f32 = 20.0;
+const GRENADE_FALL: f32 = 20.0;
 
 const LEAP_FROM: f32 = 2.5;
 const LEAP_TO: f32 = 9.0;
@@ -60,7 +63,16 @@ impl Bot {
     pub fn next(&mut self, view: &View, solids: &[SolidView], player: usize) -> Input {
         let me = view.players[player].spider.map(|spider| &view.spiders[spider]);
         let other = nearest(view, player);
-        let way = me.zip(other).map_or(Vec2::X, |(me, other)| other.at - me.at);
+        let fight = me.zip(other).map_or(Vec2::X, |(me, other)| other.at - me.at);
+        // Where it wants to go: away from a grenade about to blow, to a weapon worth
+        // having, to a good distance for the one it holds, or at the other one.
+        let wanted = me.and_then(|me| wanted_item(view, me, fight.length()));
+        let way = match (me, other) {
+            (Some(me), _) if let Some(away) = blast_near(view, me) => away,
+            (Some(me), _) if let Some(item) = wanted => view.items[item].blade.handle - me.at,
+            (Some(me), Some(_)) => keep_distance(me, fight),
+            _ => fight,
+        };
         let escape = me.and_then(|me| escape(me, &view.lava));
         let fled = std::mem::replace(&mut self.flees, escape.is_some());
         if self.flees && !fled {
@@ -76,68 +88,36 @@ impl Bot {
         if me.is_some_and(|me| !me.blade.armed && !me.limp) && view.frame.is_multiple_of(20) {
             input.buttons |= Buttons::GRAB;
         }
-        // A gun in reach is worth more than a sword.
-        let gun_near = |me: &SpiderView| {
-            view.items.iter().any(|item| {
-                item.holder.is_none()
-                    && !item.gone
-                    && item.blade.kind.is_gun()
-                    && item.blade.handle.distance(me.at) < 1.5
-            })
-        };
-        if me.is_some_and(|me| !me.limp && me.blade.kind == ItemKind::Sword && gun_near(me))
-            && view.frame.is_multiple_of(10)
+        // Right next to a weapon it wants: grab it. Every other frame, so that each
+        // one is a new press.
+        if let (Some(me), Some(item)) = (me, wanted)
+            && view.items[item].blade.handle.distance(me.at) < 1.5
+            && view.frame.is_multiple_of(2)
         {
             input.buttons |= Buttons::GRAB;
         }
+        let fights = view.phase == Phase::Fight;
         input.aim = match (me, other) {
             (Some(me), Some(other)) if me.blade.kind == ItemKind::Grenade => {
-                // A little above the other one, since it falls on the way, and a
-                // throw once it points there from not too close.
-                let far = (other.at - me.at).length();
-                let way = other.at - me.at + Vec2::Y * (far * 0.2);
+                let (aim, clear) = lob(me, other, solids);
                 let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
-                let aimed = pointing.dot(way.normalize_or_zero()) > 0.97;
-                if view.phase == Phase::Fight
-                    && aimed
-                    && (5.0..14.0).contains(&far)
-                    && view.frame.is_multiple_of(20)
-                {
+                let aimed = pointing.dot(aim.normalize_or_zero()) > 0.985;
+                let far = fight.length();
+                let running_out = me.blade.fuse.is_some_and(|left| left < 1.2);
+                if fights && (running_out || aimed && clear && (4.0..13.0).contains(&far)) {
                     input.buttons |= Buttons::THROW;
                 }
-                Input::steps(way, self.plan.aim)
+                Input::steps(aim, self.plan.aim)
             }
             (Some(me), Some(other)) if me.blade.kind.is_gun() => {
-                let shotgun = me.blade.kind == ItemKind::Shotgun;
-                let far = (other.at - me.at).length();
-                // Where the other one will be when a shot gets there, and a shot
-                // when the gun points there.
-                let flight = far / if shotgun { PELLET_SPEED } else { SHOT_SPEED };
-                let way = other.at - me.at + (other.velocity - me.velocity) * flight;
-                let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
-                let close = if shotgun { 0.985 } else { 0.9993 };
-                let in_range = !shotgun || far < PELLET_RANGE * 0.8;
-                let on_target = in_range && pointing.dot(way.normalize_or_zero()) > close;
-                // A pistol is for far away: it backs off from somebody close. A
-                // shotgun is for close: it comes nearer.
-                if !shotgun && far < 9.0 {
-                    input.move_x = if other.at.x > me.at.x { -127 } else { 127 };
-                } else if shotgun && far > 9.0 {
-                    input.move_x = if other.at.x > me.at.x { 127 } else { -127 };
-                }
-                let fights = view.phase == Phase::Fight;
-                if fights
-                    && on_target
-                    && view.frame.is_multiple_of(15)
-                    && sees(solids, me.at, other.at)
-                {
+                let lead = lead(me, other);
+                if fights && would_hit(me, other, lead, solids) && view.frame.is_multiple_of(2) {
                     input.buttons |= Buttons::USE;
                 }
-                Input::steps(way, self.plan.aim)
+                Input::steps(lead, self.plan.aim)
             }
             (Some(me), Some(other)) => {
-                let fights = view.phase == Phase::Fight;
-                let holds = fights && self.charges(me, way, view.frame);
+                let holds = fights && self.charges(me, fight, view.frame);
                 input.buttons |= if holds { Buttons::USE } else { 0 };
                 self.aim(me, other, view.frame)
             }
@@ -259,6 +239,135 @@ impl Bot {
         let straight = Input::steps(way, self.plan.aim) + AIM_STEPS;
         (straight - reach as u16 / 4 + wave) % AIM_STEPS
     }
+}
+
+/// The distance each weapon is best at, in meters: closer than the first, it backs
+/// off, and further than the second, it comes nearer.
+fn best_distance(kind: ItemKind) -> Option<(f32, f32)> {
+    match kind {
+        ItemKind::Pistol => Some((9.0, 16.0)),
+        ItemKind::Shotgun => Some((3.5, 8.0)),
+        ItemKind::Grenade => Some((6.0, 12.0)),
+        ItemKind::Sword | ItemKind::Spear => None,
+    }
+}
+
+/// Which way to go, for the weapon it holds, when `fight` leads to the other one.
+fn keep_distance(me: &SpiderView, fight: Vec2) -> Vec2 {
+    let far = fight.length();
+    match me.blade.armed.then(|| best_distance(me.blade.kind)).flatten() {
+        Some((near, _)) if far < near => -fight + Vec2::Y * 3.0,
+        // Close enough: a step towards it at most, so that it doesn't web in.
+        Some((_, distant)) if far <= distant => fight.normalize_or_zero() * 2.0,
+        _ => fight,
+    }
+}
+
+/// A gun or a grenade that lies around and is worth going for: with empty hands
+/// anything that's not much further than the fight, with a blade only a gun that's
+/// closer than the other one.
+fn wanted_item(view: &View, me: &SpiderView, fight: f32) -> Option<usize> {
+    if me.limp {
+        return None;
+    }
+    let empty = !me.blade.armed;
+    let holds_blade = matches!(me.blade.kind, ItemKind::Sword | ItemKind::Spear);
+    if !empty && !holds_blade {
+        return None;
+    }
+    let far = |i: usize| view.items[i].blade.handle.distance(me.at);
+    (0..view.items.len())
+        .filter(|&i| {
+            let item = &view.items[i];
+            let loose = item.holder.is_none() && !item.gone && item.blade.fuse.is_none();
+            let worth = empty || item.blade.kind.is_gun() && far(i) < fight;
+            loose && worth && far(i) < 15.0
+        })
+        .min_by(|&a, &b| far(a).total_cmp(&far(b)))
+}
+
+/// The way out from an armed grenade that isn't its own and will blow up close to
+/// it, if there is one.
+fn blast_near(view: &View, me: &SpiderView) -> Option<Vec2> {
+    view.items.iter().enumerate().find_map(|(i, item)| {
+        let middle = (item.blade.handle + item.blade.tip) * 0.5;
+        let mine = me.blade.armed && me.blade.item == i;
+        let danger = item.blade.fuse.is_some() && !item.gone && !mine;
+        (danger && middle.distance(me.at) < 6.0).then(|| me.at - middle + Vec2::Y * 3.0)
+    })
+}
+
+/// Where the other one will be when a shot gets there.
+fn lead(me: &SpiderView, other: &SpiderView) -> Vec2 {
+    let speed = if me.blade.kind == ItemKind::Shotgun { PELLET_SPEED } else { SHOT_SPEED };
+    let mut way = other.at - me.blade.tip;
+    // Twice, since the time to get there depends on where that is.
+    for _ in 0..2 {
+        let flight = way.length() / speed;
+        way = other.at - me.blade.tip + (other.velocity - me.velocity) * flight;
+    }
+    way
+}
+
+/// Whether a shot now would hit: it points close enough to where the other one
+/// will be, no wall is in between, it's in range, and the other one's blade isn't
+/// in the way to send it back.
+fn would_hit(me: &SpiderView, other: &SpiderView, lead: Vec2, solids: &[SolidView]) -> bool {
+    let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
+    let ahead = pointing.dot(lead);
+    let shotgun = me.blade.kind == ItemKind::Shotgun;
+    let aimed = if shotgun {
+        // Half the cone, and a bit less, so most pellets go its way.
+        ahead > 0.0
+            && pointing.dot(lead.normalize_or_zero()) > 0.98
+            && lead.length() < PELLET_RANGE * 0.9
+    } else {
+        ahead > 0.0 && pointing.perp_dot(lead).abs() < other.radius * 0.9
+    };
+    let target = me.blade.tip + lead;
+    let blocked = other.blade.armed
+        && matches!(other.blade.kind, ItemKind::Sword | ItemKind::Spear)
+        && crosses(me.blade.tip, target, other.blade.handle, other.blade.tip);
+    aimed && !blocked && sees(solids, me.blade.tip, target)
+}
+
+/// Which way to throw a grenade so that it comes down on the other one, and
+/// whether that way is clear of walls and of the other one's blade. It tries a
+/// higher throw when the blade is in the way.
+fn lob(me: &SpiderView, other: &SpiderView, solids: &[SolidView]) -> (Vec2, bool) {
+    let fight = other.at - me.at;
+    let far = fight.length();
+    // It falls about 10 meters a second squared while it flies at about 20.
+    let seconds = far / GRENADE_SPEED;
+    let drop = 0.5 * GRENADE_FALL * seconds * seconds;
+    let blade = (other.blade.handle, other.blade.tip);
+    let raised = other.blade.armed && matches!(other.blade.kind, ItemKind::Sword | ItemKind::Spear);
+    let tries = [drop, drop + 1.5, drop + 3.0, drop - 1.0];
+    for up in tries {
+        let aim = fight + Vec2::Y * up;
+        // The middle of its flight, where it's highest above the straight line.
+        let peak = me.at + fight * 0.5 + Vec2::Y * (up * 0.5);
+        let clear = sees(solids, me.at, peak) && sees(solids, peak, other.at);
+        let past = !raised
+            || !crosses(me.at, peak, blade.0, blade.1)
+                && !crosses(peak, other.at, blade.0, blade.1);
+        if clear && past {
+            return (aim, true);
+        }
+    }
+    (fight + Vec2::Y * drop, false)
+}
+
+/// Whether the line from `a` to `b` crosses the line from `c` to `d`.
+fn crosses(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let (ab, cd) = (b - a, d - c);
+    let under = ab.perp_dot(cd);
+    if under.abs() < 1.0e-6 {
+        return false;
+    }
+    let t = (c - a).perp_dot(cd) / under;
+    let u = (c - a).perp_dot(ab) / under;
+    (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
 }
 
 /// The way out, if it's in lava or will be in a moment.

@@ -345,6 +345,9 @@ pub fn hands(
             if spiders[me].holding.is_none() && item.is_loose() {
                 item.called_by = Some(me);
                 item.flight = None;
+                // It comes straight home, through the map, or a wall in between
+                // would keep it forever.
+                item.blade_mut().stick(world);
                 events.push(EventKind::Recalled { spider: me, item: last });
             }
         }
@@ -416,6 +419,7 @@ pub fn move_loose(
             let spider = &spiders[me];
             if spider.limp || spider.holding.is_some() {
                 items[i].called_by = None;
+                items[i].blade_mut().unstick(world);
                 continue;
             }
             let home = spider.position(world);

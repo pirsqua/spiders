@@ -232,14 +232,15 @@ impl Blade {
         body.set_angvel(spin, true);
     }
 
-    /// Stuck to something: it touches nothing, and whatever it's stuck to moves it.
+    /// Touches nothing, not even the map: stuck to something that moves it, or
+    /// called back straight home.
     pub fn stick(&mut self, world: &mut World) {
         if let Some(collider) = world.colliders.get_mut(self.collider) {
             collider.set_collision_groups(InteractionGroups::none());
         }
     }
 
-    /// Off what it was stuck to: it falls again, and the map stops it.
+    /// Touches the map again: it falls, and the map stops it.
     pub fn unstick(&mut self, world: &mut World) {
         if let Some(collider) = world.colliders.get_mut(self.collider) {
             collider.set_collision_groups(group::LIMP_THING);

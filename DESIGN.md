@@ -182,7 +182,7 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 
 - **It keeps its values.** A sword is short, regular or long because of the `[blade]` values it got from the spider that began the round with it, modifiers included. Whoever picks it up gets those, and the drawing gives it that sword's color.
 - **Throw** (Q, or the left trigger) sends it where the right stick aims, at `throw_speed` on top of the spider's own speed, spinning at `throw_spin`. For `throw_time` it knocks out whoever it touches fast enough, except the one who threw it. A held blade that meets it bats it away, and then it's harmless.
-- **Grab** (F, or X) picks up the nearest weapon within `grab_reach` that nobody holds. With nothing in reach it calls back the last one the spider had, which flies home at `recall_speed` and is grabbed on arrival.
+- **Grab** (F, or X) picks up the nearest weapon within `grab_reach` that nobody holds. With nothing in reach it calls back the last one the spider had, which flies home at `recall_speed`, straight through the map, and is grabbed on arrival.
 - **On the ground** a weapon falls with its own `fall`, collides with the map only, and passes through spiders.
 - **A knocked out spider drops** what it holds, and anybody can pick it up.
 - **Wear:** each clash takes `wear_clash` of a sword's length and each knockout `wear_hit`, and below `breaks` it's gone. Both are 0 in `data/feel.toml` until weapons appear around the map, because a round with no weapon left would never end.
@@ -200,7 +200,7 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 
 - **The shotgun** (`[shotgun]`, the same for everybody) has the pistol's rules and values, with two more that the pistol has too: `pellets` shots fly out at once, spread evenly over `spread` degrees, the middle ones a little faster, so that a blast flies as a blob that widens. The pistol has 1 pellet and no spread.
 - **From SpiderHeck's clips:** a cone of 28 to 30 degrees (29 here), pellets at about 50 body widths a second (30 m/s), a shove of about 18 body widths a second on the shooter (11 m/s), and one blast that took out two spiders side by side (`sim/tests/shotgun.rs` does the same). Not seen: how many pellets (7 here), how far they fly (14 m), how many blasts (a guide says 3) and the wait between them (0.8 s).
-- **Bots, 150 rounds each on the bridge:** the shotgun wins 21 to 29% against one sword and 12 to 13% against two. About one blast in five knocks somebody out, and one in five has a pellet sent back by a sword. The bots fire only one or two blasts a round and lose mostly to swords up close, which says more about how they play a gun than about the gun, so nothing was tuned on this (`harness/examples/shotgun.rs`). The shove measured 8 to 9 m/s, a little under the 11 set, because webs and the floor take some of it.
+- **Bots, 300 rounds each on the bridge:** the shotgun wins 56% against a regular sword, 53% against a short one and 58% against a long one, about as strong as a short sword (which wins 63% against a regular one). About one blast in three knocks somebody out, and one in four has a pellet sent back. The first bots fired it once or twice a round and won 21 to 29%; that was the bots, so nothing was tuned on it (`harness/examples/shotgun.rs`). The shove measured 8 to 9 m/s, a little under the 11 set, because webs and the floor take some of it.
 - **Not seen:** the client draws a blue gun with a stock and a yellow pump, a bigger flash and longer sparks for a blast (`client/src/gun.rs`, `client/src/draw.rs`), but nobody has looked at it on a screen yet.
 
 ### The grenade
@@ -212,6 +212,16 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 - **Light:** a blast uses a knockout's explosion, as big as its reach, so the flash and shake settings turn it down the same way (`Effects::grenade_blast`).
 - **Bots, 150 rounds each:** somebody who starts with only a grenade wins 5 to 9% against a sword. It has nothing after its one throw, and half the time the grenade sticks to the sword, whose owner then brings it back to the thrower: blasts knock out the thrower about as often as the sword (`harness/examples/grenade.rs`). That's a bad start, not a fairness number.
 - **Not seen:** the client draws the ball, its glow blinking once a second and faster in the last one, and the blast (`client/src/grenade.rs`), but nobody has looked at it on a screen yet. No beeps yet.
+
+### Bots with weapons
+
+- **Bots go for weapons:** with empty hands, for anything lying within 15 m; with a blade, for a gun that's closer than whoever they fight. They run from an armed grenade that isn't theirs.
+- **They keep the distance a weapon is good at:** 9 to 16 m with a pistol, 3.5 to 8 with a shotgun, 6 to 12 with a grenade.
+- **They lead their shots** to where the other one will be, and fire only when the shot would hit: close enough to the other one's body (a pistol) or inside most of the cone and in range (a shotgun), with no wall in between and the other one's blade not in the way. A grenade goes a little high, since it falls, and higher when the other one's blade would bat it away.
+- **With them, 150 rounds each:** a pistol wins 53% against a regular sword, 41% against a short one and 51% against a long one. That's a regular sword's strength. Nothing is lopsided enough to tune.
+- **Long matches** (`harness/examples/long_matches.rs`, four bots, every weapon appearing, both maps): a copy that goes through bytes stays in step all the way, and nobody standing was ever without a weapon for more than 1.7 s. Half of all rounds take as long as without weapons that appear, but now and then one drags on, up to 2.5 minutes on the bridge, when spiders with guns keep their distance from each other. Switchback's matches take long with or without them.
+- **Called back, a weapon flies through the map**, since one that got caught on a wall kept a spider empty-handed for 26 seconds.
+- **Online:** `net/tests/all_weapons.rs` plays every frame again for a minute with every weapon appearing every second, and nothing comes out differently.
 
 ### The spear
 

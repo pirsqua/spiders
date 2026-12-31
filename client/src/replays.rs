@@ -1,6 +1,6 @@
 //! The replays in the folder: reading them, and what the list says about each.
 
-use crate::draw::PLAYERS;
+use crate::looks::Looks;
 use crate::remembered::clean_name;
 use sim::{FRAMES_PER_SECOND, MOST_REPLAY_BYTES, Replay};
 use std::io::Read;
@@ -22,6 +22,7 @@ pub struct Summary {
     /// Seconds since the beginning of 1970.
     pub began: u64,
     pub names: Vec<String>,
+    pub looks: Looks,
     pub frames: u32,
     pub winner: Option<usize>,
 }
@@ -54,15 +55,17 @@ pub fn read(path: &Path) -> Result<Replay, String> {
 fn summary(replay: &Replay) -> Summary {
     let about = replay.about();
     let (frames, winner) = (replay.frames(), replay.winner());
-    Summary { began: about.began, names: names(replay), frames, winner }
+    let looks = Looks::of(&replay.config().players);
+    Summary { began: about.began, names: names(replay), looks, frames, winner }
 }
 
 /// Everyone's name. On one computer that's the color. The file can come from
 /// anywhere, so only what fits on the screen gets through.
 pub fn names(replay: &Replay) -> Vec<String> {
+    let looks = Looks::of(&replay.config().players);
     let name = |(player, name): (usize, &String)| {
-        let color = PLAYERS[player % PLAYERS.len()].0;
-        Some(clean_name(name)).filter(|name| !name.is_empty()).unwrap_or(color.into())
+        let name = Some(clean_name(name)).filter(|name| !name.is_empty());
+        name.unwrap_or_else(|| looks.name(player).into())
     };
     replay.about().names.iter().enumerate().map(name).collect()
 }

@@ -1,10 +1,10 @@
 //! Everything on the menus that we draw ourselves: words in the alphabet of
-//! `sign.rs`, the slabs behind them, heads and gamepads. Each of them gets
+//! `sign.rs`, the slabs behind them, and heads. Each of them gets
 //! painted into a picture once, with exactly as many dots as it has on the
 //! screen, so it's sharp on a television too. As long as nothing changes, that
 //! costs nothing.
 
-use crate::draw::{colors, sword_ink};
+use crate::draw::{PLAYERS, sword_ink};
 use crate::glow::head_ink;
 use crate::heads::{HEADS, from_light, rounded};
 use crate::lava;
@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 /// What to paint. Nearly all of it is white, so `ImageNode` can give it any color. Only
-/// titles, heads and swords have colors of their own.
+/// titles, heads, swords and the row of colors have colors of their own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Motif {
     /// Small words, without anything that makes them harder to read.
@@ -30,10 +30,11 @@ pub enum Motif {
     Slab,
     /// The edge of one.
     Edge,
-    /// A place in `HEADS`, and the seat whose color it has.
+    /// A place in `HEADS`, and the color it has, as one in `PLAYERS`.
     Head(usize, usize),
-    Gamepad,
-    Keyboard,
+    /// Every color there is in a row, with the one that somebody has, and the ones that
+    /// they can't take right now.
+    Colors { picked: usize, taken: Vec<usize> },
     /// One of the swords, by its name in the feel file, lying on its side. It's as
     /// long as its node.
     Sword(String),
@@ -216,7 +217,7 @@ fn picture_of(what: &Motif, size: UVec2) -> Image {
             let inside = moved_out(&outline, thick);
             white(size, &covered(size, &[vec![outline, inside]]))
         }
-        Motif::Head(head, seat) => {
+        Motif::Head(head, color) => {
             let head = &HEADS[head % HEADS.len()];
             let place = |shapes: &[&[Vec2]]| -> Vec<Shape> {
                 // The widest one is a bit more than 1.5 to each side.
@@ -226,17 +227,43 @@ fn picture_of(what: &Motif, size: UVec2) -> Image {
             };
             let mut sheet = Sheet::new(size);
             // Lit from inside, like in a fight.
-            let body = colors(*seat).body;
+            let body = PLAYERS[color % PLAYERS.len()].1;
             let ink = |at: Vec2| head_ink(body, from_light((at * 2.0 - 1.0) * 1.6));
             sheet.lay_by_place(&covered(size, &place(head.shell)), ink);
             sheet.lay(&covered(size, &place(head.eyes)), |_| Ink(0.004, 0.003, 0.010, 1.0));
             sheet.image()
         }
-        Motif::Gamepad => white(size, &covered(size, &[gamepad(size.as_vec2())])),
-        Motif::Keyboard => white(size, &covered(size, &[keyboard(size.as_vec2())])),
+        Motif::Colors { picked, taken } => row_of_colors(size, *picked, taken),
         Motif::Sword(name) => sword(size, sword_ink(name)),
         Motif::Map(map) => map_from_afar(size, map),
     }
+}
+
+/// Small slabs next to each other. The picked one is as high as the row, with a white
+/// edge. One that can't be taken is only an outline, so nobody wonders why the light
+/// jumps over it.
+fn row_of_colors(size: UVec2, picked: usize, taken: &[usize]) -> Image {
+    let all = size.as_vec2();
+    let step = all.x / PLAYERS.len() as f32;
+    let mut sheet = Sheet::new(size);
+    for (i, (_, ink)) in PLAYERS.iter().enumerate() {
+        let middle = Vec2::new((i as f32 + 0.5) * step, all.y / 2.0);
+        let shape = |share: f32| {
+            slab(Rect::from_center_size(middle, Vec2::new(step * 0.86, all.y) * share))
+        };
+        let mut lay = |shape: Shape, ink: Ink| sheet.lay(&covered(size, &[shape]), |_| ink);
+        if i == picked {
+            lay(vec![shape(1.0)], Ink(1.0, 1.0, 1.0, 1.0));
+            lay(vec![shape(0.76)], *ink);
+        } else if taken.contains(&i) {
+            let outline = shape(0.74);
+            let inside = moved_out(&outline, (all.y / 18.0).max(1.0));
+            lay(vec![outline, inside], ink.bright(0.30));
+        } else {
+            lay(vec![shape(0.74)], *ink);
+        }
+    }
+    sheet.image()
 }
 
 /// How high the picture of a sword is, in meters, and how much longer it is than
@@ -355,50 +382,6 @@ fn slab(all: Rect) -> Vec<Vec2> {
     let corners =
         [(0.0, 0.0), (wide - cut, 0.0), (wide, cut), (wide, high), (cut, high), (0.0, high - cut)];
     corners.map(|(x, y)| all.min + Vec2::new(x + y * LEAN, high - y)).into()
-}
-
-/// One with two grips, two sticks and a cross.
-fn gamepad(size: Vec2) -> Shape {
-    let place = |(x, y): (f32, f32)| Vec2::new(x, y) * size;
-    let left = [
-        (0.50, 0.12),
-        (0.36, 0.12),
-        (0.32, 0.02),
-        (0.14, 0.06),
-        (0.02, 0.62),
-        (0.04, 0.98),
-        (0.16, 0.98),
-        (0.32, 0.70),
-        (0.50, 0.70),
-    ];
-    let right = left[1..8].iter().rev().map(|(x, y)| (1.0 - x, *y));
-    let body: Vec<Vec2> = left.into_iter().chain(right).map(place).collect();
-    let round = |x: f32, y: f32, radius: f32| -> Vec<Vec2> {
-        let corner = |i: i32| towards(i as f32 * std::f32::consts::TAU / 8.0);
-        rounded(&(0..8).map(|i| place((x, y)) + corner(i) * radius * size.x).collect::<Vec<_>>())
-    };
-    vec![
-        rounded(&body),
-        round(0.24, 0.34, 0.070),
-        round(0.62, 0.52, 0.060),
-        round(0.78, 0.32, 0.035),
-    ]
-}
-
-/// One with three rows of keys.
-fn keyboard(size: Vec2) -> Shape {
-    let block = |x: f32, y: f32, wide: f32, high: f32| -> Vec<Vec2> {
-        [(x, y), (x, y + high), (x + wide, y + high), (x + wide, y)]
-            .map(|(x, y)| Vec2::new(x, y) * size)
-            .into()
-    };
-    let mut shape = vec![block(0.0, 0.14, 1.0, 0.72)];
-    for i in 0..7 {
-        shape.push(block(0.065 + 0.128 * i as f32, 0.25, 0.085, 0.13));
-        shape.push(block(0.065 + 0.128 * i as f32, 0.45, 0.085, 0.13));
-    }
-    shape.push(block(0.25, 0.65, 0.50, 0.11));
-    shape
 }
 
 /// How much of every dot these things cover, from 0 to 1, row by row.
@@ -603,6 +586,18 @@ mod tests {
             let at_edge = |i: usize| [i % 96, i / 96].iter().any(|n| n % 95 == 0);
             assert!(dots.iter().enumerate().all(|(i, dot)| dot[3] == 0 || !at_edge(i)));
         }
+    }
+
+    #[test]
+    fn the_row_shows_which_color_is_picked_and_which_are_taken() {
+        let motif = Motif::Colors { picked: 1, taken: vec![2] };
+        let picture = picture_of(&motif, UVec2::new(270, 24));
+        let dots = picture.data.as_ref().map_or(&[][..], |dots| dots.as_chunks::<4>().0);
+        // In the middle of a slab, and right below its upper edge.
+        let at = |color: usize, y: usize| dots[y * 270 + 15 + color * 30];
+        assert_eq!((at(0, 12)[3], at(1, 12)[3], at(2, 12)[3]), (255, 255, 0));
+        assert_eq!((at(0, 1)[3], at(1, 1)), (0, [255; 4]));
+        assert!(at(1, 12)[2] > 250 && at(1, 12)[0] < 60, "{:?}", at(1, 12));
     }
 
     #[test]

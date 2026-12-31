@@ -36,7 +36,7 @@ use crate::data::spider_with;
 use answers::Log;
 use command::{Command, Start, Until};
 use serde_json::{Map, Value, json};
-use sim::{About, Event, GameData, Input, MatchConfig, Mode, Origin, PlayerSetup, Recorder};
+use sim::{About, Event, GameData, Input, Look, MatchConfig, Mode, Origin, PlayerSetup, Recorder};
 use sim::{Sim, Snapshot, View};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -241,9 +241,12 @@ impl Control {
 
     fn start(&mut self, start: &Start, table: &mut impl Table) -> Result<(), String> {
         let sword = |seat: usize| start.swords.get(seat).map_or(sim::REGULAR_SWORD, String::as_str);
-        let players = (0..start.players)
-            .map(|seat| PlayerSetup { spider: spider_with(sword(seat)) })
-            .collect();
+        let name = |names: &[String], seat: usize| names.get(seat).cloned().unwrap_or_default();
+        let player = |seat| PlayerSetup {
+            spider: spider_with(sword(seat)),
+            look: Look { color: name(&start.colors, seat), head: name(&start.heads, seat) },
+        };
+        let players = (0..start.players).map(player).collect();
         let config = MatchConfig {
             seed: start.seed,
             mode: Mode::Versus,

@@ -5,5 +5,6 @@ pub mod bots;
 pub mod control;
 pub mod data;
 pub mod headless;
+pub mod looks;
 pub mod picture;
 mod png;

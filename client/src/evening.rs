@@ -452,16 +452,19 @@ fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
     couch.pick(0, Item::PlayHere);
     (0..2).for_each(|number| couch.tap(number, PadButton::A));
     assert_eq!(couch.seats().swords()[..2], ["regular", "long"]);
-    // Everyone has their own arrows. Up and down go between head and sword.
+    // Everyone has their own arrows. Up and down go between head, color and sword.
     couch.tap(0, PadButton::Left);
     couch.tap(1, PadButton::Right);
     assert_eq!(couch.seats().swords()[..2], ["short", "short"]);
     couch.tap(1, PadButton::Right);
-    let heads = couch.seats().heads();
     couch.tap(0, PadButton::Up);
-    couch.tap(0, PadButton::Right);
+    couch.tap(0, PadButton::Left);
+    couch.tap(0, PadButton::Up);
+    couch.tap(0, PadButton::Left);
     assert_eq!(couch.seats().swords()[..2], ["short", "regular"]);
-    assert_ne!(couch.seats().heads(), heads);
+    let looks = couch.seats().looks();
+    // Mint, the last one, is too close to the second player's cyan.
+    assert_eq!((looks.name(0), looks.head(0), looks.name(1)), ("Gold", 2, "Cyan"));
     // The light stays where it is, also for somebody who doesn't play.
     assert_eq!(couch.session().menu.lit(), Some(Item::StartHere));
     couch.wait(1.0);
@@ -476,6 +479,7 @@ fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
     couch.tap(1, PadButton::A);
     let first = (vec!["short".into(), "regular".into()], "switchback".into());
     assert_eq!((couch.screen(), played_with(&couch)), (&Screen::Closed, first.clone()));
+    assert_eq!(couch.session().shown().looks(), looks);
 
     // The same again, and then other ones without a way through the whole menu.
     couch.tap(0, PadButton::Start);
@@ -484,6 +488,8 @@ fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
     couch.tap(0, PadButton::Start);
     couch.pick(0, Item::PickAgain);
     assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::JoinHere, 2));
+    // From the head down to the sword.
+    couch.tap(0, PadButton::Down);
     couch.tap(0, PadButton::Down);
     couch.tap(0, PadButton::Left);
     couch.tap(2, PadButton::A);
@@ -503,6 +509,9 @@ fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
         (picks.map.as_str(), &picks.swords[..2]),
         ("switchback", &["regular", "short"].map(String::from)[..])
     );
+    // The first one took their look along when they left. The second one never picked.
+    assert_eq!(picks.looks.len(), 4);
+    assert!(picks.looks[..2].iter().all(|look| look.color.is_empty()), "{:?}", picks.looks);
 }
 
 #[test]
@@ -688,6 +697,20 @@ fn an_evening_between_two_homes() {
     // start the match.
     both[1].tap(0, PadButton::Left);
     both[0].tap(0, PadButton::Right);
+    // From the sword around to the head, and then to the color. To the left of cyan
+    // comes orange, but that's Ann's.
+    let looks = |it: &Computer| it.session().online.as_ref().unwrap().looks().unwrap().0;
+    both[1].tap(0, PadButton::X);
+    both[1].tap(0, PadButton::Left);
+    both[1].tap(0, PadButton::X);
+    both[1].tap(0, PadButton::Left);
+    until(&mut both, "both see what Bo looks like", |both| {
+        both.iter()
+            .map(looks)
+            .all(|it| (it.name(0), it.name(1), it.head(1)) == ("Orange", "Mint", 0))
+    });
+    both[1].tap(0, PadButton::X);
+    let picked_looks = looks(&both[0]);
     both[0].pick(0, Item::PickMap);
     assert_eq!(*both[0].screen(), Screen::Map(Ahead::Lobby));
     both[0].tap(0, PadButton::Right);
@@ -718,6 +741,7 @@ fn an_evening_between_two_homes() {
     both[0].tap(0, PadButton::A);
     until(&mut both, "the match runs", |both| both.iter().all(is_playing));
     both.iter().for_each(|computer| assert_eq!(played_with(computer), picked));
+    both.iter().for_each(|it| assert_eq!(it.session().shown().looks(), picked_looks));
     for computer in &both {
         assert_eq!(computer.session().shown().sim().config().modifiers, giant);
     }

@@ -5,7 +5,7 @@ mod common;
 use common::{BAD, GOOD, Party, address, data, holding, me, me_with, ms, sim_tests, sword_data};
 use net::packet::{LobbyMessage, MatchPlan, Packet};
 use net::{Conditions, FakeTransport, Me, OnlineGame, Settings, Stage, Transport};
-use sim::{GameData, Input, Level, ModifierPick};
+use sim::{GameData, Input, Level, Look, ModifierPick, PlayerSetup};
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -187,9 +187,46 @@ fn nobody_can_change_how_many_they_are_or_send_endless_names() {
     party.machines[1].game.set_players(holding(&[&endless]));
     party.run(Duration::from_secs(1));
     assert_eq!(seen_by(&party, 0).1, ["basic", "long"]);
+    for look in [looking(&endless, ""), looking("", &endless)] {
+        party.machines[1].game.set_players(vec![look]);
+        party.run(Duration::from_secs(1));
+        assert_eq!(looks_seen_by(&party, 0), [Look::default(), Look::default()]);
+    }
     party.join(me_with("Bo", &[&endless]), sword_data(), Settings::default());
     party.run(Duration::from_secs(1));
     assert_eq!(party.in_lobby(), 2);
+}
+
+fn looking(color: &str, head: &str) -> PlayerSetup {
+    let look = Look { color: color.into(), head: head.into() };
+    PlayerSetup { look, ..PlayerSetup::new("basic") }
+}
+
+fn looks_seen_by(party: &Party, machine: usize) -> Vec<Look> {
+    let Stage::Lobby(lobby) = party.machines[machine].game.stage() else {
+        panic!("{machine} isn't in the lobby");
+    };
+    lobby.machines.iter().flat_map(|it| &it.players).map(|it| it.look.clone()).collect()
+}
+
+/// Colors and heads travel like the swords do. Two can wish for the same one: everybody
+/// has the same list, so everybody sees the same one get it.
+#[test]
+fn everyone_sees_what_the_others_look_like() {
+    let mut party = picking(BAD, 3, &[&["basic"], &["basic", "basic"]]);
+    party.machines[0].game.set_players(vec![looking("violet", "")]);
+    let guests = vec![looking("violet", "skull"), looking("mint", "alien")];
+    party.machines[1].game.set_players(guests);
+    party.run(Duration::from_secs(2));
+    let last = [looking("violet", ""), looking("violet", "skull"), looking("mint", "alien")];
+    let looks = last.each_ref().map(|it| it.look.clone());
+    (0..2).for_each(|machine| assert_eq!(looks_seen_by(&party, machine), looks));
+    party.machines[0].game.start();
+    party.run(Duration::from_secs(5));
+    for machine in &party.machines {
+        assert_eq!(machine.session().sim().config().players, last);
+    }
+    party.assert_in_sync(&[0, 1]);
 }
 
 #[test]

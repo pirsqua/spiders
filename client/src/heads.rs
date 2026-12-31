@@ -1,5 +1,5 @@
-//! The heads to pick from. A new one only needs a new entry in `HEADS`. A head
-//! only changes the looks, so every machine can have its own idea of it. In a fight
+//! The heads to pick from. A new one needs an entry in `HEADS`, and its name in
+//! `harness/src/looks.rs`. A head only changes the looks, never a match. In a fight
 //! `spider.rs` paints them, and on the menus `lettering.rs`.
 
 use bevy::prelude::*;
@@ -128,12 +128,6 @@ pub const HEADS: [Head; 3] = [
     },
 ];
 
-/// The head of a player. Whoever didn't pick one, like a player somewhere else,
-/// gets it by their seat.
-pub fn head_of(picked: &[usize], player: usize) -> usize {
-    picked.get(player).copied().unwrap_or(player) % HEADS.len()
-}
-
 /// How far a place in a head is from the light in its middle: 0 is right there, and 1
 /// is about the rim.
 pub fn from_light(at: Vec2) -> f32 {
@@ -150,15 +144,4 @@ fn cut(corners: &[Vec2]) -> Vec<Vec2> {
     let next = corners.iter().cycle().skip(1);
     let cut = |(one, other): (&Vec2, &Vec2)| [one.lerp(*other, 0.25), one.lerp(*other, 0.75)];
     corners.iter().zip(next).flat_map(cut).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn everyone_has_a_head() {
-        assert_eq!([0, 1, 2, 3].map(|player| head_of(&[], player)), [0, 1, 2, 0]);
-        assert_eq!([0, 1, 2].map(|player| head_of(&[2, 2], player)), [2, 2, 2]);
-    }
 }

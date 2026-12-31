@@ -3,8 +3,9 @@
 //! shows up by itself.
 
 use crate::lettering::Sketch;
+use crate::looks::from_names;
 use harness::data::{MAP, SEAT_SWORDS, spider_with};
-use sim::{GameData, Level, MatchConfig, Mode, ModifierPick, PlayerSetup};
+use sim::{GameData, Level, Look, MatchConfig, Mode, ModifierPick, PlayerSetup};
 
 /// What a match on this computer is played with.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +15,9 @@ pub struct Picks {
     /// By the names in the feel file, in seat order. If there are more players, it
     /// begins again from the start.
     pub swords: Vec<String>,
+    /// The color and head that everybody wishes for, in seat order. Seats that aren't in
+    /// here have no wish.
+    pub looks: Vec<Look>,
     /// What's switched on. Nothing, until somebody does.
     pub modifiers: Vec<ModifierPick>,
 }
@@ -21,7 +25,7 @@ pub struct Picks {
 impl Default for Picks {
     fn default() -> Self {
         let swords = SEAT_SWORDS.map(String::from).into();
-        Picks { map: MAP.into(), swords, modifiers: Vec::new() }
+        Picks { map: MAP.into(), swords, looks: Vec::new(), modifiers: Vec::new() }
     }
 }
 
@@ -30,8 +34,17 @@ impl Picks {
         sword_at(&self.swords, seat)
     }
 
+    pub fn colors(&self) -> Vec<String> {
+        self.looks.iter().map(|look| look.color.clone()).collect()
+    }
+
+    pub fn heads(&self) -> Vec<String> {
+        self.looks.iter().map(|look| look.head.clone()).collect()
+    }
+
     pub fn config(&self, players: usize, seed: u64) -> MatchConfig {
-        let player = |seat| PlayerSetup { spider: spider_with(self.sword(seat)) };
+        let look = |seat: usize| self.looks.get(seat).cloned().unwrap_or_default();
+        let player = |seat| PlayerSetup { spider: spider_with(self.sword(seat)), look: look(seat) };
         let players = (0..players).map(player).collect();
         let (map, modifiers) = (self.map.clone(), self.modifiers.clone());
         MatchConfig { seed, mode: Mode::Versus, map, players, modifiers }
@@ -48,6 +61,7 @@ impl Picks {
                 *sword = sword_at(&[], seat).into();
             }
         }
+        self.looks = from_names(&self.colors(), &self.heads());
         self.modifiers.retain(|pick| data.modifiers.contains_key(&pick.modifier));
         self
     }
@@ -239,8 +253,11 @@ mod tests {
     fn a_match_gets_what_was_picked() {
         let data = data();
         let swords = read_swords(" long , short,");
-        let picks = Picks { map: "switchback".into(), swords, ..Picks::default() };
+        let looks = from_names(&["violet".into()], &["".into(), "skull".into()]);
+        let picks = Picks { map: "switchback".into(), swords, looks, ..Picks::default() };
         let config = picks.config(3, 5);
+        let looks = config.players.iter().map(|it| (it.look.color.as_str(), it.look.head.as_str()));
+        assert_eq!(looks.collect::<Vec<_>>(), [("violet", ""), ("", "skull"), ("", "")]);
         let spiders: Vec<&str> = config.players.iter().map(|it| it.spider.as_str()).collect();
         assert_eq!(
             (config.map.as_str(), &spiders[..]),
@@ -251,11 +268,13 @@ mod tests {
         let swords = read_swords("spoon,spoon,long");
         let mut gone = Picks { map: "first".into(), swords, ..Picks::default() };
         turn_modifier(&mut gone.modifiers, "spoon", 1);
+        gone.looks = vec![Look { color: "beige".into(), head: "alien".into() }];
         turn_modifier(&mut gone.modifiers, "dust", 5);
         let fits = gone.fit(&data);
         assert_eq!((fits.map.as_str(), fits.sword(0), fits.sword(1)), (MAP, "regular", "long"));
         let strong_dust = ModifierPick { modifier: "dust".into(), level: Level::Strong };
         assert_eq!(fits.modifiers, [strong_dust]);
+        assert_eq!(fits.looks, [Look { color: "".into(), head: "alien".into() }]);
         assert_eq!(Picks { swords: Vec::new(), ..fits }.sword(2), "short");
     }
 

@@ -66,7 +66,7 @@ fn nobody_starts_in_reach_on(map: &str, spiders: &[&str], seed: u64, spare: f32)
     let data = live();
     let mut config = config(map, 8, seed);
     for (i, player) in config.players.iter_mut().enumerate() {
-        *player = PlayerSetup { spider: spiders[i % spiders.len()].into() };
+        *player = PlayerSetup::new(spiders[i % spiders.len()]);
     }
     if spare < 1.0 {
         config.modifiers =

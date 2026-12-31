@@ -2,6 +2,7 @@
 //! loud you like it, and what was picked for the last match.
 //! It's a small text file next to the data folder.
 
+use crate::looks::{from_names, read_names};
 use crate::picks::{Picks, read_swords};
 use crate::speaker::{LOUDEST, TO_START_WITH};
 use std::path::PathBuf;
@@ -38,6 +39,7 @@ impl Remembered {
         for (sword, last) in picks.swords.iter_mut().zip(read_swords(value("swords"))) {
             *sword = last;
         }
+        picks.looks = from_names(&read_names(value("colors")), &read_names(value("heads")));
         Remembered { path, name: name.unwrap_or_else(default_name), address, volume, picks }
     }
 
@@ -58,7 +60,7 @@ impl Remembered {
         }
     }
 
-    /// The same for the map and everybody's sword.
+    /// The same for the map, and everybody's sword and look.
     pub fn keep_picks(&mut self, picks: &Picks) {
         if self.picks != *picks {
             self.picks = picks.clone();
@@ -67,10 +69,13 @@ impl Remembered {
     }
 
     fn write(&self) {
-        let Remembered { path, name, address, volume, picks: Picks { map, swords, .. } } = self;
-        let swords = swords.join(",");
+        let Remembered { path, name, address, volume, picks } = self;
+        let Picks { map, swords, .. } = picks;
+        let [swords, colors, heads] =
+            [swords, &picks.colors(), &picks.heads()].map(|names| names.join(","));
         let text = format!(
-            "name={name}\naddress={address}\nvolume={volume}\nmap={map}\nswords={swords}\n"
+            "name={name}\naddress={address}\nvolume={volume}\nmap={map}\nswords={swords}\n\
+             colors={colors}\nheads={heads}\n"
         );
         if let Err(error) = std::fs::write(path, text) {
             eprintln!("I can't remember what's in the menu: {}: {error}", path.display());
@@ -130,7 +135,9 @@ mod tests {
         assert_eq!((next.name.as_str(), next.volume), ("Sam 2.0", 0));
         assert_eq!(next.picks, Picks::default());
         let swords = read_swords("long,long,short,regular");
-        let picks = Picks { map: "switchback".into(), swords, ..Picks::default() };
+        let names = |text| read_names(text);
+        let looks = from_names(&names("violet,,mint,"), &names(",skull,,"));
+        let picks = Picks { map: "switchback".into(), swords, looks, ..Picks::default() };
         first.keep_picks(&picks);
         let next = Remembered::read(path.clone());
         assert_eq!((next.picks, next.volume), (picks, 0));

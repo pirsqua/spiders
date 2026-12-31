@@ -6,9 +6,9 @@ use crate::Session;
 use crate::hints::Tool;
 use crate::lettering::Painted;
 use crate::look::{EDGE, LIT, QUIET, READ, SMALL, WORDS, plain, spawn_letters};
+use crate::looks::Looks;
 use crate::menu::Press;
 use crate::replays::time;
-use crate::shown::name_and_color;
 use crate::watch::{Watching, Wish};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -230,7 +230,7 @@ fn describe(watching: &Watching, tool: Tool) -> Page {
         watching.warning.iter().cloned().chain(watching.difference()).collect();
     let limit = if notes.is_empty() { SHOWN } else { SHOWN_WITH_NOTES };
     let stands_still = watching.is_paused() || watching.is_at_end();
-    let color = |player| name_and_color(player).1;
+    let looks = Looks::of(&watching.sim().config().players);
     let knockouts = watching.knockouts().iter();
     Page {
         is_open: true,
@@ -241,7 +241,7 @@ fn describe(watching: &Watching, tool: Tool) -> Page {
             _ => "Pause",
         },
         tool,
-        marks: knockouts.map(|it| (share(it.frame, watching), color(it.player))).collect(),
+        marks: knockouts.map(|it| (share(it.frame, watching), looks.ink(it.player))).collect(),
         notes: notes.join("\n"),
     }
 }

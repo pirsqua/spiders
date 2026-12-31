@@ -1,9 +1,10 @@
 //! Who plays with what, and what they're pressing.
 
-use crate::heads::HEADS;
+use crate::looks::Looks;
 use crate::picks::{Choices, sword_at};
 use bevy::prelude::*;
-use sim::{Buttons, Input};
+use harness::looks::{self, COLORS, HEADS};
+use sim::{Buttons, Input, Look};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Device {
@@ -26,20 +27,33 @@ pub struct Seats {
     /// The sword of every seat in the last match. Whoever sits down there gets it
     /// at first.
     pub last_swords: Vec<String>,
+    /// The same for what they looked like.
+    pub last_looks: Vec<Look>,
 }
 
-/// What a player can change about themselves. Up and down go from one to the
-/// other.
+/// What a player can change about themselves. Up and down go from one to the next, as
+/// they stand below each other on the screen.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum Pick {
     Head,
+    Color,
     #[default]
     Sword,
 }
 
+const PICKS: [Pick; 3] = [Pick::Head, Pick::Color, Pick::Sword];
+
+impl Pick {
+    /// The one so many places further down. It goes around at both ends.
+    fn next(self, by: isize) -> Pick {
+        PICKS[(self as isize + by).rem_euclid(PICKS.len() as isize) as usize]
+    }
+}
+
 struct Seat {
-    /// Which head this player picked, as a place in `HEADS`.
-    head: usize,
+    /// The color and the head that this player picked. Whoever didn't gets what's the
+    /// seat's own.
+    look: Look,
     /// The name of their sword in the feel file.
     sword: String,
     /// What left and right change for them right now.
@@ -79,13 +93,11 @@ impl Seats {
     pub fn take(&mut self, device: Device) -> bool {
         let is_new = !self.devices.contains(&device) && self.devices.len() < MOST_PLAYERS;
         if is_new {
-            // At first everyone gets one that nobody else has, while there are some.
-            let is_free = |head: &usize| self.seats.iter().all(|seat| seat.head != *head);
-            let head = (0..HEADS.len()).find(is_free).unwrap_or(0);
+            let look = self.wishes().swap_remove(self.devices.len());
             let sword = sword_at(&self.last_swords, self.devices.len()).into();
             self.devices.push(device);
             self.seats.push(Seat {
-                head,
+                look,
                 sword,
                 pick: Pick::default(),
                 // Straight up, until the stick says something else.
@@ -112,50 +124,54 @@ impl Seats {
         true
     }
 
-    /// Changes the head of whoever plays with this device, by so many places.
-    /// Says whether anybody does.
-    fn change_head(&mut self, device: Device, by: isize) -> bool {
-        let Some(player) = self.devices.iter().position(|other| *other == device) else {
-            return false;
-        };
-        let head = &mut self.seats[player].head;
-        *head = head.saturating_add_signed(HEADS.len() as isize + by) % HEADS.len();
-        true
+    /// The seat of whoever plays with this device.
+    pub fn seat_of(&self, device: Device) -> Option<usize> {
+        self.devices.iter().position(|other| *other == device)
     }
 
-    /// Changes the sword of whoever plays with this device, like `change_head`.
-    fn change_sword(&mut self, player: usize, by: isize, choices: &Choices) {
-        let sword = &mut self.seats[player].sword;
-        if let Some(next) = choices.next_sword(sword, by) {
-            *sword = next.id.clone();
+    /// Changes whatever this player has picked to change, by so many places. `looks` is
+    /// everybody in the match, and `place` is this player's place among them.
+    pub fn turn(
+        &mut self,
+        player: usize,
+        by: isize,
+        choices: &Choices,
+        looks: &Looks,
+        place: usize,
+    ) {
+        let Seat { look, sword, pick, .. } = &mut self.seats[player];
+        match pick {
+            Pick::Head => {
+                let next = looks.head(place) as isize + by;
+                look.head = HEADS[next.rem_euclid(HEADS.len() as isize) as usize].into();
+            }
+            Pick::Color => {
+                let next = looks::next_color(looks.color(place), by, &looks.others(place));
+                look.color = COLORS[next].0.into();
+            }
+            Pick::Sword => {
+                if let Some(next) = choices.next_sword(sword, by) {
+                    *sword = next.id.clone();
+                }
+            }
         }
     }
 
-    /// In the lobby there's nothing else to change. Says whether that device has a
-    /// seat.
-    pub fn push_in_lobby(&mut self, device: Device, by: isize, choices: &Choices) -> bool {
-        let player = self.devices.iter().position(|other| *other == device);
-        if let Some(player) = player {
-            self.change_sword(player, by, choices);
-        }
-        player.is_some()
+    /// From now on, left and right change something else for this player.
+    pub fn next_pick(&mut self, player: usize) {
+        let pick = &mut self.seats[player].pick;
+        *pick = pick.next(1);
     }
 
     /// Someone who sits here pushes the stick or presses an arrow. Says whether
     /// that device has a seat.
     pub fn push(&mut self, device: Device, to: Push, choices: &Choices) -> bool {
-        let Some(player) = self.devices.iter().position(|other| *other == device) else {
-            return false;
-        };
-        let seat = &mut self.seats[player];
-        match (to, seat.pick) {
-            (Push::Up | Push::Down, pick) => {
-                seat.pick = if pick == Pick::Head { Pick::Sword } else { Pick::Head };
-            }
-            (Push::Sideways(by), Pick::Head) => {
-                self.change_head(device, by);
-            }
-            (Push::Sideways(by), Pick::Sword) => self.change_sword(player, by, choices),
+        let Some(player) = self.seat_of(device) else { return false };
+        let pick = &mut self.seats[player].pick;
+        match to {
+            Push::Up => *pick = pick.next(-1),
+            Push::Down => *pick = pick.next(1),
+            Push::Sideways(by) => self.turn(player, by, choices, &self.looks(), player),
         }
         true
     }
@@ -175,9 +191,27 @@ impl Seats {
         (0..MOST_PLAYERS).map(sword).collect()
     }
 
-    /// The head of every player, as places in `HEADS`.
-    pub fn heads(&self) -> Vec<usize> {
-        self.seats.iter().map(|seat| seat.head).collect()
+    /// What everybody who sits here looks like.
+    pub fn looks(&self) -> Looks {
+        Looks::new(self.seats.iter().map(|seat| &seat.look))
+    }
+
+    /// The color and head that every seat wishes for. Seats that nobody has keep what
+    /// they had in the last match, but their color only if nobody here has to make room
+    /// for it.
+    pub fn wishes(&self) -> Vec<Look> {
+        let looks = self.looks();
+        let mut taken: Vec<usize> = (0..self.seats.len()).map(|seat| looks.color(seat)).collect();
+        let mut wishes: Vec<Look> = self.seats.iter().map(|seat| seat.look.clone()).collect();
+        for seat in wishes.len()..MOST_PLAYERS {
+            let mut look = self.last_looks.get(seat).cloned().unwrap_or_default();
+            match looks::color_called(&look.color).filter(|color| looks::is_free(*color, &taken)) {
+                Some(color) => taken.push(color),
+                None => look.color.clear(),
+            }
+            wishes.push(look);
+        }
+        wishes
     }
 
     /// Everyone gets up.
@@ -569,23 +603,55 @@ mod tests {
         assert!(seats.devices.is_empty());
     }
 
+    /// Everybody's color and head, as names.
+    fn seen(seats: &Seats) -> Vec<(&'static str, &'static str)> {
+        let looks = seats.looks();
+        let seen = |player| (looks.name(player), HEADS[looks.head(player)]);
+        (0..seats.devices.len()).map(seen).collect()
+    }
+
     #[test]
-    fn everyone_gets_another_head_and_can_change_it() {
+    fn everyone_can_change_how_they_look() {
         let mut seats = Seats::default();
+        let choices = Choices::default();
+        let keyboard = Device::KeyboardAndMouse;
         let pads = [1, 2, 3].map(|n| Device::Gamepad(Entity::from_raw_u32(n).unwrap()));
-        seats.take(Device::KeyboardAndMouse);
+        seats.take(keyboard);
         pads.iter().for_each(|pad| assert!(seats.take(*pad)));
-        assert_eq!(seats.heads(), [0, 1, 2, 0]);
-        // It goes around at both ends, and two can have the same one.
-        assert!(seats.change_head(Device::KeyboardAndMouse, -1));
-        assert!(seats.change_head(pads[1], 1));
-        assert_eq!(seats.heads(), [2, 1, 0, 0]);
-        // Whoever moves up keeps their head, and the free one goes to the next.
+        let first = [("Orange", "alien"), ("Cyan", "angry"), ("Pink", "skull"), ("Lime", "alien")];
+        assert_eq!(seen(&seats), first);
+        // From the sword up to the color, and past the ones that others have.
+        seats.push(keyboard, Push::Up, &choices);
+        seats.push(keyboard, Push::Sideways(1), &choices);
+        assert_eq!(seen(&seats)[0], ("Blue", "alien"));
+        // Now orange is free, and up again is the head. It goes around at both ends, and
+        // two can have the same one.
+        seats.push(pads[1], Push::Up, &choices);
+        seats.push(pads[1], Push::Sideways(-1), &choices);
+        seats.push(pads[1], Push::Up, &choices);
+        seats.push(pads[1], Push::Sideways(1), &choices);
+        let now = [("Blue", "alien"), ("Cyan", "angry"), ("Orange", "alien"), ("Lime", "alien")];
+        assert_eq!(seen(&seats), now);
+        // Whoever moves up takes along what they picked. The others get what's their new
+        // seat's own.
         seats.leave(pads[0]);
-        assert_eq!(seats.heads(), [2, 0, 0]);
-        assert!(!seats.change_head(pads[0], 1));
-        seats.take(pads[0]);
-        assert_eq!(seats.heads(), [2, 0, 0, 1]);
+        assert_eq!(seen(&seats), [now[0], now[2], ("Pink", "skull")]);
+        assert!(!seats.push(pads[0], Push::Down, &choices));
+    }
+
+    /// Alone, there's a second spider to practice on. Whoever sits down there later
+    /// has to be what everybody has seen all the time.
+    #[test]
+    fn a_free_seat_looks_like_whoever_will_sit_there() {
+        let wish = |color: &str| Look { color: color.into(), head: "skull".into() };
+        for last in [["violet", "mint"], ["", "orange"], ["orange", "red"], ["gold", ""]] {
+            let mut seats = Seats { last_looks: last.map(wish).into(), ..Seats::default() };
+            seats.take(Device::KeyboardAndMouse);
+            let match_looks = Looks::new(&seats.wishes()[..2]);
+            assert_eq!(match_looks.color(0), seats.looks().color(0), "{last:?}");
+            seats.take(Device::Gamepad(Entity::from_raw_u32(1).unwrap()));
+            assert_eq!(seats.looks(), match_looks, "{last:?}");
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@
 use crate::draw::PLAYERS;
 use crate::paint::Ink;
 use crate::spider::Colors;
+use harness::looks::go_together;
 use sim::Vec2;
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
@@ -22,8 +23,10 @@ const ON_HEAD: f32 = 0.4;
 /// from the side that faces the lamp to the other one.
 const WIDE: f32 = 1.2;
 
-/// How much hotter than its rim the middle of a head is.
+/// How much hotter than its rim the middle of a head is. Red would be gold by then, so
+/// it stays cooler.
 const HEART: f32 = 2.0;
+const RED_HEART: f32 = 1.5;
 /// How bright the color is at the knee and right before the ankle. At the rim of the
 /// head it's 1.
 const KNEE: f32 = 0.86;
@@ -52,6 +55,14 @@ fn hotter(ink: Ink, times: f32) -> Ink {
     Ink(part(red, to_red), part(green, to_green), part(blue, to_blue), cover)
 }
 
+/// The color in the middle of a head.
+fn heart(body: Ink) -> Ink {
+    let Ink(red, green, blue, _) = body;
+    // Orange and pink are at 0.7, and red is at 0.96.
+    let is_red = ((red - green.max(blue) - 0.75) / 0.2).clamp(0.0, 1.0);
+    hotter(body, HEART + (RED_HEART - HEART) * is_red)
+}
+
 /// How far a color in the head is on its way from the hot middle to the rim, both from
 /// 0 to 1.
 fn cools(out: f32) -> f32 {
@@ -61,7 +72,7 @@ fn cools(out: f32) -> f32 {
 /// The color of a head from 0 in its middle to 1 at its rim, as it should look on the
 /// screen.
 pub fn head_ink(body: Ink, out: f32) -> Ink {
-    hotter(body, HEART).mix(body, cools(out))
+    heart(body).mix(body, cools(out))
 }
 
 /// The colors of one spider right now, from the middle of its head to the points of
@@ -85,7 +96,7 @@ impl Skin {
         let deep = body.deep();
         let ink = |ink: Ink| ink.pure().bright(power);
         Skin {
-            heart: ink(hotter(body, HEART)),
+            heart: ink(heart(body)),
             rim: ink(body),
             knee: ink(body.mix(deep, 0.8).bright(KNEE)),
             ankle: ink(deep.bright(ANKLE)),
@@ -132,11 +143,19 @@ fn apart(one: Ink, other: Ink) -> f32 {
     both.map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt()
 }
 
-/// Whether a color still says clearly that it's the player with this body.
-fn keeps(body: Ink, ink: Ink) -> bool {
-    let others = PLAYERS[..4].iter().map(|(_, theirs)| *theirs);
-    let mut others = others.filter(|theirs| apart(*theirs, body) > 0.05);
-    others.all(|theirs| 1.5 * apart(ink, body) < apart(ink, theirs))
+/// Everybody that somebody with this color mustn't be mistaken for: the others in the
+/// match, and always the first four colors, so that the same spider looks the same with
+/// two players and with four. Both are places in `PLAYERS`.
+pub fn neighbors(color: usize, in_match: &[usize]) -> Vec<Ink> {
+    let is_other =
+        |other: &usize| go_together(color, *other) && (*other < 4 || in_match.contains(other));
+    (0..PLAYERS.len()).filter(is_other).map(|other| PLAYERS[other].1).collect()
+}
+
+/// Whether a color still says clearly that it's the player with this body, and none of
+/// the others.
+fn keeps(body: Ink, ink: Ink, others: &[Ink]) -> bool {
+    others.iter().all(|theirs| 1.5 * apart(ink, body) < apart(ink, *theirs))
 }
 
 /// The light that falls on a spider from outside.
@@ -145,6 +164,8 @@ pub struct Outside {
     /// The middle of the spider, and its color.
     middle: Vec2,
     body: Ink,
+    /// Who it mustn't be mistaken for.
+    others: Vec<Ink>,
     lamps: Vec<Lamp>,
 }
 
@@ -157,8 +178,8 @@ struct Lamp {
 }
 
 impl Outside {
-    pub fn new(middle: Vec2, body: Ink) -> Outside {
-        Outside { middle, body, lamps: Vec::new() }
+    pub fn new(middle: Vec2, body: Ink, others: Vec<Ink>) -> Outside {
+        Outside { middle, body, others, lamps: Vec::new() }
     }
 
     /// `strong` goes from 0 to 1: how much of the light gets here.
@@ -175,7 +196,9 @@ impl Outside {
         };
         // As much as this player can take without looking like somebody else: orange in
         // blue light could soon be pink.
-        let much = [0.7, 0.5, 0.35, 0.2].into_iter().find(|much| keeps(self.body, mixed(*much)));
+        let much = [0.7, 0.5, 0.35, 0.2]
+            .into_iter()
+            .find(|much| keeps(self.body, mixed(*much), &self.others));
         let ink = mixed(much.unwrap_or(0.0)).pure();
         // Right on top of the spider it comes from everywhere.
         let way = (lamp - self.middle) / lamp.distance(self.middle).max(0.4);
@@ -196,8 +219,12 @@ impl Outside {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{SWORDS, colors};
+    use crate::draw::SWORDS;
+    use crate::looks::Looks;
     use crate::paint::tame;
+
+    /// Every color there is.
+    const ALL: [usize; PLAYERS.len()] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
     fn seen(Ink(red, green, blue, _): Ink) -> f32 {
         0.21 * red + 0.72 * green + 0.07 * blue
@@ -205,14 +232,12 @@ mod tests {
 
     #[test]
     fn a_hot_head_still_has_the_color_of_its_player() {
-        // The four seats of a match.
-        for (i, (name, body)) in PLAYERS[..4].iter().enumerate() {
+        for (i, (name, body)) in PLAYERS.iter().enumerate() {
             for out in [0.0, 0.5, 1.0] {
                 let ink = head_ink(*body, out);
-                for (j, (other, theirs)) in PLAYERS[..4].iter().enumerate().filter(|(j, _)| *j != i)
-                {
-                    let (own, wrong) = (apart(ink, *body), apart(ink, *theirs));
-                    assert!(own < wrong, "{name} at {out}: {own}, {other} ({j}): {wrong}");
+                for theirs in neighbors(i, &ALL) {
+                    let (own, wrong) = (apart(ink, *body), apart(ink, theirs));
+                    assert!(own < wrong, "{name} at {out}: {own}, {theirs:?}: {wrong}");
                 }
             }
         }
@@ -220,8 +245,8 @@ mod tests {
 
     #[test]
     fn light_gets_darker_down_a_leg_and_burns_at_its_end() {
-        for player in 0..4 {
-            let skin = Skin::new(colors(player), 1.0, Outside::default());
+        for player in 0..PLAYERS.len() {
+            let skin = Skin::new(Looks::default().colors(player), 1.0, Outside::default());
             let heart = seen(skin.head(0.0, Vec2::ZERO));
             let leg = [0.0, KNEE_AT, 1.0].map(|share| seen(skin.leg(share, Vec2::ZERO)));
             assert!(heart > leg[0] && leg[0] > leg[1] && leg[1] > leg[2], "{heart} {leg:?}");
@@ -234,11 +259,10 @@ mod tests {
     /// blows up.
     #[test]
     fn nobody_looks_like_somebody_else_in_any_light() {
-        let lamps =
-            SWORDS.iter().map(|(_, ink)| *ink).chain(PLAYERS[..4].iter().map(|(_, ink)| *ink));
+        let lamps = SWORDS.iter().map(|(_, ink)| *ink).chain(PLAYERS.iter().map(|(_, ink)| *ink));
         for lamp in lamps.chain([crate::lava::GLOW]) {
-            for (name, body) in &PLAYERS[..4] {
-                let mut outside = Outside::new(Vec2::ZERO, *body);
+            for (i, (name, body)) in PLAYERS.iter().enumerate() {
+                let mut outside = Outside::new(Vec2::ZERO, *body, neighbors(i, &ALL));
                 outside.add(Vec2::X, lamp, 1.0);
                 let deep = body.deep().bright(ANKLE).pure();
                 for ink in [body.pure(), deep] {
@@ -249,8 +273,7 @@ mod tests {
                         Ink(red, green, blue, 1.0)
                     };
                     let to = |other: Ink| apart(seen(lit), seen(other.pure()));
-                    let others = PLAYERS[..4].iter().filter(|(other, _)| other != name);
-                    let nearest = others.map(|(_, other)| to(*other)).fold(f32::MAX, f32::min);
+                    let nearest = neighbors(i, &ALL).into_iter().map(to).fold(f32::MAX, f32::min);
                     assert!(to(*body) < nearest, "{name} in {lamp:?}: {} {nearest}", to(*body));
                 }
             }
@@ -259,8 +282,9 @@ mod tests {
 
     #[test]
     fn light_from_outside_fades_softly_across_a_spider() {
-        let mut outside = Outside::new(Vec2::ZERO, colors(2).body);
-        let ink = colors(2).body.pure();
+        let pink = Looks::default().colors(2).body;
+        let mut outside = Outside::new(Vec2::ZERO, pink, neighbors(2, &[]));
+        let ink = pink.pure();
         assert_eq!(outside.on(ink, Vec2::X, 1.0), ink);
         // A green blade on its right.
         outside.add(Vec2::X * 1.5, Ink(0.0, 1.0, 0.1, 1.0), 0.5);

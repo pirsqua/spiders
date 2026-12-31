@@ -256,7 +256,7 @@ mod tests {
         let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../data");
         let data = crate::data::read(data.as_ref()).unwrap();
         for (players, seed) in [(2, 1), (2, 6), (3, 7), (4, 5)] {
-            let setup = vec![PlayerSetup { spider: "basic".into() }; players];
+            let setup = vec![PlayerSetup::new("basic"); players];
             let config = MatchConfig {
                 seed,
                 mode: Mode::Versus,

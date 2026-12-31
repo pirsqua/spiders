@@ -4,7 +4,7 @@
 use crate::controls::{MOST_PLAYERS, Seats};
 use crate::lettering::{Motif, Painted};
 use crate::menu::Screen;
-use crate::shown::{Shown, name_and_color};
+use crate::shown::Shown;
 use crate::{Clock, Options, Session};
 use bevy::prelude::*;
 use sim::Phase;
@@ -69,7 +69,7 @@ pub fn show(
         Shown::Replay(_) | Shown::Again(..) => false,
     };
     let shows = people_play && !options.demo && strength > 0.0;
-    let lens = &session.stage.lens;
+    let (lens, looks) = (&session.stage.lens, shown.looks());
     for (Tag(player), mut painted, mut shown_as, mut node, mut visibility) in &mut tags {
         let spider = view.players.get(*player).and_then(|it| view.spiders.get(it.spider?));
         let Some(spider) = spider.filter(|spider| shows && !spider.limp) else {
@@ -79,7 +79,7 @@ pub fn show(
         visibility.set_if_neq(Visibility::Inherited);
         let words = name(shown, &seats, *player);
         painted.set_if_neq(Painted::new(Motif::Rimmed(words), 0.0, HIGH));
-        shown_as.color = name_and_color(*player).1.with_alpha(strength);
+        shown_as.color = looks.ink(*player).with_alpha(strength);
         let at = Vec2::from(spider.at.to_array()) - Vec2::Y * BELOW;
         let place = (at - lens.center - lens.shaken().0) / lens.size() * 100.0;
         node.left = percent(place.x + 50.0);

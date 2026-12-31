@@ -4,13 +4,13 @@
 use crate::clarity::Mark;
 use crate::effects::Effects;
 use crate::girders;
-use crate::glow::Outside;
+use crate::glow::{Outside, neighbors};
 use crate::haze::Haze;
-use crate::heads::head_of;
 use crate::lamps::Lamp;
 use crate::lava::{BLAZE, GLOW, Lava};
 use crate::lens::{Lens, Spot};
 use crate::light::Light;
+use crate::looks::Looks;
 use crate::paint::{Ink, Painter, towards};
 use crate::ready::{Charge, paint_next_web};
 use crate::scenery::scenery;
@@ -26,8 +26,9 @@ const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 /// The light of steel on steel.
 const HOT: Ink = Ink::hex(0xffbc60);
 
-/// Name and color of each player's spider, in player order.
-pub const PLAYERS: [(&str, Ink); 8] = [
+/// Name and color of everything a spider can be, in the same order as in
+/// `harness/src/looks.rs`. Whoever doesn't pick one gets the color of their seat.
+pub const PLAYERS: [(&str, Ink); 9] = [
     ("Orange", Ink::hex(0xff8a14)),
     ("Cyan", Ink::hex(0x14e0ff)),
     ("Pink", Ink::hex(0xff2e93)),
@@ -36,12 +37,12 @@ pub const PLAYERS: [(&str, Ink); 8] = [
     ("Red", Ink::hex(0xff3030)),
     ("Violet", Ink::hex(0xb04dff)),
     ("Gold", Ink::hex(0xffd84d)),
+    ("Mint", Ink::hex(0x14ffb4)),
 ];
 
-/// The color of their blades and of the ends of their legs. It's far from the
-/// color of the body, no two of the first four look alike, and none of those
-/// four looks like somebody else's body.
-const BLADES: [Ink; 8] = [
+/// The second color that goes with each of them, for the big words and the fireworks.
+/// It's far from the first one, and no two of the first four look alike.
+pub const BLADES: [Ink; 9] = [
     Ink::hex(0x2f62ff),
     Ink::hex(0xffdf20),
     Ink::hex(0x12ffa0),
@@ -50,12 +51,8 @@ const BLADES: [Ink; 8] = [
     Ink::hex(0x7fe9ff),
     Ink::hex(0xc8ff30),
     Ink::hex(0xff40d0),
+    Ink::hex(0xff5a3c),
 ];
-
-pub fn colors(player: usize) -> Colors {
-    let i = player % PLAYERS.len();
-    Colors { body: PLAYERS[i].1, blade: BLADES[i] }
-}
 
 /// The color of each kind of sword, by its name in the feel file. The blade, its
 /// light and the ends of the legs show which sword somebody holds, and the body
@@ -69,9 +66,9 @@ pub fn sword_ink(name: &str) -> Ink {
 }
 
 /// A fighter's colors: the body is the player's, the rest is the sword's.
-fn fighter_colors(swords: &[Ink], player: usize) -> Colors {
+fn fighter_colors(looks: &Looks, swords: &[Ink], player: usize) -> Colors {
     let blade = swords.get(player).copied().unwrap_or(SWORDS[1].1);
-    Colors { body: colors(player).body, blade }
+    Colors { body: looks.colors(player).body, blade }
 }
 
 /// How long a fresh web trembles, in seconds. Then it's as straight as a ruler,
@@ -121,8 +118,8 @@ pub struct Scene<'a> {
     pub map: &'a sim::Map,
     /// Where the players on this screen would shoot a web right now.
     pub next_webs: &'a [Option<Vec2>],
-    /// The heads that players picked, as places in `HEADS`.
-    pub heads: &'a [usize],
+    /// Everybody's color and head.
+    pub looks: &'a Looks,
     /// The sword of each player, by its name in the feel file, like `Sim::swords`.
     pub swords: &'a [String],
     /// Big words on the screen, and their color.
@@ -173,10 +170,13 @@ pub struct Stage {
     covered_for: f32,
     /// The color of each player's sword.
     swords: Vec<Ink>,
+    looks: Looks,
 }
 
 impl Stage {
-    pub fn react(&mut self, events: &[Event], view: &View) {
+    /// `looks` is the look of everybody in this match.
+    pub fn react(&mut self, events: &[Event], view: &View, looks: Looks) {
+        self.looks = looks;
         for event in events {
             self.react_to(event.kind, view);
         }
@@ -189,7 +189,7 @@ impl Stage {
         self.memories.clear();
         // Half a second of standing still, so that every leg finds its place.
         for _ in 0..30 {
-            self.remember(view, &[], 1.0 / 60.0);
+            self.remember(view, 1.0 / 60.0);
         }
         for (memory, spider) in self.memories.iter_mut().zip(&view.spiders) {
             memory.broken = spider.limp;
@@ -239,8 +239,8 @@ impl Stage {
 
     fn react_to(&mut self, event: EventKind, view: &View) {
         let effects = &mut self.effects;
-        let swords = self.swords.clone();
-        let colors_of = |spider: usize| fighter_colors(&swords, owner(view, spider));
+        let (looks, swords) = (self.looks.clone(), self.swords.clone());
+        let colors_of = |spider: usize| fighter_colors(&looks, &swords, owner(view, spider));
         // A little dust from where the feet push off.
         let dust = |spider: &SpiderView, ink: Ink, count: u32, speed: f32| {
             let (at, out) = spider.grip.unwrap_or((spider.at, Vec2::Y));
@@ -375,11 +375,11 @@ impl Stage {
                     effects.explosion(spider.at, colors_of(i), way, &legs, haze, lens);
                 }
             }
-            EventKind::MatchOver { winner } => effects.fireworks(colors(winner)),
+            EventKind::MatchOver { winner } => effects.fireworks(looks.colors(winner)),
             EventKind::RoundOver { winner: Some(player) } => {
                 let spider = view.players.get(player).and_then(|player| player.spider);
                 if let Some(spider) = spider.and_then(|i| view.spiders.get(i)) {
-                    let colors = colors(player);
+                    let colors = looks.colors(player);
                     effects.embers(spider.at, colors.body, 24);
                     effects.flash(spider.at, colors.body.bright(1.6), 10.0, 1.2);
                 }
@@ -394,7 +394,8 @@ impl Stage {
             self.new_map(scene.solids, room, scene.map);
         }
         self.swords = scene.swords.iter().map(|name| sword_ink(name)).collect();
-        self.remember(view, scene.heads, seconds);
+        self.looks.clone_from(scene.looks);
+        self.remember(view, seconds);
         self.stir(view, seconds);
         self.lava.update(seconds);
         self.sizzle(view, seconds);
@@ -423,7 +424,7 @@ impl Stage {
         self.effects.paint_behind(&mut painter);
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories[i].broken {
-                let colors = fighter_colors(&self.swords, owner(view, i));
+                let colors = fighter_colors(&self.looks, &self.swords, owner(view, i));
                 self.memories[i].body.paint_down(&mut painter, spider, colors);
             }
         }
@@ -543,24 +544,24 @@ impl Stage {
         }
         // Everything soft first, so that nobody's glow lies on somebody else.
         for (player, spider, memory) in fighters() {
-            let colors = fighter_colors(&self.swords, player);
+            let colors = fighter_colors(&self.looks, &self.swords, player);
             memory.body.paint_glow(painter, spider, colors, memory.power);
             self.paint_web(painter, spider, memory, colors);
             memory.charge.paint_arrows(painter, spider, colors.blade);
         }
         for (player, spider, memory) in fighters() {
-            let Colors { body, blade } = fighter_colors(&self.swords, player);
+            let Colors { body, blade } = fighter_colors(&self.looks, &self.swords, player);
             // Lava makes them glow, and the body keeps enough of its own color.
             let body = body.mix(BLAZE.bright(1.5), 0.55 * spider.heat);
             // A flash makes the needles paler, but not the head.
             let flash = self.effects.falling_on(spider.at, &self.walls).map(|(_, strong)| strong);
             let blade = blade.mix(WHITE, 0.4 * flash.sum::<f32>().min(1.0));
-            let outside = self.outside(view, spider, body);
+            let outside = self.outside(view, spider, player, body);
             memory.body.paint(painter, spider, Colors { body, blade }, outside);
         }
         for (player, spider, _) in fighters().filter(|(_, spider, _)| !spider.limp) {
             let Some(direction) = scene.next_webs.get(player).copied().flatten() else { continue };
-            let ink = colors(player).body;
+            let ink = self.looks.colors(player).body;
             // While it charges, the arrowheads take the place of the dots.
             let dots = if spider.blade.charge > 0.0 { 0 } else { 4 };
             for step in 0..dots {
@@ -577,8 +578,9 @@ impl Stage {
 
     /// The lights near a spider that color it a little: swords, blows, explosions and
     /// lava, as far as no wall is in between.
-    fn outside(&self, view: &View, spider: &SpiderView, body: Ink) -> Outside {
-        let mut outside = Outside::new(spider.at, body);
+    fn outside(&self, view: &View, spider: &SpiderView, player: usize, body: Ink) -> Outside {
+        let others = neighbors(self.looks.color(player), &self.looks.others(player));
+        let mut outside = Outside::new(spider.at, body, others);
         let mut add = |lamp: Vec2, ink: Ink, reach: f32, strong: f32| {
             let apart = lamp - spider.at;
             let far = apart.length();
@@ -598,7 +600,7 @@ impl Stage {
             // Your own is always there, so it only shows when you swing it.
             let is_own = other.at == spider.at;
             let strong = if is_own { 0.04 + 0.22 * memory.power } else { 0.6 + 0.2 * memory.power };
-            let ink = fighter_colors(&self.swords, owner(view, i)).blade;
+            let ink = fighter_colors(&self.looks, &self.swords, owner(view, i)).blade;
             add(lamp, ink, 3.2, strong);
         }
         if let Some(lamp) = self.lava.nearest(spider.at) {
@@ -635,7 +637,7 @@ impl Stage {
         self.map_version += 1;
     }
 
-    fn remember(&mut self, view: &View, heads: &[usize], seconds: f32) {
+    fn remember(&mut self, view: &View, seconds: f32) {
         self.memories.truncate(view.spiders.len());
         for (i, spider) in view.spiders.iter().enumerate() {
             if self.memories.len() <= i {
@@ -653,11 +655,11 @@ impl Stage {
                 });
             }
             let memory = &mut self.memories[i];
-            memory.body.head = head_of(heads, owner(view, i));
+            memory.body.head = self.looks.head(owner(view, i));
             // Online, a knockout can turn out not to have happened.
             memory.broken &= spider.limp;
             if let (Some(anchor), None) = (memory.web, spider.web) {
-                let ink = colors(owner(view, i)).body.mix(WHITE, 0.45).bright(1.8);
+                let ink = self.looks.colors(owner(view, i)).body.mix(WHITE, 0.45).bright(1.8);
                 self.effects.loose_web(spider.at, anchor, ink);
             }
             memory.web_age = if memory.web == spider.web { memory.web_age + seconds } else { 0.0 };
@@ -733,7 +735,7 @@ impl Stage {
         }
         self.effects.sparks.shine(painter);
         for (i, spider) in view.spiders.iter().enumerate() {
-            let colors = fighter_colors(&self.swords, owner(view, i));
+            let colors = fighter_colors(&self.looks, &self.swords, owner(view, i));
             let body = colors.body;
             if spider.limp {
                 Light { at: spider.at, ink: body.bright(0.10), reach: 2.5 }.paint(
@@ -839,7 +841,7 @@ impl Stage {
             .map(|(i, player)| {
                 let spider = player.spider.and_then(|i| scene.view.spiders.get(i));
                 let standing = spider.is_some_and(|spider| !spider.limp);
-                Score { ink: colors(i).body, wins: player.wins, standing }
+                Score { ink: self.looks.colors(i).body, wins: player.wins, standing }
             })
             .collect();
         let (top, size) = top(&self.lens);
@@ -952,8 +954,8 @@ mod tests {
                     .collect();
                 sim.step(&inputs);
                 let view = sim.view();
-                stage.react(sim.events(), &view);
-                stage.remember(&view, &[], 1.0 / 60.0);
+                stage.react(sim.events(), &view, Looks::default());
+                stage.remember(&view, 1.0 / 60.0);
                 stage.look(&view, room, aspect, 1.0 / 60.0, &data.camera);
 
                 let (shaken, turned) = stage.lens.shaken();
@@ -994,9 +996,17 @@ mod tests {
                 let inputs: Vec<_> = bots.map(|(i, bot)| bot.next(&view, &solids, i)).collect();
                 sim.step(&inputs);
                 let view = sim.view();
-                stage.react(sim.events(), &view);
+                stage.react(sim.events(), &view, Looks::default());
                 let start = std::time::Instant::now();
-                stage.paint(&scene(&view, &solids, room, sim.map(), "", 16.0 / 9.0, &data));
+                stage.paint(&scene(
+                    &view,
+                    &solids,
+                    room,
+                    sim.map(),
+                    ("", &Looks::default()),
+                    16.0 / 9.0,
+                    &data,
+                ));
                 times.push(start.elapsed().as_secs_f32() * 1000.0);
             }
             times.sort_by(f32::total_cmp);
@@ -1032,7 +1042,7 @@ mod tests {
                     let inputs: Vec<_> = bots.map(|(i, bot)| bot.next(&view, &solids, i)).collect();
                     sim.step(&inputs);
                     let view = sim.view();
-                    stage.remember(&view, &[], 1.0 / 60.0);
+                    stage.remember(&view, 1.0 / 60.0);
                     let before = stage.lens.wide;
                     stage.look(&view, room, 16.0 / 9.0, 1.0 / 60.0, &data.camera);
                     if view.phase == Phase::Fight {
@@ -1085,8 +1095,8 @@ mod tests {
     #[test]
     fn a_stage_without_words_leaves_the_real_one_alone() {
         let (mut stage, view) = stage();
-        stage.sign.update("Orange wins", colors(0), Entrance::default(), 0.0);
-        stage.effects.fireworks(colors(0));
+        stage.sign.update("Orange wins", Looks::default().colors(0), Entrance::default(), 0.0);
+        stage.effects.fireworks(Looks::default().colors(0));
         let mut other = stage.without_words();
         assert!(stage.sign.stands_at().is_some() && other.sign.is_new("Orange wins"));
         let data = DataFolder::find().unwrap().read().unwrap();
@@ -1158,8 +1168,8 @@ mod tests {
             }
             sim.step(&inputs);
             let view = sim.view();
-            stage.react(sim.events(), &view);
-            stage.remember(&view, &[], 1.0 / 60.0);
+            stage.react(sim.events(), &view, Looks::default());
+            stage.remember(&view, 1.0 / 60.0);
             stage.look(&view, room, aspect, 1.0 / 60.0, &data.camera);
             let (words, winner) = match view.phase {
                 Phase::RoundOver { frames_left: 0..=crate::LEAVE_EARLY, .. } => ("", None),
@@ -1168,7 +1178,15 @@ mod tests {
                 _ => ("", None),
             };
             let was_new = stage.sign.is_new(words);
-            stage.announce(&scene(&view, &solids, room, sim.map(), words, aspect, &data));
+            stage.announce(&scene(
+                &view,
+                &solids,
+                room,
+                sim.map(),
+                (words, &Looks::default()),
+                aspect,
+                &data,
+            ));
             count[3] += was_new as u32;
             let spider = winner.and_then(|winner| view.players[winner].spider);
             let Some(spider) = spider.map(|i| &view.spiders[i]) else { continue };
@@ -1251,15 +1269,16 @@ mod tests {
                         }
                         let walls = Walls::new(&solids, room);
                         let mut stage = Stage { walls, ..Stage::default() };
+                        let looks = Looks::default();
                         for picture in 0..150 {
-                            stage.remember(&view, &[], 1.0 / 60.0);
+                            stage.remember(&view, 1.0 / 60.0);
                             stage.look(&view, room, aspect, 1.0 / 60.0, &data.camera);
                             stage.announce(&scene(
                                 &view,
                                 &solids,
                                 room,
                                 sim.map(),
-                                words,
+                                (words, &looks),
                                 aspect,
                                 &data,
                             ));
@@ -1281,7 +1300,7 @@ mod tests {
         solids: &'a [SolidView],
         room: Vec2,
         map: &'a sim::Map,
-        words: &'a str,
+        (words, looks): (&'a str, &'a Looks),
         aspect: f32,
         data: &'a sim::GameData,
     ) -> Scene<'a> {
@@ -1291,9 +1310,9 @@ mod tests {
             room,
             map,
             next_webs: &[],
-            heads: &[],
+            looks,
             swords: &[],
-            words: (words, colors(0)),
+            words: (words, looks.colors(0)),
             needed: 5,
             has_names: false,
             aspect,

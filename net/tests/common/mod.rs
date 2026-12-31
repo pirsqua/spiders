@@ -45,7 +45,7 @@ pub fn address(machine: usize) -> SocketAddr {
 }
 
 pub fn me(name: &str, players: usize) -> Me {
-    let player = PlayerSetup { spider: "basic".into() };
+    let player = PlayerSetup::new("basic");
     Me { name: name.into(), build: BUILD.into(), players: vec![player; players] }
 }
 
@@ -55,7 +55,7 @@ pub fn me_with(name: &str, spiders: &[&str]) -> Me {
 }
 
 pub fn holding(spiders: &[&str]) -> Vec<PlayerSetup> {
-    spiders.iter().map(|spider| PlayerSetup { spider: spider.to_string() }).collect()
+    spiders.iter().map(|spider| PlayerSetup::new(*spider)).collect()
 }
 
 /// The real feel file and all three swords, and a small map just for tests.

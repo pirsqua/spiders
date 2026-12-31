@@ -28,7 +28,7 @@ pub fn data(map: &str, changes: &str) -> GameData {
 }
 
 pub fn config(map: &str, players: usize, seed: u64) -> MatchConfig {
-    let player = PlayerSetup { spider: "basic".into() };
+    let player = PlayerSetup::new("basic");
     let players = vec![player; players];
     MatchConfig { seed, mode: Mode::Versus, map: map.into(), players, modifiers: Vec::new() }
 }

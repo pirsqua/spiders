@@ -5,6 +5,7 @@
 use crate::address::{self, Address, Own};
 use crate::controls::MOST_PLAYERS;
 use crate::game::blend;
+use crate::looks::Looks;
 use crate::picks::Picks;
 use crate::recording::{self, Recording};
 use net::packet::{Difference, Problem};
@@ -44,7 +45,7 @@ pub struct Plan {
     pub name: String,
     /// How many play on this computer.
     pub players: usize,
-    /// Their swords. The map only counts from the one who opens the match.
+    /// Their swords and looks. The map only counts from the one who opens the match.
     pub picks: Picks,
     /// Only the opener's counts.
     pub seed: u64,
@@ -160,6 +161,19 @@ impl Online {
             game.set_map(picks.map.clone());
             game.set_modifiers(picks.modifiers.clone());
         }
+    }
+
+    /// What everybody in the lobby or in the match looks like, and the first player on
+    /// this computer. Nothing before the opener has answered.
+    pub fn looks(&self) -> Option<(Looks, usize)> {
+        if let Some(session) = self.session() {
+            let looks = Looks::of(&session.sim().config().players);
+            return Some((looks, session.my_players().start));
+        }
+        let Now::Lobby(Lobby { machines, you, .. }) = self.now() else { return None };
+        let players = || machines.iter().flat_map(|machine| &machine.players);
+        let first = machines.iter().take(you).map(|machine| machine.players.len()).sum();
+        (you < machines.len()).then(|| (Looks::new(players().map(|it| &it.look)), first))
     }
 
     fn me(&self) -> Me {

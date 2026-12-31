@@ -2,6 +2,7 @@
 //! keyboard, or a gamepad with what's on its own buttons. `look.rs` draws them.
 
 use crate::controls::{Device, Seats};
+use crate::looks::Looks;
 use crate::menu::{Ahead, Goal, Item, Menu, Screen};
 use bevy::prelude::*;
 
@@ -165,9 +166,9 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
         }
         Screen::Leave => vec![choose, ok("go"), back("keep playing")],
         Screen::Lobby(Goal::Join) if menu.lit().is_none() => {
-            vec![change_picks(tool, "other sword"), back("leave")]
+            vec![change_picks(tool, "change"), other_pick(tool), back("leave")]
         }
-        Screen::Lobby(_) => vec![choose, ok("go"), back("leave")],
+        Screen::Lobby(_) => vec![choose, ok("go"), other_pick(tool), back("leave")],
         Screen::Over(_) => vec![choose, ok("go"), back("menu")],
     }
 }
@@ -176,6 +177,12 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
 pub fn change_picks(tool: Tool, what: &str) -> Hint {
     let turn = if tool.is_gamepad() { Button::Stick("L") } else { Button::Key("Arrows") };
     hint([turn], what)
+}
+
+/// In a lobby, up and down are for the buttons. So this one goes from the head to the
+/// color and to the sword.
+fn other_pick(tool: Tool) -> Hint {
+    hint([tool.either("X", "X")], "head, color or sword")
 }
 
 /// How somebody who isn't playing yet gets in. There's only one keyboard, so once
@@ -239,13 +246,19 @@ pub fn clicks() -> Vec<Hint> {
 
 /// Under a match on this computer. The buttons only show until everyone has had
 /// a round to learn them.
-pub fn in_match(seats: &Seats, tools: &[Tool], players: usize, is_first_round: bool) -> Vec<Hint> {
+pub fn in_match(
+    seats: &Seats,
+    tools: &[Tool],
+    players: usize,
+    is_first_round: bool,
+    looks: &Looks,
+) -> Vec<Hint> {
     let mut hints = if is_first_round { controls(tools) } else { Vec::new() };
     // Everybody finds that one, and there's more room without it.
     hints.retain(|hint| hint.does != "pause");
     let playing = seats.devices.len();
     if playing < players {
-        let color = crate::shown::name_and_color(playing).0;
+        let color = looks.name(playing);
         hints.push(join(Tool::Xbox, seats, format!("join as {color}")));
     }
     hints
@@ -263,7 +276,7 @@ pub fn tools(seats: &Seats, pads: &Query<&Gamepad>) -> Vec<Tool> {
 /// When a match on this computer is won.
 pub fn after_match(tool: Tool) -> Vec<Hint> {
     let again = hint([tool.either("Enter", "Start")], "again");
-    vec![again, hint([tool.either("Esc", "B")], "swords and map")]
+    vec![again, hint([tool.either("Esc", "B")], "picks and map")]
 }
 
 /// While the last knockout comes once more. Any other button does it too.
@@ -322,7 +335,7 @@ mod tests {
         seats.take(Device::Gamepad(Entity::PLACEHOLDER));
         let first = |tool| (Button::Round(Tool::button(tool, "A")), [tool]);
         for (a, tools) in [Tool::Xbox, Tool::PlayStation, Tool::Nintendo].map(first) {
-            for hints in [controls(&tools), in_match(&seats, &tools, 2, true)] {
+            for hints in [controls(&tools), in_match(&seats, &tools, 2, true, &Looks::default())] {
                 assert_eq!((hints[1].does.as_str(), hints[1].buttons[0]), ("jump", a));
             }
         }

@@ -320,7 +320,7 @@ mod tests {
 
     fn fight(frames: usize, mut then: impl FnMut(&Sim)) {
         let data = data::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data"))).unwrap();
-        let player = |sword: &&str| PlayerSetup { spider: data::spider_with(sword) };
+        let player = |sword: &&str| PlayerSetup::new(data::spider_with(sword));
         let players = ["short", "regular", "long"].iter().map(player).collect();
         let (mode, map, modifiers) = (Mode::Versus, data::MAP.into(), Vec::new());
         let config = MatchConfig { seed: 7, mode, map, players, modifiers };

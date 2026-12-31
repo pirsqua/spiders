@@ -33,8 +33,10 @@ After that it starts in a few seconds.
 The menu works with a gamepad, the arrow keys and Enter, or the mouse. Pick **Play
 here**, then everyone who plays presses A, or Space on the keyboard, and gets a color.
 
-Everyone picks a sword with their own stick or arrows: left and right for the next
-one, up and down to change the head instead.
+Everyone picks a head, a color and a sword with their own stick or arrows: left and
+right for the next one, up and down to go from one to the other. All nine colors are
+there from the start. Colors that others have, or that look too much like theirs, are
+only an outline, so nobody gets mistaken for somebody else.
 
 | Sword | Color | Length | Good at |
 |---|---|---|---|
@@ -43,8 +45,8 @@ one, up and down to change the head instead.
 | Extra long | red | 6 m | reaches furthest, but it's heavy |
 
 One more press leads to the maps, and another one starts the match. Alone, you get a
-second spider that stands still, to practice on. The game remembers the map and the
-swords, and **Swords and map** in the pause menu, or B after a match, leads back to
+second spider that stands still, to practice on. The game remembers the map,
+the swords and the looks, and **Picks and map** in the pause menu, or B after a match, leads back to
 them with the same players.
 
 | | Keyboard and mouse | Gamepad |
@@ -84,12 +86,14 @@ For 2 to 4 players. Everyone needs the same version of the game and the same
 `data` folder.
 
 1. One of you picks **Open an online match**. After the name, everyone at that
-   computer presses A on a gamepad, or Space.
+   computer presses A on a gamepad, or Space, and picks a look and a sword.
 2. The lobby then shows an address. Tell it to the others.
 3. The others pick **Join an online match**, type the address and press Space or A
    as well. The game remembers the address for the next time.
-4. In the lobby, everyone sees everybody's sword and the map. Left and right change
-   your own sword until the match starts, and the one who opened it picks the map.
+4. In the lobby, everyone sees everybody's look and sword, and the map. Left and right
+   change your own until the match starts, and X goes from the head to the color and to
+   the sword. If two want the same color, the one further in front has it. The one who
+   opened the match picks the map.
 5. When everyone is in the list, the one who opened the match starts it.
 
 After a match, everyone comes back to the same lobby. Start or Esc asks whether you

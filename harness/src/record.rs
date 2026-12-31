@@ -44,7 +44,7 @@ fn read_options(words: &[String]) -> Result<Options, String> {
 fn record(options: &Options) -> Result<(Vec<u8>, u32), String> {
     let Options { players, seconds, seed, .. } = *options;
     let data = data::read(Path::new(&options.data))?;
-    let setup = PlayerSetup { spider: "basic".into() };
+    let setup = PlayerSetup::new("basic");
     let players_setup = vec![setup; players];
     let config = MatchConfig {
         seed,

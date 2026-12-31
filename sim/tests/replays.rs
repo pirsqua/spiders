@@ -5,7 +5,7 @@ mod common;
 
 use common::{Bot, bots, config, data, next_inputs};
 use sim::{About, Difference, EventKind, GameData, MOST_REPLAY_BYTES, Origin, Playback, Recorder};
-use sim::{Replay, Sim};
+use sim::{Level, Look, ModifierPick, PlayerSetup, Replay, Sim};
 
 const EMPTY_MAP: &str = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
 
@@ -227,6 +227,39 @@ fn a_replay_from_before_the_small_map_changed_plays_to_the_same_end() {
     assert_eq!(playback.sim().config().map, "first");
     assert_eq!(playback.replay().frames(), 2315);
     playback.verify().unwrap();
+}
+
+/// Format 2 had modifiers, but nobody could pick a color or a head yet. So everybody
+/// looks like their seat did, and the match is the same.
+#[test]
+fn a_replay_from_before_anybody_picked_a_look_plays_to_the_same_end() {
+    let bytes = include_bytes!("fixtures/before_looks.replay");
+    let mut playback = Playback::new(Replay::from_bytes(bytes).unwrap()).unwrap();
+    let config = playback.sim().config();
+    let live_wire = ModifierPick { modifier: "live_wire".into(), level: Level::Strong };
+    assert_eq!(config.modifiers, [live_wire]);
+    assert_eq!(config.players, ["long", "short"].map(PlayerSetup::new));
+    assert_eq!(playback.replay().frames(), 400);
+    playback.verify().unwrap();
+}
+
+/// What people look like is in the replay, and changes nothing else.
+#[test]
+fn a_look_is_kept_and_changes_nothing() {
+    let data = data(EMPTY_MAP, "");
+    let plain = config("first", 2, 7);
+    let mut picked = plain.clone();
+    picked.players[1].look = Look { color: "violet".into(), head: "skull".into() };
+    let mut sims = [&plain, &picked].map(|config| Sim::new(config, &data).unwrap());
+    let mut recorder = Recorder::new(about(2), &picked, &data).unwrap();
+    for _ in 0..120 {
+        sims.iter_mut().for_each(|sim| sim.step(&[]));
+        assert_eq!(sims[0].hash(), sims[1].hash());
+        recorder.add(&[], sims[1].hash());
+    }
+    recorder.finish();
+    let replay = Replay::from_bytes(&recorder.take()).unwrap();
+    assert_eq!(*replay.config(), picked);
 }
 
 /// All computers in an online match stop recording in the same frame, although

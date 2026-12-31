@@ -24,7 +24,7 @@ fn data() -> GameData {
 
 /// The parts of a short match, with one reload.
 fn parts() -> Vec<Part> {
-    let players = vec![PlayerSetup { spider: "basic".into() }; 2];
+    let players = vec![PlayerSetup::new("basic"); 2];
     let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
     let config = MatchConfig { seed: 3, mode, map, players, modifiers };
     let names = vec!["Ann".into(), "Bo".into()];
@@ -93,7 +93,7 @@ fn big_claims_are_an_error() {
         },
         &|part| {
             if let Part::Start(start) = part {
-                let nobody = PlayerSetup { spider: "".into() };
+                let nobody = PlayerSetup::new("");
                 start.config.players = vec![nobody; 100_000];
                 start.about.names = vec!["".into(); 100_000];
             }

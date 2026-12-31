@@ -4,7 +4,7 @@
 
 use super::About;
 use crate::data::DataFiles;
-use crate::{MatchConfig, Mode, PlayerSetup, hash};
+use crate::{MatchConfig, Mode, ModifierPick, PlayerSetup, hash};
 use alloc::string::String;
 use alloc::vec::Vec;
 use serde::de::DeserializeOwned;
@@ -51,38 +51,51 @@ pub struct End {
     pub winner: Option<usize>,
 }
 
-/// How the first part looked in format 1, before there were modifiers. Everything
-/// after it is the same as today.
+/// How the first part looked in an older format, with the match setup from back then.
+/// Everything after it is the same as today.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
-pub enum FirstStart {
-    Start(StartBefore),
+pub enum StartBefore<C> {
+    Start { about: About, config: C, files: DataFiles, trial: u64 },
 }
 
+/// The match setup in format 1, before there were modifiers.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
-pub struct StartBefore {
-    pub about: About,
-    pub config: ConfigBefore,
-    pub files: DataFiles,
-    pub trial: u64,
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
-pub struct ConfigBefore {
+pub struct FirstConfig {
     pub seed: u64,
     pub mode: Mode,
     pub map: String,
-    pub players: Vec<PlayerSetup>,
+    pub players: Vec<PlayerBefore>,
 }
 
-impl From<FirstStart> for Part {
-    fn from(FirstStart::Start(start): FirstStart) -> Part {
-        let StartBefore { about, config, files, trial } = start;
-        let ConfigBefore { seed, mode, map, players } = config;
-        let config = MatchConfig { seed, mode, map, players, modifiers: Vec::new() };
-        Part::Start(Start { about, config, files, trial })
+/// And in format 2, before anybody picked how they look.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct SecondConfig {
+    pub seed: u64,
+    pub mode: Mode,
+    pub map: String,
+    pub players: Vec<PlayerBefore>,
+    pub modifiers: Vec<ModifierPick>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct PlayerBefore {
+    pub spider: String,
+}
+
+impl From<FirstConfig> for MatchConfig {
+    fn from(FirstConfig { seed, mode, map, players }: FirstConfig) -> Self {
+        SecondConfig { seed, mode, map, players, modifiers: Vec::new() }.into()
+    }
+}
+
+impl From<SecondConfig> for MatchConfig {
+    fn from(SecondConfig { seed, mode, map, players, modifiers }: SecondConfig) -> Self {
+        let players = players.into_iter().map(|player| PlayerSetup::new(player.spider)).collect();
+        MatchConfig { seed, mode, map, players, modifiers }
     }
 }
 
@@ -111,9 +124,15 @@ pub fn read(rest: &mut &[u8]) -> Result<Option<Part>, Damaged> {
     read_as(rest)
 }
 
-/// The same for the first part of a file in format 1.
-pub fn read_first(rest: &mut &[u8]) -> Result<Option<Part>, Damaged> {
-    Ok(read_as::<FirstStart>(rest)?.map(Part::from))
+/// The same for the first part of a file in an older format.
+pub fn read_start<C>(rest: &mut &[u8]) -> Result<Option<Part>, Damaged>
+where
+    C: DeserializeOwned + Into<MatchConfig>,
+{
+    let start = read_as::<StartBefore<C>>(rest)?;
+    Ok(start.map(|StartBefore::Start { about, config, files, trial }| {
+        Part::Start(Start { about, config: config.into(), files, trial })
+    }))
 }
 
 fn read_as<T: DeserializeOwned>(rest: &mut &[u8]) -> Result<Option<T>, Damaged> {

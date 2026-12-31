@@ -37,6 +37,26 @@ pub struct MatchConfig {
 pub struct PlayerSetup {
     /// File name of the spider, without `.toml`.
     pub spider: String,
+    pub look: Look,
+}
+
+/// How a player would like to look. It's in the setup so that everybody online and
+/// everybody who watches a replay sees the same. The sim only hands it on: nothing in
+/// a match depends on it, and it isn't part of the hash.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// Both by name, and empty for somebody who takes what their seat gives them.
+    /// Which ones there are, and who gets one that two want, is the business of the
+    /// programs that draw.
+    pub color: String,
+    pub head: String,
+}
+
+impl PlayerSetup {
+    /// Somebody with this spider, who looks like their seat does.
+    pub fn new(spider: impl Into<String>) -> Self {
+        PlayerSetup { spider: spider.into(), look: Look::default() }
+    }
 }
 
 /// Why a match can't start.

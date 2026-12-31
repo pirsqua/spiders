@@ -2,25 +2,25 @@
 
 use crate::Session;
 use crate::address::{Own, with_port};
-use crate::controls::{Device, MOST_PLAYERS, Pick, Seats};
-use crate::draw::sword_ink;
-use crate::heads::head_of;
+use crate::controls::{MOST_PLAYERS, Pick, Seats};
+use crate::draw::{PLAYERS, sword_ink};
 use crate::hints::{self, Button, Hint, Tool};
 use crate::lettering::{Motif, Painted, SWORD_HIGH, SWORD_ROOM};
 use crate::look::{
     EDGE, LIT, ON_LIT, PICK, QUIET, READ, SMALL, WORDS, glow, plain, spawn_buttons, spawn_controls,
     spawn_edge, spawn_fitting, spawn_hints, spawn_letters, spawn_slab,
 };
+use crate::looks::Looks;
 use crate::menu::{Ahead, Goal, Item, Menu, Screen};
 use crate::online::{How, Now, Online};
 use crate::paint::Ink;
 use crate::picks::{self, Choices, LEVELS};
 use crate::recording::{KEPT, now};
 use crate::replays::{Entry, how_long_ago, time};
-use crate::shown::name_and_color;
 use crate::sign::LEAN;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
+use harness::looks::is_free;
 use sim::{Level, ModifierPick};
 
 const WRONG: Color = Color::srgb(1.0, 0.45, 0.4);
@@ -69,7 +69,7 @@ enum Row {
     /// and works.
     Buttons(Vec<(usize, String, [bool; 2])>),
     /// Whose gamepad is gone.
-    Lost(Vec<usize>),
+    Lost(Vec<(&'static str, Color)>),
     /// What the others type, and who can use it.
     Addresses(Vec<(String, &'static str)>),
     Button {
@@ -112,11 +112,12 @@ struct Place {
     name: String,
     /// What they play with.
     with: String,
+    /// The colors that they can pick from, for the players here.
+    colors: Option<Motif>,
     /// What they hold.
     sword: Option<picks::Sword>,
-    /// Whether left and right change it right now. Nothing if they never do.
-    head_arrows: Option<bool>,
-    sword_arrows: Option<bool>,
+    /// What left and right change right now. Nothing if they never do.
+    picking: Option<Pick>,
     /// What to press to sit down here.
     join: Vec<Button>,
 }
@@ -214,7 +215,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         Screen::Keypad => "ADDRESS",
         Screen::Letters(_) => "YOUR NAME",
         Screen::Paused => {
-            lost_gamepads(&mut rows, seats, tool);
+            lost_gamepads(&mut rows, seats, online, tool);
             if seats.lost().is_empty() {
                 rows.extend(with_modifiers(menu, &menu.modifiers));
             }
@@ -227,13 +228,12 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
             "REPLAYS"
         }
         Screen::Players(_) | Screen::JoinHere => {
-            let is_here = *menu.screen() == Screen::JoinHere;
-            rows.push(Row::Places(who_plays(seats, tool, is_here, &menu.choices)));
+            rows.push(Row::Places(who_plays(seats, tool, &menu.choices)));
             if seats.devices.is_empty() {
                 // Nobody can go on yet. How to sit down is on every place.
                 hints.remove(0);
-            } else if is_here {
-                hints.insert(0, hints::change_picks(tool, "sword and head"));
+            } else {
+                hints.insert(0, hints::change_picks(tool, "head, color and sword"));
             }
             "WHO PLAYS?"
         }
@@ -254,11 +254,11 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
             if let Some(online) = online {
                 lobby(&mut rows, *goal, online, seats, menu);
             }
-            lost_gamepads(&mut rows, seats, tool);
+            lost_gamepads(&mut rows, seats, online, tool);
             "LOBBY"
         }
         Screen::Leave => {
-            lost_gamepads(&mut rows, seats, tool);
+            lost_gamepads(&mut rows, seats, online, tool);
             rows.push(line("The others play on.", READ, WORDS));
             "LEAVE?"
         }
@@ -366,7 +366,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
 fn describe(entry: &Entry) -> About {
     match &entry.about {
         Ok(about) => {
-            let color = |player| name_and_color(player).1;
+            let color = |player| about.looks.ink(player);
             let names = about.names.iter().enumerate();
             let mut names: Vec<_> = names.map(|(i, name)| (name.clone(), color(i))).collect();
             let winner = about.winner.filter(|winner| *winner < names.len());
@@ -410,7 +410,7 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Newer => "Newer",
         Item::Quit => "Quit",
         Item::StartHere => "Next",
-        Item::PickAgain => "Swords and map",
+        Item::PickAgain => "Picks and map",
         Item::GoOn => "Go on",
         Item::Restart => "Start over",
         Item::LeaveMatch if *menu.screen() == Screen::Paused => "Menu",
@@ -446,39 +446,44 @@ fn keypad_label(item: Item) -> String {
 }
 
 /// Whose gamepad is gone, and what they can do.
-fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats, tool: Tool) {
+fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats, online: Option<&Online>, tool: Tool) {
     let lost = seats.lost();
     if !lost.is_empty() {
-        rows.push(Row::Lost(lost));
+        let here = || (seats.looks(), 0);
+        let (looks, first) = online.and_then(Online::looks).unwrap_or_else(here);
+        let who = lost.into_iter().map(|seat| first + seat);
+        let who = who.map(|player| (looks.name(player), looks.ink(player)));
+        rows.push(Row::Lost(who.collect()));
         rows.push(Row::Hints(vec![hints::join(tool, seats, "Plug it in, or go on with another")]));
     }
 }
 
 /// A place for everyone who can play, whether somebody has it or not.
-fn who_plays(seats: &Seats, tool: Tool, is_here: bool, choices: &Choices) -> Vec<Place> {
-    let (heads, swords, picking) = (seats.heads(), seats.swords(), seats.picking());
+fn who_plays(seats: &Seats, tool: Tool, choices: &Choices) -> Vec<Place> {
+    let (looks, swords, picking) = (seats.looks(), seats.swords(), seats.picking());
     let place = |player: usize| {
-        let Some(device) = seats.devices.get(player) else {
+        if player >= seats.devices.len() {
             let join = hints::join(tool, seats, "").buttons;
             return Place { join, ..free("Join") };
-        };
-        let (color, ink) = name_and_color(player);
-        if is_here {
-            let picture = Some(Motif::Head(heads[player], player));
-            let (name, with) = (color.to_string(), seats.name(player));
-            let sword = choices.sword(&swords[player]).cloned();
-            let [head_arrows, sword_arrows] =
-                [Pick::Head, Pick::Sword].map(|pick| Some(pick == picking[player]));
-            return Place { ink, picture, with, sword, head_arrows, sword_arrows, ..free(&name) };
         }
-        // Online, the lobby hands out the colors, and the heads with them.
-        let picture = match device {
-            Device::KeyboardAndMouse => Motif::Keyboard,
-            Device::Gamepad(_) => Motif::Gamepad,
-        };
-        Place { ink: LIT, picture: Some(picture), ..free(&seats.name(player)) }
+        Place {
+            ink: looks.ink(player),
+            picture: Some(Motif::Head(looks.head(player), looks.color(player))),
+            with: seats.name(player),
+            colors: Some(row_of_colors(&looks, player)),
+            sword: choices.sword(&swords[player]).cloned(),
+            picking: Some(picking[player]),
+            ..free(looks.name(player))
+        }
     };
     (0..MOST_PLAYERS).map(place).collect()
+}
+
+/// The colors that this player can pick from, next to everybody else.
+fn row_of_colors(looks: &Looks, player: usize) -> Motif {
+    let others = looks.others(player);
+    let taken = (0..PLAYERS.len()).filter(|color| !is_free(*color, &others)).collect();
+    Motif::Colors { picked: looks.color(player), taken }
 }
 
 /// How many maps fit next to each other.
@@ -532,9 +537,9 @@ fn free(name: &str) -> Place {
         picture: None,
         name: name.into(),
         with: String::new(),
+        colors: None,
         sword: None,
-        head_arrows: None,
-        sword_arrows: None,
+        picking: None,
         join: Vec::new(),
     }
 }
@@ -579,9 +584,12 @@ fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online, seats: &Seats, menu: 
     rows.push(Row::Places(places_in_lobby(&lobby, seats, &menu.choices, goal)));
 }
 
-/// Everybody with their sword. Only the players here have arrows around theirs.
+/// Everybody with their look and their sword. Only the players here have arrows around
+/// theirs.
 fn places_in_lobby(lobby: &net::Lobby, seats: &Seats, choices: &Choices, goal: Goal) -> Vec<Place> {
     let mut places = Vec::new();
+    let players = lobby.machines.iter().flat_map(|machine| &machine.players);
+    let looks = Looks::new(players.map(|player| &player.look));
     for (machine, entry) in lobby.machines.iter().enumerate() {
         for (i, player) in entry.players.iter().enumerate() {
             let name = match entry.players.len() {
@@ -591,10 +599,11 @@ fn places_in_lobby(lobby: &net::Lobby, seats: &Seats, choices: &Choices, goal: G
             let seat = places.len();
             let is_mine = machine == lobby.you && i < seats.devices.len();
             places.push(Place {
-                ink: name_and_color(seat).1,
-                picture: Some(Motif::Head(head_of(&[], seat), seat)),
+                ink: looks.ink(seat),
+                picture: Some(Motif::Head(looks.head(seat), looks.color(seat))),
                 sword: choices.held_by(&player.spider).cloned(),
-                sword_arrows: is_mine.then_some(true),
+                colors: is_mine.then(|| row_of_colors(&looks, seat)),
+                picking: is_mine.then(|| seats.picking()[i]),
                 ..free(&name)
             });
         }
@@ -679,9 +688,8 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Lost(players) => {
             panel.spawn(in_a_row(16.0)).with_children(|row| {
-                for player in players {
-                    let (color, ink) = name_and_color(*player);
-                    spawn_letters(row, color, READ, ink);
+                for (color, ink) in players {
+                    spawn_letters(row, color, READ, *ink);
                 }
                 let what =
                     if players.len() == 1 { "lost a gamepad" } else { "lost their gamepads" };
@@ -805,8 +813,11 @@ fn spawn_word(
 /// The slab of a player: alone, with a sword on it, and with a sword where
 /// there's less room. For the last two, that's also how big the head is.
 const SLAB: Vec2 = Vec2::new(292.0, 226.0);
-const WITH_SWORD: [f32; 2] = [306.0, 92.0];
-const IN_LOBBY: [f32; 2] = [244.0, 76.0];
+const WITH_SWORD: [f32; 2] = [320.0, 88.0];
+const IN_LOBBY: [f32; 2] = [264.0, 76.0];
+
+/// The row of colors on it.
+const COLORS: Vec2 = Vec2::new(190.0, 19.0);
 
 /// How many pixels a meter of a sword has there, and how long the arrows leave
 /// room for.
@@ -845,7 +856,10 @@ fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place, high: f32, head: f
     let on_top = is_there(place.picture.is_some(), head) + is_there(!place.join.is_empty(), 34.0);
     let with = is_there(!place.with.is_empty(), SMALL);
     let sword = is_there(place.sword.is_some(), sword_high + gap + READ + gap + SMALL);
-    let mut top = -(on_top + READ + gap + with + sword - gap) / 2.0;
+    // Wherever there are swords, somebody can pick a color as well.
+    let with_colors = is_there(place.sword.is_some(), COLORS.y);
+    let mut top = -(on_top + READ + gap + with + with_colors + sword - gap) / 2.0;
+    let arrows = |pick: Pick| place.picking.map(|now| now == pick);
     // The place of the next one, so high.
     let mut next = |high: f32| {
         let middle = top + high / 2.0;
@@ -884,12 +898,8 @@ fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place, high: f32, head: f
         }
         spawn_edge(slab, size.x, size.y, place.ink);
         if let Some(picture) = &place.picture {
-            // A head has its colors already.
-            let is_head = matches!(picture, Motif::Head(..));
-            let (wide, color) = if is_head { (head, Color::WHITE) } else { (150.0, place.ink) };
-            let shown = ImageNode { color, ..default() };
-            let picture = (Painted::new(picture.clone(), wide, head), shown);
-            spawn_choice(slab, picture, wide, place.head_arrows, next(head));
+            let picture = Painted::new(picture.clone(), head, head);
+            spawn_choice(slab, picture, head, arrows(Pick::Head), next(head));
         }
         if !place.join.is_empty() {
             next(34.0);
@@ -904,12 +914,19 @@ fn spawn_place(row: &mut ChildSpawnerCommands, place: &Place, high: f32, head: f
         if !place.with.is_empty() {
             spawn_letters(slab, &place.with, SMALL, WORDS).insert(next(SMALL));
         }
+        if let Some(colors) = &place.colors {
+            let row = Painted::new(colors.clone(), COLORS.x, COLORS.y);
+            spawn_choice(slab, row, COLORS.x, arrows(Pick::Color), next(COLORS.y));
+        } else if with_colors > 0.0 {
+            // So that everybody's sword is as high up as the others.
+            slab.spawn(Node { height: px(COLORS.y), ..next(COLORS.y) });
+        }
         let Some(sword) = &place.sword else { return };
         let long = (sword.length.min(LONGEST) + SWORD_ROOM) * SWORD_SCALE;
         let picture = Painted::new(Motif::Sword(sword.id.clone()), long, sword_high);
         // The arrows stay where they are, however long it is.
         let widest = (LONGEST + SWORD_ROOM) * SWORD_SCALE;
-        spawn_choice(slab, picture, widest, place.sword_arrows, next(sword_high));
+        spawn_choice(slab, picture, widest, arrows(Pick::Sword), next(sword_high));
         let ink = readable(sword_ink(&sword.id));
         spawn_fitting(slab, &sword.name, READ, 200.0, ink).insert(next(READ));
         let about = format!("{} m, {}", sword.length, sword.good_at);
@@ -1135,7 +1152,13 @@ mod tests {
     fn menu(screen: Screen, names: &[&str]) -> Menu {
         let mut menu = Menu::new(names[0], "my-computer.tail1234.ts.net:7778");
         let names = names.iter().map(|name| (*name).into()).collect();
-        let about = Summary { began: 0, names, frames: 60 * 60 * 59, winner: Some(3) };
+        let about = Summary {
+            began: 0,
+            names,
+            looks: Looks::default(),
+            frames: 60 * 60 * 59,
+            winner: Some(3),
+        };
         menu.replays = [Ok(about), Err("It's broken.".into())]
             .map(|about| Entry { path: "2026-12-29 14-05-33.replay".into(), about })
             .into();
@@ -1191,7 +1214,7 @@ mod tests {
             own([192, 168, 178, 123], "in the same network"),
             own([100, 100, 123, 214], "through Tailscale"),
         ];
-        let long = PlayerSetup { spider: "long".into() };
+        let long = PlayerSetup::new("long");
         let machine = |(i, name): (usize, &&str)| LobbyEntry {
             name: format!("{name} {i}"),
             players: vec![long.clone()],
@@ -1201,7 +1224,7 @@ mod tests {
         let everyone = net::Lobby { machines, map: "bridge".into(), modifiers, you: 1 };
         let choices = Choices::new(&DataFolder::find().unwrap().read().unwrap());
         let places = places_in_lobby(&everyone, &seats(4, 0), &choices, Goal::Open);
-        assert_eq!(places.iter().filter(|place| place.sword_arrows.is_some()).count(), 1);
+        assert_eq!(places.iter().filter(|place| place.picking.is_some()).count(), 1);
         assert!(places.iter().all(|place| place.sword.is_some()));
         for lost in [0, 3] {
             let menu = menu(Screen::Lobby(Goal::Open), &NAMES);
@@ -1259,9 +1282,8 @@ mod tests {
 
     #[test]
     fn a_free_place_says_how_to_sit_down() {
-        let join = |seats: &Seats| {
-            who_plays(seats, Tool::Xbox, true, &Choices::default()).pop().unwrap().join
-        };
+        let join =
+            |seats: &Seats| who_plays(seats, Tool::Xbox, &Choices::default()).pop().unwrap().join;
         let a = Button::Round("A");
         assert_eq!(join(&Seats::default()), [a, Button::Key("Space")]);
         // There's only one keyboard.
@@ -1271,12 +1293,17 @@ mod tests {
 
     #[test]
     fn the_winner_comes_first_in_the_list() {
-        let about =
-            Summary { began: 0, names: NAMES.map(String::from).into(), frames: 0, winner: Some(2) };
+        let about = Summary {
+            began: 0,
+            names: NAMES.map(String::from).into(),
+            looks: Looks::default(),
+            frames: 0,
+            winner: Some(2),
+        };
         let about = describe(&Entry { path: "a.replay".into(), about: Ok(about) });
         let names: Vec<&str> = about.names.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, [NAMES[2], NAMES[0], NAMES[1], NAMES[3]]);
         // And everyone keeps their color.
-        assert_eq!(about.names[0].1, name_and_color(2).1);
+        assert_eq!(about.names[0].1, Looks::default().ink(2));
     }
 }

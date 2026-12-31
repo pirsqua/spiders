@@ -809,7 +809,7 @@ mod tests {
     #[test]
     fn a_leg_is_thin_in_between_and_its_knee_is_a_corner() {
         let joints = [Vec2::ZERO, Vec2::new(0.4, 0.5), Vec2::new(0.9, 0.1), Vec2::new(1.0, -0.5)];
-        let colors = crate::draw::colors(0);
+        let colors = crate::looks::Looks::default().colors(0);
         let skin = Skin::new(colors, 1.0, Outside::default());
         let mut painter = Painter::default();
         paint_limb(&mut painter, joints, [1.0; 2], &skin);

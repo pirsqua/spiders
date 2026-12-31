@@ -6,20 +6,9 @@
 //! are brighter, so a place in the picture can be compared with the numbers
 //! from `state`. Someone who's down is only a ring with a cross.
 
+use crate::looks::{COLORS, colors_in};
 use crate::png::{self, Color};
 use sim::{Pool, Sim, SolidView, SpiderView, Vec2};
-
-/// Name and color of each player's spider, the same as in the game.
-pub const COLORS: [(&str, Color); 8] = [
-    ("orange", [0xff, 0x8a, 0x14]),
-    ("cyan", [0x14, 0xe0, 0xff]),
-    ("pink", [0xff, 0x2e, 0x93]),
-    ("lime", [0x9d, 0xff, 0x2e]),
-    ("blue", [0x3d, 0x6b, 0xff]),
-    ("red", [0xff, 0x30, 0x30]),
-    ("violet", [0xb0, 0x4d, 0xff]),
-    ("gold", [0xff, 0xd8, 0x4d]),
-];
 
 // A pixel is a number: one of these, or `FIRST_PLAYER` plus the player's color.
 const AIR: u8 = 0;
@@ -73,9 +62,11 @@ impl Picture {
         for solid in sim.solids() {
             picture.draw_wall(&solid);
         }
+        let colors = colors_in(sim.config());
+        let color_of = |player: usize| FIRST_PLAYER + colors[player] as u8;
         let color = |spider: usize| {
             let player = view.players.iter().position(|it| it.spider == Some(spider));
-            FIRST_PLAYER + (player.unwrap_or(0) % COLORS.len()) as u8
+            color_of(player.unwrap_or(0))
         };
         for (i, spider) in view.spiders.iter().enumerate() {
             picture.draw_web(spider, color(i));
@@ -86,8 +77,8 @@ impl Picture {
         let mut right = 12;
         right = picture.write(&format!("FRAME {}  ROUND {}", view.frame, view.round), right, WORDS);
         for (i, player) in view.players.iter().enumerate() {
-            let color = FIRST_PLAYER + (i % COLORS.len()) as u8;
-            right = picture.write(&format!("   P{i} WINS {}", player.wins), right, color);
+            let wins = format!("   P{i} WINS {}", player.wins);
+            right = picture.write(&wins, right, color_of(i));
         }
         picture
     }
@@ -253,7 +244,8 @@ mod tests {
         let map = include_str!("../../sim/tests/fixtures/map.toml");
         files.push(("maps/first.toml".into(), map.into()));
         let data = sim::GameData::from_files(&files);
-        let players = vec![PlayerSetup { spider: "basic".into() }; 3];
+        let mut players = vec![PlayerSetup::new("basic"); 3];
+        players[1].look.color = "violet".into();
         let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
         let config = MatchConfig { seed: 1, mode, map, players, modifiers };
         Sim::new(&config, &data.unwrap()).unwrap()
@@ -270,7 +262,8 @@ mod tests {
         };
         let view = sim.view();
         for (player, spider) in view.spiders.iter().enumerate() {
-            let color = FIRST_PLAYER + player as u8;
+            // Orange, what the second one picked, and pink is too close to that.
+            let color = FIRST_PLAYER + [0, 6, 2][player];
             assert_eq!(at(spider.at), color);
             // Beside the bright line in the middle of the blade.
             let blade = spider.blade.tip - spider.blade.handle;

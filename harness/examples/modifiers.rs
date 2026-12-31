@@ -105,7 +105,7 @@ fn play_all(matches: usize, picks: &[ModifierPick], data: &GameData) -> Result<S
         for players in 2..=4 {
             for map in data.maps.keys() {
                 let sword = |seat| SWORDS[(seat + number) % SWORDS.len()];
-                let player = |seat| PlayerSetup { spider: spider_with(sword(seat)) };
+                let player = |seat| PlayerSetup::new(spider_with(sword(seat)));
                 let config = MatchConfig {
                     seed: number as u64 + 1,
                     mode: Mode::Versus,

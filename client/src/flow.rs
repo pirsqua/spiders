@@ -11,7 +11,7 @@ use crate::watch::Watching;
 use crate::{Clock, Options, Session};
 use crate::{again, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
-use sim::ModifierPick;
+use sim::{Look, ModifierPick};
 use sound::bank::{SEATS, Sound};
 use sound::mixer::Play;
 use std::path::Path;
@@ -55,7 +55,7 @@ struct Answer {
     seats: usize,
     /// What's lit, written, picked or turned up.
     small: (Option<Item>, String, String, u8),
-    picks: (Vec<usize>, Vec<String>, Vec<Pick>),
+    picks: (Vec<Look>, Vec<String>, Vec<Pick>),
     modifiers: Vec<ModifierPick>,
 }
 
@@ -63,7 +63,7 @@ impl Answer {
     fn new(menu: &Menu, seats: &Seats) -> Self {
         let texts = (menu.name.clone(), menu.address.clone());
         let small = (menu.lit(), texts.0, texts.1, menu.volume);
-        let picks = (seats.heads(), seats.swords(), seats.picking());
+        let picks = (seats.wishes(), seats.swords(), seats.picking());
         let modifiers = menu.modifiers.clone();
         let (screen, seats) = (menu.screen().clone(), seats.devices.len());
         Answer { screen, seats, small, picks, modifiers }
@@ -188,11 +188,10 @@ fn joins_or_leaves(
     device: Device,
     press: &Press,
 ) -> bool {
-    let is_here = *session.menu.screen() == Screen::JoinHere;
     // Up and down are for a player's own picks. So the light may still be where the
     // mouse left it, and that's not what they mean.
     let goes_on = matches!(press, Press::Confirm { .. } | Press::Start);
-    if is_here && goes_on && seats.devices.contains(&device) {
+    if goes_on && seats.devices.contains(&device) {
         session.menu.press(Press::Point(0));
     }
     let is_lit = matches!(session.menu.lit(), Some(Item::Connect | Item::StartHere));
@@ -206,28 +205,34 @@ fn joins_or_leaves(
             joins || seats.quiet_for < TIME_TO_JOIN
         }
         Press::Back => seats.leave(device),
-        // Online, the others wouldn't know about it.
-        Press::Up if is_here => seats.push(device, Push::Up, choices),
-        Press::Down if is_here => seats.push(device, Push::Down, choices),
-        Press::Left if is_here => seats.push(device, Push::Sideways(-1), choices),
-        Press::Right if is_here => seats.push(device, Push::Sideways(1), choices),
+        Press::Up => seats.push(device, Push::Up, choices),
+        Press::Down => seats.push(device, Push::Down, choices),
+        Press::Left => seats.push(device, Push::Sideways(-1), choices),
+        Press::Right => seats.push(device, Push::Sideways(1), choices),
         _ => false,
     }
 }
 
-/// In the lobby, left and right are for everybody's own sword. Says whether that
-/// was all this press did.
+/// In the lobby, left and right are for everybody's own head, color or sword, and X
+/// says for which of them. Says whether that was all this press did.
 fn picks_in_lobby(session: &mut Session, seats: &mut Seats, device: Device, press: &Press) -> bool {
+    let Some(player) = seats.seat_of(device) else { return false };
     let by = match press {
         Press::Left => -1,
         Press::Right => 1,
+        // On a gamepad, X is what deletes a letter elsewhere.
+        Press::Erase | Press::Type('x' | 'X') => {
+            seats.next_pick(player);
+            return true;
+        }
         _ => return false,
     };
-    let has_seat = seats.push_in_lobby(device, by, &session.menu.choices);
-    if has_seat {
-        keep_picks(session, seats);
-    }
-    has_seat
+    // Nobody can take a color that's too close to somebody's on another computer.
+    let lobby = session.online.as_ref().and_then(Online::looks);
+    let (looks, first) = lobby.unwrap_or_else(|| (seats.looks(), 0));
+    seats.turn(player, by, &session.menu.choices, &looks, first + player);
+    keep_picks(session, seats);
+    true
 }
 
 /// What's picked now counts for the match and for the next time, and online for the
@@ -235,6 +240,8 @@ fn picks_in_lobby(session: &mut Session, seats: &mut Seats, device: Device, pres
 fn keep_picks(session: &mut Session, seats: &mut Seats) {
     session.picks.swords = seats.swords();
     seats.last_swords.clone_from(&session.picks.swords);
+    session.picks.looks = seats.wishes();
+    seats.last_looks.clone_from(&session.picks.looks);
     if let Some(remembered) = &mut session.remembered {
         remembered.keep_picks(&session.picks);
     }

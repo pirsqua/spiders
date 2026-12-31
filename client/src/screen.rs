@@ -3,6 +3,7 @@
 
 use crate::controls::Seats;
 use crate::draw::Scene;
+use crate::looks::Looks;
 use crate::neon::{self, Air, Eye, Finish, LIGHT_LAYER, Lamp, LightEye, Neon, Shine, Smoke};
 use crate::paint::{Ink, Painter};
 use crate::spider::Colors;
@@ -128,12 +129,7 @@ pub fn show(
     let here = if session.menu.is_open() { 0 } else { seats.devices.len() };
     let here = session.inputs.iter().take(here).map(|input| Some(input.web_direction()));
     let next_webs: Vec<_> = elsewhere.chain(here).collect();
-    // Nobody knows what players on other computers picked, or who played in a
-    // match from before.
-    let heads = match session.online.is_some() || session.watching.is_some() {
-        true => Vec::new(),
-        false => seats.heads(),
-    };
+    let looks = shown.looks();
     let (words, whose) = message(session);
     // Nobody counts the fight behind the menu.
     let needed = if session.is_show() { 0 } else { shown.sim().wins_needed() };
@@ -147,9 +143,9 @@ pub fn show(
         room,
         map: &map,
         next_webs: &next_webs,
-        heads: &heads,
+        looks: &looks,
         swords: &swords,
-        words: (&words, sign_colors(whose)),
+        words: (&words, sign_colors(whose, &looks)),
         needed,
         has_names,
         aspect: window.width() / window.height().max(1.0),
@@ -232,6 +228,6 @@ fn empty_mesh() -> Mesh {
 }
 
 /// The colors of the big words: those of whoever they're about, or calm ones.
-pub fn sign_colors(whose: Option<usize>) -> Colors {
-    whose.map_or(SIGN, crate::draw::colors)
+pub fn sign_colors(whose: Option<usize>, looks: &Looks) -> Colors {
+    whose.map_or(SIGN, |player| looks.colors(player))
 }

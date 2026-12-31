@@ -13,7 +13,7 @@ pub const MAX_PACKET: usize = 1200;
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
 /// that they can't talk, instead of misreading each other.
-const FORMAT: u8 = 3;
+const FORMAT: u8 = 4;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;

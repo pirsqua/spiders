@@ -48,7 +48,8 @@ impl Replay {
         let format = u32::from_le_bytes(*format);
         let first = match format {
             FORMAT => parts::read(&mut rest),
-            OLDEST_FORMAT => parts::read_first(&mut rest),
+            1 => parts::read_start::<parts::FirstConfig>(&mut rest),
+            2 => parts::read_start::<parts::SecondConfig>(&mut rest),
             _ => {
                 return Err(ReplayError(format!(
                     "The replay is written in format {format}, and this version of the game \

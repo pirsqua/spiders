@@ -30,6 +30,7 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 - Build only the current milestone. Leave room for later features the way `DESIGN.md` section 6 describes, and no further.
 - A match modifier is one file in `data/modifiers` and needs no code (`DESIGN.md` section 6). Everything stays off by default. One that needs a rule of its own in `sim` waits until the owner asks for it. After a new one, run the bots with it (`--example modifiers`), and `cargo test -p sim --test modifiers`.
 - Lava is a pool in a map file (`[[lava]]`), and what it does is under `[lava]` in the feel file. Its sides and its bottom have to end in rock, and nobody may start beside it. Tests look for both.
+- Colors and heads are for looking at only. Who gets which is decided in `harness/src/looks.rs`, for every computer the same way, and two colors that are too close never meet in a match (`DESIGN.md` section 10). Hats come later.
 - Nothing in a map hides a spider, a web or a blade, not even for a moment. The owner asked for that.
 - Don't use names, sprites, sounds, level layouts or text from SpiderHeck or any other game.
 - After a milestone, report what works and what to look at. Whether the game feels good is the owner's call, so give them something to play before changing the feel in a big way.

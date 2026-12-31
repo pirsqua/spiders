@@ -6,7 +6,6 @@ use crate::Session;
 use crate::controls::{Device, MOST_PLAYERS, Seats};
 use crate::hands::Knob;
 use crate::menu::{Order, Screen};
-use crate::shown::name_and_color;
 use sim::Phase;
 
 /// Nobody can skip the end of a match before that, in seconds. Someone who
@@ -76,8 +75,8 @@ fn sits_down(session: &mut Session, seats: &mut Seats, device: Device, is_over: 
     }
     let is_new = has_room && seats.take(device);
     if is_new {
-        let (color, _) = name_and_color(seats.devices.len() - 1);
-        let hint = format!("{} is {color}", seats.name(seats.devices.len() - 1));
+        let player = seats.devices.len() - 1;
+        let hint = format!("{} is {}", seats.name(player), seats.looks().name(player));
         session.hint = Some((hint, HINT_SHOWN));
     }
     is_new

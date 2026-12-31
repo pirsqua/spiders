@@ -5,7 +5,7 @@
 
 use crate::Session;
 use crate::look::{QUIET, READ, SMALL, spawn_fitting, spawn_letters};
-use crate::shown::{Shown, name_and_color};
+use crate::shown::Shown;
 use crate::sign::score_width;
 use bevy::prelude::*;
 use net::Connection;
@@ -109,10 +109,11 @@ fn describe(session: &Session) -> Cards {
 }
 
 fn everyone(session: &Session) -> Cards {
+    let looks = session.shown().looks();
     if let Shown::Replay(watching) = session.shown() {
         let card = |(player, name): (usize, &String)| Card {
             name: name.clone(),
-            ink: name_and_color(player).1,
+            ink: looks.ink(player),
             status: String::new(),
             status_ink: QUIET,
             alarm: false,
@@ -131,7 +132,7 @@ fn everyone(session: &Session) -> Cards {
         let (status, status_ink, alarm) = there.map_or((String::new(), QUIET, false), status);
         Card {
             name: online.name(session, player).unwrap_or_default(),
-            ink: name_and_color(player).1,
+            ink: looks.ink(player),
             status,
             status_ink,
             alarm,

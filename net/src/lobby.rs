@@ -6,16 +6,16 @@ use crate::packet::{
     Lobby, LobbyEntry, LobbyMessage, MatchPlan, Packet, PlannedMachine, Refusal, readable,
 };
 use crate::reason::EndReason;
-use sim::{MatchConfig, Mode, ModifierPick, PlayerSetup};
+use sim::{Look, MatchConfig, Mode, ModifierPick, PlayerSetup};
 use std::net::SocketAddr;
 use std::time::Duration;
 
 /// How often everything in the lobby is said again.
 const REPEAT: Duration = Duration::from_millis(200);
 
-/// Nobody's spider has a longer name than this. A packet that repeats longer ones
-/// could get too big for everybody.
-const SPIDER_LENGTH: usize = 40;
+/// No spider, color or head has a longer name than this. A packet that repeats longer
+/// ones could get too big for everybody.
+const NAME_LENGTH: usize = 40;
 
 /// Packets to send, and where to.
 pub type Outgoing = Vec<(SocketAddr, Packet)>;
@@ -69,7 +69,7 @@ impl OpenLobby {
         OpenLobby { me, data, table, guests: Vec::new(), limit, change: 0, last_sent: None }
     }
 
-    /// Other spiders for the players on this machine.
+    /// Other spiders or another look for the players on this machine.
     pub fn set_players(&mut self, players: Vec<PlayerSetup>) {
         if players.len() == self.me.players.len() && players != self.me.players {
             self.me.players = players;
@@ -133,7 +133,11 @@ impl OpenLobby {
 
     /// Finds a place for somebody new, or takes in what somebody has changed.
     fn seat(&mut self, new: Guest, build: String, data: u64) -> Result<(), Refusal> {
-        let is_readable = new.players.iter().all(|it| it.spider.len() <= SPIDER_LENGTH);
+        let names = |it: &PlayerSetup| {
+            let PlayerSetup { spider, look: Look { color, head } } = it;
+            [spider, color, head].iter().all(|name| name.len() <= NAME_LENGTH)
+        };
+        let is_readable = new.players.iter().all(names);
         if let Some(guest) = self.guests.iter_mut().find(|guest| guest.address == new.address) {
             if guest.visit == new.visit {
                 guest.last_heard = new.last_heard;
@@ -256,7 +260,7 @@ impl JoinedLobby {
         JoinedLobby { me, data, opener, visit, change: 0, lobby, limit, last_heard, last_sent }
     }
 
-    /// Other spiders for the players on this machine. The opener hears about it with
+    /// Other spiders or another look for the players on this machine. The opener hears about it with
     /// the next update.
     pub fn set_players(&mut self, players: Vec<PlayerSetup>) {
         if players.len() == self.me.players.len() && players != self.me.players {

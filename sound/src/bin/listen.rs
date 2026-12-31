@@ -70,7 +70,7 @@ fn listen_to(seed: &str, seconds: &str, swords: &str) -> Result<Score, String> {
     let seconds: usize = seconds.parse().map_err(|_| "The seconds aren't a number.")?;
     let swords: Vec<String> = swords.split(',').map(String::from).collect();
     let data = data::read(Path::new("data"))?;
-    let player = |name: &String| PlayerSetup { spider: data::spider_with(name) };
+    let player = |name: &String| PlayerSetup::new(data::spider_with(name));
     let config = MatchConfig {
         seed,
         mode: Mode::Versus,

@@ -53,7 +53,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn config(players: usize, seed: u64) -> MatchConfig {
-    let player = PlayerSetup { spider: "basic".into() };
+    let player = PlayerSetup::new("basic");
     MatchConfig {
         seed,
         mode: Mode::Versus,
@@ -278,6 +278,25 @@ fn a_match_can_have_its_own_feel_values() {
     assert_eq!(script.say(json!({ "do": "state" })), before);
     // And the next one has the values from the file again.
     assert_eq!(script.say(json!({ "do": "start", "seed": 2, "bots": [0, 1] })), usual);
+}
+
+/// Nobody is mistaken for somebody else, whatever the script asks for, and the match is
+/// the same.
+#[test]
+fn a_script_can_pick_colors_and_heads() {
+    let mut script = Script::new();
+    let plain = script.say(json!({ "do": "start", "players": 3, "seed": 9 }));
+    let start = json!({ "do": "start", "players": 3, "seed": 9,
+        "colors": ["violet", "", "violet"], "heads": ["", "skull"] });
+    assert_eq!(script.say(start)["hash"], plain["hash"]);
+    let state = script.say(json!({ "do": "state" }));
+    let seen = |what: &str| [0, 1, 2].map(|player| state["players"][player][what].clone());
+    assert_eq!(seen("color"), ["violet", "cyan", "pink"]);
+    assert_eq!(seen("head"), ["alien", "skull", "skull"]);
+    for (field, name) in [("colors", "beige"), ("heads", "helmet")] {
+        let error = script.error(json!({ "do": "start", field: [name] }));
+        assert!(error.contains(name) && error.contains("These exist"), "{error}");
+    }
 }
 
 #[test]

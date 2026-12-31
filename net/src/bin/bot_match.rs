@@ -52,7 +52,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
     let options = read_options(options)?;
     let empty_map = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
     let data = sim_tests::data(empty_map, "");
-    let player = PlayerSetup { spider: "basic".into() };
+    let player = PlayerSetup::new("basic");
     let me = Me {
         name: format!("Bot {}", std::process::id()),
         build: env!("CARGO_PKG_VERSION").into(),

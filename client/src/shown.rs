@@ -2,12 +2,11 @@
 //! this, so it doesn't need to know which kind is running.
 
 use crate::again::Again;
-use crate::draw::PLAYERS;
 use crate::game::Game;
 use crate::hints::{self, Hint, Tool};
+use crate::looks::Looks;
 use crate::online::Online;
 use crate::watch::Watching;
-use bevy::color::Color;
 use sim::{Sim, View};
 
 #[derive(Copy, Clone)]
@@ -56,6 +55,11 @@ impl<'a> Shown<'a> {
         }
     }
 
+    /// Everybody's color and head.
+    pub fn looks(self) -> Looks {
+        Looks::of(&self.sim().config().players)
+    }
+
     /// A player's name. On one computer that's the color.
     pub fn name(self, player: usize) -> String {
         let person = match self {
@@ -63,7 +67,7 @@ impl<'a> Shown<'a> {
             Shown::Online(online, session) => online.name(session, player),
             Shown::Replay(watching) => watching.names.get(player).cloned(),
         };
-        person.unwrap_or(name_and_color(player).0.into())
+        person.unwrap_or_else(|| self.looks().name(player).into())
     }
 
     /// Whether people have names here, and not only colors.
@@ -90,10 +94,4 @@ impl<'a> Shown<'a> {
             Shown::Again(..) => hints::last_knockout(tool),
         }
     }
-}
-
-/// The color of a player's spider: its name, and itself for text.
-pub fn name_and_color(player: usize) -> (&'static str, Color) {
-    let (name, ink) = PLAYERS[player % PLAYERS.len()];
-    (name, Color::linear_rgb(ink.0, ink.1, ink.2))
 }

@@ -80,7 +80,7 @@ pub enum Item {
     OneMore,
     GoOn,
     Restart,
-    /// Back to the swords and maps, with the same players.
+    /// Back to everybody's picks and the maps, with the same players.
     PickAgain,
     Address,
     Name,

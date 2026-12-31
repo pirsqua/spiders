@@ -231,7 +231,7 @@ impl OnScreen<'_> {
         let shown = session.shown();
         let (view, solids, room) = (shown.view(), shown.sim().solids(), shown.sim().room());
         let needed = shown.sim().wins_needed();
-        let swords = shown.sim().swords().to_vec();
+        let (swords, looks) = (shown.sim().swords().to_vec(), shown.looks());
         let map = shown.sim().map().clone();
         let (words, whose) = message(session);
         session.stage.paint(&Scene {
@@ -240,9 +240,9 @@ impl OnScreen<'_> {
             room,
             map: &map,
             next_webs: &[],
-            heads: &[],
+            looks: &looks,
             swords: &swords,
-            words: (&words, sign_colors(whose)),
+            words: (&words, sign_colors(whose, &looks)),
             needed,
             has_names: false,
             aspect: self.aspect,
@@ -411,7 +411,7 @@ mod tests {
     use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
     use harness::control::PadButton;
     use harness::headless::Headless;
-    use harness::picture;
+    use harness::{looks, picture};
 
     /// The game used to quit two seconds after the last picture was asked for. A
     /// computer without a graphics card takes longer than that, so it lost them.
@@ -657,11 +657,11 @@ mod tests {
     /// `state` says which color a player has, and both programs draw it that way.
     #[test]
     fn colors_are_the_same_in_both_programs() {
-        for ((name, color), (here, ink)) in picture::COLORS.iter().zip(PLAYERS) {
+        for ((name, color), (here, ink)) in looks::COLORS.iter().zip(PLAYERS) {
             let [r, g, b] = color.map(u32::from);
             assert_eq!(*name, here.to_lowercase());
             assert_eq!(Ink::hex(r << 16 | g << 8 | b), ink, "{name}");
         }
-        assert_eq!(picture::COLORS.len(), PLAYERS.len());
+        assert_eq!(looks::COLORS.len(), PLAYERS.len());
     }
 }

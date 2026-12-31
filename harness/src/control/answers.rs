@@ -5,7 +5,7 @@
 //! program or an agent reads and acts on.
 
 use super::{Answer, Kind, Table};
-use crate::picture::COLORS;
+use crate::looks::{COLORS, HEADS, colors_in, head};
 use serde_json::{Map, Value, json};
 use sim::{Event, EventKind, Level, Phase, Pool, SpiderView, Vec2, View};
 use std::collections::VecDeque;
@@ -79,11 +79,13 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
     add("phase", json!(phase));
     // Until the next phase, if that's certain.
     add("frames_left", json!(frames_left));
+    let (setups, colors) = (&sim.config().players, colors_in(sim.config()));
     let players = view.players.iter().enumerate().map(|(number, player)| {
         let spider = player.spider.and_then(|spider| view.spiders.get(spider));
         json!({
             "player": number,
-            "color": COLORS[number % COLORS.len()].0,
+            "color": COLORS[colors[number]].0,
+            "head": HEADS[head(number, &setups[number].look.head)],
             "wins": player.wins,
             "gone": player.gone,
             "spider": spider.map(state_of),

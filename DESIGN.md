@@ -28,7 +28,7 @@ The rest of this document already follows each of these six.
 | How do you aim? | The left stick moves and aims webs, the right stick aims the weapon, so your weapon stays on an enemy while you web away. There's no switch for another layout. |
 | More weapons and maps | Only once netplay works, so that each one is tested online from its first day. Until then it's blades on one map. |
 | Modifiers | Right after the first version. The first five are built, all off by default (section 6). |
-| Hats and colors | All open from the start, with nothing to earn. |
+| Hats and colors | All open from the start, with nothing to earn. Colors and heads are in, hats come later (section 10, Who looks like what). |
 | How should it look? | Neon on black: glowing colors, strong light, big explosions and lots of particles. Section 10 has the details. |
 | What are "mods"? | Match modifiers like SpiderHeck's, added by the owner as data files. Players don't write their own. Section 6 is built on this. |
 | Maps | Easy to add, but very low priority. One file per map is enough for now, with no editor. |
@@ -373,7 +373,7 @@ None of these were built in the first six milestones, and most still aren't. The
 | More than 4 players | Player count is a value in the match setup. GGRS takes any number. Traffic grows with every pair of players, so I expect 8 to work and 16 to struggle. | No fixed-size arrays and no "4" in the code. CI runs matches with 1, 2, 4 and 8 spiders. |
 | Modifiers with new behaviour, like a shield that takes one hit | The file also switches on a named rule in `sim`. Ones that only change numbers are built, see below. | Every feel value has a name that a file can point to. |
 | More levels | One file per map. Moving parts follow a path driven by the frame counter. | The map loader knows nothing about any specific map. |
-| Saved players | A profile file holds a name, a spider and colors. The parts that affect play go into the match setup, which everyone receives. | `MatchConfig` holds one `PlayerSetup` per slot from the start. |
+| Saved players | A profile file holds a name, a spider and colors. The parts that affect play go into the match setup, which everyone receives. | `MatchConfig` holds one `PlayerSetup` per slot from the start. It has a `Look` in it, with names for the color and the head, which the sim only hands on. |
 | Characters with trade-offs | A spider file changes feel values: heavier body, shorter web, stronger blade. | Each spider has **its own copy of the feel values** in the state. No rule reads the shared file directly. |
 | More weapons and guns | Each weapon type is one module in `sim` plus a data file. Before the second one, weapons have to become things of their own that lie around, get picked up and fly, because today the blade is part of the spider. | The blade goes through the same weapon interface that guns will use. |
 | Things that move, like hanging platforms | A web that sticks to one remembers the object and the spot on it, and lets go when the object breaks. | A web remembers a point on the map. |
@@ -398,7 +398,7 @@ Built on 30 December 2026: things to switch on before a match that make it a dif
 - **A new one is a new file.** Copy `dust.toml`, which explains the format. `[times]` multiplies a value from the feel file, `[set]` replaces it, and both have a number for normal and one for strong. It shows up in the menu by itself. Only values that every spider has a copy of can change (`[body]` to `[blade]`), not the rounds, the lava or the camera.
 - **They come last**, after the sword and whatever else a spider has of its own, so all three swords get longer together. Several can be on at once and count one after the other, in the order of their file names. The code is `sim/src/modifiers.rs`, and it doesn't know any single one of them.
 - **Mistakes show up early.** Every file is tried with every sword on both levels when it's read. Two that work alone could still be too much together, so `cargo test -p sim --test modifiers` tries every mix.
-- **They're part of the match setup**, so everybody online has the same ones. Whoever opened the match picks them in the lobby, and the others see them. A replay has them too (format 2). Replays in format 1 are from before, and still play.
+- **They're part of the match setup**, so everybody online has the same ones. Whoever opened the match picks them in the lobby, and the others see them. A replay has them too, since format 2. Replays in format 1 are from before, and still play.
 - **Nobody has to guess.** Their names stand under the number of the round for the first two seconds of a match, one of those while people already fight, and for the second before every other round. The pause and the lobby say them as well. They stay on for a rematch, but the game doesn't remember them after it's closed.
 - **For scripts:** `{"do":"start","modifiers":{"dust":"strong"}}`, and `client --modifiers dust,overgrown=strong`.
 
@@ -428,7 +428,7 @@ The crate `net` does all of this, and the client uses it (section 10). Three cop
 
 One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one directly.
 
-Until the start, everybody can still pick another sword, and the opener another map and modifiers. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
+Until the start, everybody can still pick another sword, color or head, and the opener another map and modifiers. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
 
 Before the first frame, everyone sends everyone these five things: build version, data hash, match setup, the result of a short trial match, and who they've heard so far. That finds:
 
@@ -524,6 +524,7 @@ end        number of frames, and who won
 - **A changed byte is caught**, wherever it is, because the hashes of its part don't fit anymore. An input that was changed together with these hashes is caught when it's played, by the hash of the state.
 - **Files get sent around**, so a broken one, or one that was made to do harm, has to give a sentence and never a crash. At most 64 MB, 4 hours and 256 players get read, and nothing is reserved because a file claims to be big. Tests change every byte, cut off the file everywhere, and put nonsense into parts with the right hashes.
 - **Inputs are small.** For each frame there's one byte per player that says which of their eight input bytes are new, and then those. Frames in which nobody changes anything are only counted. Five minutes with four bots take about 200 KB. If all four turn both sticks in every frame, it's 480 KB.
+- **Older formats** still open, as long as their rules still work. Format 3 is today's, format 2 is from before anybody could pick a color or a head, and format 1 from before there were modifiers. `parts.rs` knows how their match setup looked.
 - **What isn't in it:** network addresses. What is: the players' names and the data files. The menu says so where people pick the files.
 
 ### Playing it
@@ -561,13 +562,13 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 
 | Command | Does |
 |---|---|
-| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"modifiers":{"dust":"strong"},"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword, no modifiers and the values from the files |
+| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"colors":["violet","mint"],"heads":["skull"],"modifiers":{"dust":"strong"},"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword, the colors and heads of the seats, no modifiers and the values from the files |
 | `{"do":"step","frames":10}` | Plays exactly that many frames, 1 if it doesn't say |
 | `{"do":"step","until":"knocked_out","frames":3600}` | Plays until something happens, but not longer than this. With `"player":2` it has to happen to that player. `event` in the answer says what it was, or `null` |
 | `{"do":"input","player":0,"input":{"move":[1,0],"aim":[0,1],"web":[1,1],"hold":["jump","web","use"]}}` | Holds this until the next one. What's left out is at rest |
 | `{"do":"bot","player":0}` | Lets a bot play this seat, until the next `input` |
 | `{"do":"pause"}`, `{"do":"resume"}` | Stops time, or lets it run like in a real match |
-| `{"do":"state"}` | Everyone's place, speed, web, blade and wins, and what the match is doing |
+| `{"do":"state"}` | Everyone's color, head, place, speed, web, blade and wins, and what the match is doing |
 | `{"do":"events"}` | What happened since the last time this was asked |
 | `{"do":"screenshot","path":"a.png"}` | Saves a picture. The file is complete when the answer comes |
 | `{"do":"save","slot":"a"}`, `{"do":"load","slot":"a"}` | Goes back to a moment of this match, bots and held inputs included |
@@ -614,7 +615,7 @@ Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the v
 
 ### Around one screen
 
-Before a match, everyone who plays presses A, or Space on the keyboard, and gets a seat and a color. Alone, there's a second spider that stands still, to practice on, and whoever comes next can take it at any time. The rules for everything that can happen during a match are in `couch.rs`, and who sits where is in `controls.rs`:
+Before a match, everyone who plays presses A, or Space on the keyboard, and gets a seat and a color, which they can change. Alone, there's a second spider that stands still, to practice on, and whoever comes next can take it at any time. The rules for everything that can happen during a match are in `couch.rs`, and who sits where is in `controls.rs`:
 
 - **A pause** comes with Start, Esc or P, and also when another window comes to the front. Go on, start over, or back to the menu.
 - **A lost gamepad** pauses the match, and the screen says whose it is. The seat stays taken: when the gamepad is back, it's the same player. Any device without a seat can take over with A or Space. Some systems think that a gamepad is a new one when it comes back through another cable, so one of the same make that has just been plugged in gets the seat too. If nobody comes, the match can go on and that spider stands still.
@@ -644,13 +645,14 @@ The menu has six entries: play here, open, join, watch a replay, the volume, qui
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
 - `banner.rs` says which modifiers are on when a round begins.
-- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, the map and the swords in `online.txt`, next to `data`.
+- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, the map, the swords and what everybody looked like in `online.txt`, next to `data`.
 - `picks.rs` knows what there is to pick from. It asks the data files, so a new sword or map shows up in the menu by itself.
 
 How it behaves, and why:
 
 - **Whoever joins gets a place with a big head** in their color, and all four places stand side by side. A free one says what to press. In the lobby it's the same picture with everyone's name.
-- **Everybody picks at the same time**, each with their own stick or arrows, on their own place: a sword or a head with left and right, and up and down go from one to the other. The sword comes first, because it changes the fight. It's drawn in its color and as long as it is next to the others. So on this screen no stick moves the light, and A always means "go on".
+- **Everybody picks at the same time**, each with their own stick or arrows, on their own place: a head, a color or a sword with left and right, and up and down go from one to the next. The light begins on the sword, because that one changes the fight. It's drawn in its color and as long as it is next to the others. So on this screen no stick moves the light, and A always means "go on".
+- **It's the same before an online match**, so nobody has to do all of it in the lobby.
 - **The map is a screen of its own** after that, because it's for all of them, and anybody may pick it. The drawings all have the same scale, so a small map looks small. For 0.4 seconds nothing there begins a match, because two people often say "go on" at once.
 - **Modifiers have a screen of their own**, one button below the maps and one in the lobby of whoever opened the match. Each has its name, what it does, and off, on and strong next to each other, which left and right change. Whoever plays here may turn them, and that counts at once.
 - **A rematch keeps everything.** Other swords or another map are one step away, from the pause and after a match, and nobody has to join again.
@@ -660,9 +662,22 @@ How it behaves, and why:
 - **After a match** the result stays for 8 seconds, and at least 2.5 more after the last knockout in slow motion. Then the opener opens again and the others join again, all on their own, so they meet in the same lobby. Nobody can skip the first 1.5 seconds, because the others may still need our last inputs to see the same result.
 - **Files that change on disk** don't count until the match is over, or the computers would drift apart.
 - **No pause, slow motion or single frames online.** Start or Esc asks before it leaves, and the match goes on meanwhile. A spider whose gamepad is gone stands still, and a note says so.
-- **In the lobby everybody sees every sword and the map.** Left and right change your own sword, for each player at each computer, and whoever opened the match has the map among the buttons. Your own screen shows your pick at once, without waiting for an answer. When the match starts, what the opener's computer knew at that moment counts for everyone, so somebody who changes their mind in the very last tenth of a second may get the sword from before. But never do two computers begin with different ones (section 7).
+- **In the lobby everybody sees every sword, color and head, and the map.** Left and right change your own, for each player at each computer. Up and down are for the buttons there, so X, on a gamepad and on the keyboard, says whether it's the head, the color or the sword. Whoever opened the match has the map among the buttons. Your own screen shows your pick at once, without waiting for an answer. When the match starts, what the opener's computer knew at that moment counts for everyone, so somebody who changes their mind in the very last tenth of a second may get the sword or the color from before. But never do two computers begin with different ones (section 7).
 - **Guests in the lobby only wait** apart from that, and people press buttons while they do. So nothing is lit there, and A doesn't leave by accident. B does.
 - **A winner is named only once that's certain.** The spiders on the screen may be a guess for a few frames, a result never is.
+
+### Who looks like what
+
+Everybody picks a color and a head. All of them are open from the start. There are nine colors, Orange, Cyan, Pink, Lime, Blue, Red, Violet, Gold and Mint, and three heads, Alien, Angry and Skull. It's only for show: a match with picked colors has the same hash as one without.
+
+- **No two players can be mistaken for each other.** Two colors that are too close can't be in the same match: red with orange or pink, gold with orange or lime, mint with lime or cyan, and blue with violet. Being the same is only the worst case of that. The limit is a distance of 0.19 in the OKLab color space, where the closest two of the four seat colors, orange and pink, are 0.23 apart (`CLEAR` in `harness/src/looks.rs`). Whatever three people pick, there's always at least one color left for the fourth.
+- **You see what's taken.** All nine stand in a row on everybody's place. Yours is bigger, with a white edge, and the ones you can't have right now are only an outline. Left and right jump over those.
+- **Two can have the same head**, because the color says who somebody is.
+- **Everybody has a wish, and one function decides** (`looks::colors`). Whoever sits further in front goes first, and somebody whose wish is taken gets the color of their seat, or the first one that's free. As soon as their wish is free again, it's theirs. That only matters online, where two can come with the same favorite. On one couch, nobody can pick what's taken.
+- **Whoever never picked has no wish**: orange, cyan, pink and lime by seat, and Alien, Angry, Skull, Alien. They make room for people with one.
+- **The wishes are names in the match setup** (`Look` in `sim`), not colors. So every computer online and every replay works out the same, and a color can still change its shade. Replays from before have no wishes, so everybody in them looks as they always did.
+- **It's remembered** for the next evening, seat by seat like the swords. `client --colors violet,mint --heads skull` picks for the players on that computer, for a script it's `"colors"` and `"heads"` in `start`.
+- **A new color** is a line in `harness/src/looks.rs`, and one each in `PLAYERS` and `BLADES` in `client/src/draw.rs`. Tests check that it goes with enough others, and that nobody looks like somebody else in any light. **A new head** is a shape in `heads.rs` and a name in `looks.rs`.
 
 ### The last knockout, once more
 
@@ -702,12 +717,12 @@ Dark, sharp and neon. One rule stands above all others: **you can always see who
 - **Fighters lie on top.** Everything that's only for show is painted behind them: sparks, blasts, smoke, paint, flying legs, even the big words. A soft shade behind each spider and blade keeps them easy to see in front of an explosion.
 - **The background stays back.** A few huge flat shapes, darker than anything that fights, and no small detail where spiders are. The sky goes from deep blue over violet and magenta down to embers, and everything that stands in front of it is cool and dark. A black background would be harder on the eyes, because every flash would jump from nothing to full brightness.
 - **Black belongs to the ground.** Platforms are solid black with a thin, rough, pale edge that takes on the color of the light near it, so you see at a glance where you can stand. The edge is drawn exactly where the platform ends in the sim.
-- **Spiders are lit from inside** (`glow.rs`). It's a small round skull, just as big as the circle that can be hit, with two big dark eyes cut out of it, in one strong color without outlines. The middle of the head is the hottest place: there the color goes over into its neighbor, so orange gets to amber and green to yellow, but never so far that somebody looks like another player. The rim has the pure color. From there it gets deeper and darker down the legs, to a bit more than half at the ankles. It should look dangerous and a bit eerie, never cute.
+- **Spiders are lit from inside** (`glow.rs`). It's a small round skull, just as big as the circle that can be hit, with two big dark eyes cut out of it, in one strong color without outlines. The middle of the head is the hottest place: there the color goes over into its neighbor, so orange gets to amber and green to yellow, but never so far that somebody looks like another player. Red stays a bit cooler for that reason, or its middle would be gold. The rim has the pure color. From there it gets deeper and darker down the legs, to a bit more than half at the ankles. It should look dangerous and a bit eerie, never cute.
 - **Light from outside colors a spider a little**: swords, blows, explosions and lava, as far as no wall is in between. The part that faces the light shifts softly towards its color and gets brighter, and that fades over the whole spider to the other side. There's no bright edge and no shading, because the owner wants the legs plain. Your own blade hardly counts while you hold it still. And your own color always wins: a light only gets as far as you still can't be mistaken for another player, and the head takes on less than half of what the legs do. One number turns all of it up and down, `OUTSIDE` in `glow.rs`.
 - **The legs carry the pose.** A thigh flows out of the body and gets thin, thigh and shin swell to a knee that's a sharp corner on its outer side, and the last piece is a needle. A needle burns: nearly white at the ankle, in the color of the blade at its point, with a soft light around it that reaches 40 cm. No two legs have the same lengths, one is folded under the body, and every player's spider stands a little differently. One of the eight is the arm: long, with a high elbow, and it holds the weapon away from the body. Every piece of a leg is flat: the color only changes along it, never across.
 - **The blade is the biggest thing on a spider, and it lights the room**: long, thin and white-hot. Its color fills the air for about half its own length to each side, and it lands on every platform nearby. A fast swing makes it almost twice as bright. Only a fast swing leaves a trail, one solid fan of light behind all spiders that's gone in a twentieth of a second.
 - **White is rare.** Only the core of a blade, the middle of a blast and the first bit of a needle are white or close to it.
-- **Each player has two colors that are far apart**: one for the body, and one for the blade, its swing and the needles at the ends of the legs. Orange fights with blue, cyan with yellow, pink with mint and lime with red. No two of these blades look alike, and none looks like somebody else's body. So there are two signs for who is who.
+- **The body says who it is, and the blade says which sword it is.** The body has the color that its player picked. The blade, its swing and the needles at the ends of the legs have the color of the sword. For the big words and the fireworks, every player's color has a second one that's far from it: orange has blue, cyan yellow, pink mint and lime red.
 - **What you need to know is where you look anyway** (`ready.rs`), not in a corner of the screen. A thin line shows where the next web goes, with a ring where it would stick. While a leap charges, the blade gets shorter, fatter and hotter, and arrowheads show up where it was: they point where the leap goes, and flash once when it's full. Everybody sees them, so you also know when somebody else is about to leap.
 - **A hit is a light and a shower of sparks, never a ring.** For a quarter of a second, two blades that meet light up the spiders, the edges of the platforms and the air around them, with real shadows. 60 to 86 sparks fly off, more for a harder blow: short dashes, 4 to 7 cm wide and at most half a meter long, in one hot gold for everybody: it stands out from the violet air, and one color stays readable where four would be confetti. They fly around both fighters and not at them, fall, bounce off the platforms and go out within a second or so by getting shorter and dimmer. Most of them leave in three jets, because an even spray grows into a ring. Blades that stay locked clash 7 times a second, so each of those throws only about 30 sparks and half the light, or the picture would flicker.
 - **Rings mean something.** One shows where everybody starts a round, and one where a web sticks. Nothing that a blade does draws one.
@@ -748,7 +763,7 @@ How a picture comes together, all in `client/src`:
 The other files:
 
 - `paint.rs` turns circles, lines and bands into lists of colored triangles. There are no picture files at all.
-- `heads.rs` has the heads to pick from, for the fight and for the menus: Alien, Angry and Skull. The shape of a head and its eyes are short lists of corners, which get rounded, so a new head only needs new corners. Around one screen, everyone picks theirs while joining, with left and right. Online, heads go by seat until the lobby tells everyone who picked what. On the menus they're lit like in a fight.
+- `heads.rs` has the heads to pick from, for the fight and for the menus: Alien, Angry and Skull. The shape of a head and its eyes are short lists of corners, which get rounded, so a new head only needs new corners. `looks.rs` knows who has which one. On the menus they're lit like in a fight.
 - `glow.rs` says which color a spider has where, from the middle of its head to the points of its needles, and what light from outside does to it.
 - `spider.rs` has the legs that step, brace and trail behind in the air, and the arm. At its top are the lengths of the legs, where they stand and how thick they are. Every foot walks along the surface from right below the body (`foothold` in `walls.rs`): up the wall in a corner, and around the end of a shelf. Where a wall is close, the legs on that side turn away in depth and look shorter, so they don't tangle.
 - `blade.rs` has the blade: a white-hot bar, its glow, its grip, and the fan behind a fast swing. The edge is the outline of a heap of flakes that stream towards the tip: big ones with sharp notches between them, small teeth on top, and both sides different. Each flake gets torn anew 9 to 15 times a second at a moment of its own, so the edge crackles and never jumps as a whole. There's no line around the white: it goes straight into its color, which is strongest right there and gone after a quarter of a meter. That color lies on top of other blades, so two of them close together never become one. **The white is wider than what hits**: 0.29 m against 0.13 m (`[blade] width` in `feel.toml`), so 8 cm more on each side (`WIDER`), for a giant sword too. The fan starts to show at 5 radians per second, and its old end fades away and frays a little.
@@ -828,7 +843,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 - **Weapons:** the blade, a spear, a piercing pistol, a shotgun and a grenade. Everyone starts with a blade.
 - **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. A grenade sticks to a blade, and blasts set off other explosives.
 - **Maps:** the one we have, a pit with bounce pads, a room of loose crates, platforms hanging on chains, and one without gravity. Each round picks another one, with no repeats until all were played. Webs stick to things that move.
-- **Colors:** you choose yours.
+- **Colors:** you choose yours. That's in, and heads as well (section 10).
 
 ### Right after it
 

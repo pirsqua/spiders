@@ -4,6 +4,7 @@
 use super::feel::Change;
 use super::pad::{Pad, PadButton};
 use crate::data::MAP;
+use crate::looks;
 use serde_json::{Map, Value};
 use sim::{AIM_STEPS, Buttons, Input, Level, ModifierPick, Vec2};
 use std::ops::RangeInclusive;
@@ -75,6 +76,10 @@ pub struct Start {
     /// The sword of each seat, like "short", "regular" or "long". Seats that
     /// aren't in the list get the regular one.
     pub swords: Vec<String>,
+    /// The color and the head that each seat wishes for. An empty one, or none, is the
+    /// seat's own.
+    pub colors: Vec<String>,
+    pub heads: Vec<String>,
     /// What's switched on, by file name.
     pub modifiers: Vec<ModifierPick>,
 }
@@ -152,18 +157,18 @@ fn read_start(fields: &mut Fields) -> Result<Start, String> {
             }
         }
     }
-    let mut swords = Vec::new();
-    for sword in fields.list("swords")? {
-        let wrong = || {
-            "\"swords\" is a list of names, like [\"short\", \"regular\", \"long\"].".to_string()
-        };
-        swords.push(sword.as_str().ok_or_else(wrong)?.to_string());
+    let swords = read_names(fields, "swords", "[\"short\", \"regular\", \"long\"]", players)?;
+    let colors = read_names(fields, "colors", "[\"violet\", \"mint\"]", players)?;
+    let heads = read_names(fields, "heads", "[\"skull\", \"alien\"]", players)?;
+    let is_unknown = |name: &&String| !name.is_empty() && looks::color_called(name).is_none();
+    if let Some(name) = colors.iter().find(is_unknown) {
+        let all: Vec<&str> = looks::COLORS.iter().map(|(color, _)| *color).collect();
+        return Err(format!("There's no color \"{name}\". These exist: {}.", all.join(", ")));
     }
-    if swords.len() > players {
-        return Err(format!(
-            "\"swords\" has {} names, but there are {players} players.",
-            swords.len()
-        ));
+    let is_unknown = |name: &&String| !name.is_empty() && !looks::HEADS.contains(&name.as_str());
+    if let Some(name) = heads.iter().find(is_unknown) {
+        let all = looks::HEADS.join(", ");
+        return Err(format!("There's no head \"{name}\". These exist: {all}."));
     }
     let mut modifiers = Vec::new();
     if let Some(value) = fields.take("modifiers") {
@@ -180,7 +185,26 @@ fn read_start(fields: &mut Fields) -> Result<Start, String> {
     }
     // The order in which the menu has them, too.
     modifiers.sort_by(|a, b| a.modifier.cmp(&b.modifier));
-    Ok(Start { players, seed, map, bots, feel, swords, modifiers })
+    Ok(Start { players, seed, map, bots, feel, swords, colors, heads, modifiers })
+}
+
+/// A list with a name for every seat, or for the first few of them.
+fn read_names(
+    fields: &mut Fields,
+    what: &str,
+    example: &str,
+    players: usize,
+) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    for name in fields.list(what)? {
+        let wrong = || format!("\"{what}\" is a list of names, like {example}.");
+        names.push(name.as_str().ok_or_else(wrong)?.to_string());
+    }
+    if names.len() > players {
+        let count = names.len();
+        return Err(format!("\"{what}\" has {count} names, but there are {players} players."));
+    }
+    Ok(names)
 }
 
 fn read_step(fields: &mut Fields) -> Result<Command, String> {
@@ -361,6 +385,8 @@ mod tests {
             bots: vec![],
             feel: Vec::new(),
             swords: Vec::new(),
+            colors: vec![],
+            heads: vec![],
             modifiers: Vec::new(),
         };
         assert_eq!(read(r#"{"do":"start"}"#), Ok(Command::Start(start)));

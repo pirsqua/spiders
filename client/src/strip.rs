@@ -87,7 +87,7 @@ fn describe(session: &Session, seats: &Seats, tools: &[hints::Tool], is_demo: bo
         Phase::MatchOver { .. } => shown.what_next(session.tool),
         // Nobody learns the buttons there.
         _ if session.is_local_match() && !is_demo => {
-            hints::in_match(seats, tools, view.players.len(), view.round == 1)
+            hints::in_match(seats, tools, view.players.len(), view.round == 1, &shown.looks())
         }
         _ => Vec::new(),
     }
@@ -99,6 +99,7 @@ mod tests {
     use crate::controls::Device;
     use crate::fits::{self, SIZES};
     use crate::hints::Tool;
+    use crate::looks::Looks;
 
     #[test]
     fn it_has_room_for_everyone() {
@@ -113,7 +114,7 @@ mod tests {
             for tools in [&all[..1], &all[1..2], &all[2..], &all[..]] {
                 // Only somebody who's alone sees that there's a free seat.
                 for players in if tools.len() == 1 { 1..3 } else { 1..2 } {
-                    let hints = hints::in_match(&one, tools, players, true);
+                    let hints = hints::in_match(&one, tools, players, true, &Looks::default());
                     let mut commands = app.world_mut().commands();
                     let mut strip = commands.entity(root);
                     strip.despawn_children();

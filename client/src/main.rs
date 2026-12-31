@@ -27,6 +27,7 @@ mod lens;
 mod lettering;
 mod light;
 mod look;
+mod looks;
 mod menu;
 mod menu_screen;
 mod neon;
@@ -181,7 +182,8 @@ impl Session {
 
     /// Shows what just happened, and lets you hear it.
     fn react(&mut self, events: &[sim::Event], view: &sim::View) {
-        self.stage.react(events, view);
+        let looks = self.shown().looks();
+        self.stage.react(events, view, looks);
         let shown = self.shown();
         // Sounds go by the last frame. A picture is somewhere between two.
         let (now, swords) = (shown.frame(), shown.sim().swords().to_vec());
@@ -209,7 +211,8 @@ impl Session {
 ///
 /// `--map first` and `--swords short,regular,long` pick the map, and the swords of
 /// the players on this computer in seat order. Without them it's what was picked
-/// last. In the menu, both can still change. `--modifiers dust,overgrown=strong`
+/// last. In the menu, both can still change. `--colors violet,mint` and
+/// `--heads skull,alien` do the same for what the spiders look like. `--modifiers dust,overgrown=strong`
 /// switches these on.
 ///
 /// `--control` takes commands from a script through standard input and answers
@@ -230,6 +233,8 @@ struct Options {
     seed: Option<u64>,
     map: Option<String>,
     swords: Option<Vec<String>>,
+    colors: Option<Vec<String>>,
+    heads: Option<Vec<String>>,
     modifiers: Vec<ModifierPick>,
     film: Option<Film>,
     control: bool,
@@ -374,6 +379,7 @@ fn main() {
 fn add_rules(app: &mut App, session: Session, options: Options) {
     let mut seats = Seats::default();
     seats.last_swords = session.picks.swords.clone();
+    seats.last_looks = session.picks.looks.clone();
     app.insert_resource(session)
         .insert_resource(options)
         .insert_resource(seats)
@@ -398,6 +404,10 @@ fn start(options: &Options) -> Result<Session, String> {
     }
     if let Some(swords) = &options.swords {
         picks.swords = swords.clone();
+    }
+    if options.colors.is_some() || options.heads.is_some() {
+        let [colors, heads] = [&options.colors, &options.heads].map(|it| it.as_deref());
+        picks.looks = looks::from_names(colors.unwrap_or_default(), heads.unwrap_or_default());
     }
     picks.modifiers.clone_from(&options.modifiers);
     // Last time, or in somebody's shortcut, there may have been a map that's gone.
@@ -487,6 +497,8 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
             "--name" => options.name = words.next(),
             "--map" => options.map = words.next(),
             "--swords" => options.swords = words.next().map(|names| picks::read_swords(&names)),
+            "--colors" => options.colors = words.next().map(|names| looks::read_names(&names)),
+            "--heads" => options.heads = words.next().map(|names| looks::read_names(&names)),
             "--modifiers" => {
                 options.modifiers = picks::read_modifiers(&words.next().unwrap_or_default());
             }
@@ -941,8 +953,8 @@ fn hint(session: &Session, seats: &Seats) -> String {
         None => session.is_local_match() && session.over_for == 0.0,
     };
     if let Some(player) = seats.lost().first().filter(|_| is_playing) {
-        let first = session.shown().first_here();
-        let color = shown::name_and_color(first + player).0;
+        let shown = session.shown();
+        let color = shown.looks().name(shown.first_here() + player);
         return format!("{color} lost a gamepad\nPlug it in, or press A on another");
     }
     session.hint.as_ref().map(|(hint, _)| hint.clone()).unwrap_or_default()

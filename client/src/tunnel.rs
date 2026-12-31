@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn a_tunnel_is_open_space_with_rock_on_both_sides_and_light() {
         let data = DataFolder::find().unwrap().read().unwrap();
-        let players = vec![PlayerSetup { spider: "basic".into() }; 2];
+        let players = vec![PlayerSetup::new("basic"); 2];
         let (mode, map, modifiers) = (Mode::Versus, "switchback".into(), Vec::new());
         let config = MatchConfig { seed: 1, mode, map, players, modifiers };
         let sim = Sim::new(&config, &data).unwrap();

@@ -1,0 +1,8 @@
+# How to write a file like this is explained in dust.toml.
+
+name = "Grasshopper"
+does = "Fast charge, huge leaps"
+
+[times]
+blade.charge_time = [0.6, 0.35]
+blade.leap = [1.5, 2.1]

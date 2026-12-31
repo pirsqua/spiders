@@ -10,7 +10,7 @@ const MAP: &str = "name = \"T\"\nroom = [30.0, 12.0]\nspawns = [[0.0, -5.25]]";
 fn real_files() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
     let mut files = Vec::new();
-    for folder in ["", "maps/", "spiders/", "weapons/"] {
+    for folder in ["", "maps/", "modifiers/", "spiders/", "weapons/"] {
         for entry in std::fs::read_dir(root.join(folder)).unwrap() {
             let path = entry.unwrap().path();
             if path.is_file() {

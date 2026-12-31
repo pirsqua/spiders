@@ -8,9 +8,10 @@ use std::collections::VecDeque;
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 const DARK: Ink = Ink(0.010, 0.008, 0.020, 1.0);
 
-/// How wide the white bar is, compared to the blade that hits. This is the middle
-/// between its thin and its fat spots.
-const CORE: f32 = 2.25;
+/// The white bar is so much wider than the blade that hits, in meters. It's the same
+/// for a giant sword, so that its edge doesn't lie either. This is the middle between
+/// its thin and its fat spots.
+const WIDER: f32 = 0.1625;
 /// Its color shows right next to the white, and fades out over this many meters.
 const EDGE: f32 = 0.24;
 /// The edge gets a new corner this often, in meters.
@@ -161,7 +162,7 @@ impl Blade {
         let long = blade.handle.distance(blade.tip);
         let spot = |x: f32, y: f32| blade.handle + along * x + across * y;
         // The shorter a charge makes it, the fatter it gets.
-        let half = blade.width * (CORE + 0.45 * blade.charge) / 2.0;
+        let half = (blade.width * (1.0 + 0.45 * blade.charge) + WIDER) / 2.0;
         let ink = ink.pure();
         // Its color: strong at the white, and soft on the way out. It lies on top of
         // other blades, so that two of them close together never become one.
@@ -235,8 +236,8 @@ mod tests {
                 count += 1.0;
             }
         }
-        let share = sum / count / (view.width * CORE / 2.0);
-        assert!((0.95..1.05).contains(&share), "CORE is off by {share}");
+        let share = sum / count / ((view.width + WIDER) / 2.0);
+        assert!((0.95..1.05).contains(&share), "WIDER is off by {share}");
     }
 
     #[test]

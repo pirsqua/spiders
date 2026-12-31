@@ -7,7 +7,7 @@
 use super::{Answer, Kind, Table};
 use crate::picture::COLORS;
 use serde_json::{Map, Value, json};
-use sim::{Event, EventKind, Phase, Pool, SpiderView, Vec2, View};
+use sim::{Event, EventKind, Level, Phase, Pool, SpiderView, Vec2, View};
 use std::collections::VecDeque;
 
 /// Everything that can happen in a match. `step` can wait for each of them.
@@ -71,6 +71,9 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
     };
     add("paused", json!(table.is_paused()));
     add("seed", json!(sim.config().seed));
+    let modifiers = sim.config().modifiers.iter();
+    let modifiers = modifiers.map(|it| (it.modifier.clone(), json!(level_name(it.level))));
+    add("modifiers", Value::Object(modifiers.collect()));
     add("wins_needed", json!(sim.wins_needed()));
     add("round", json!(view.round));
     add("phase", json!(phase));
@@ -93,6 +96,13 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
         add("lava", view.lava.iter().map(pool).collect());
     }
     answer
+}
+
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Normal => "normal",
+        Level::Strong => "strong",
+    }
 }
 
 fn state_of(spider: &SpiderView) -> Value {

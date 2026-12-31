@@ -27,7 +27,7 @@ The rest of this document already follows each of these six.
 | Which features do we take from SpiderHeck? | Most of them. Section 13 lists what's in, when it comes, and what stays out. |
 | How do you aim? | The left stick moves and aims webs, the right stick aims the weapon, so your weapon stays on an enemy while you web away. There's no switch for another layout. |
 | More weapons and maps | Only once netplay works, so that each one is tested online from its first day. Until then it's blades on one map. |
-| Modifiers | Right after the first version, once the feel is settled. |
+| Modifiers | Right after the first version. The first five are built, all off by default (section 6). |
 | Hats and colors | All open from the start, with nothing to earn. |
 | How should it look? | Neon on black: glowing colors, strong light, big explosions and lots of particles. Section 10 has the details. |
 | What are "mods"? | Match modifiers like SpiderHeck's, added by the owner as data files. Players don't write their own. Section 6 is built on this. |
@@ -201,7 +201,7 @@ data/
   maps/switchback.toml the other big one, with two tunnels
   weapons/blade.toml   name, how it's held, picture and sound names
   spiders/basic.toml   name, colors, and any differences from feel.toml
-  modifiers/           empty until we add the first one
+  modifiers/dust.toml  one file for each match modifier, see section 6
 ```
 
 A taste of `feel.toml`:
@@ -366,12 +366,12 @@ Where ours is different, that's on purpose. Theirs let somebody hang half over t
 
 ## 6. Extensions we design for now
 
-None of these get built in the first six milestones. The last column is what milestone 2 does so that they fit later.
+None of these were built in the first six milestones, and most still aren't. The last column is what milestone 2 does so that they fit later.
 
 | Later | How it fits | What we do now |
 |---|---|---|
 | More than 4 players | Player count is a value in the match setup. GGRS takes any number. Traffic grows with every pair of players, so I expect 8 to work and 16 to struggle. | No fixed-size arrays and no "4" in the code. CI runs matches with 1, 2, 4 and 8 spiders. |
-| Match modifiers | A file lists changes such as `web.max_length` times 1.5, with a normal and a strong level. Ones that need new behaviour also switch on a named rule in `sim`. | Every feel value has a name that a file can point to. |
+| Modifiers with new behaviour, like a shield that takes one hit | The file also switches on a named rule in `sim`. Ones that only change numbers are built, see below. | Every feel value has a name that a file can point to. |
 | More levels | One file per map. Moving parts follow a path driven by the frame counter. | The map loader knows nothing about any specific map. |
 | Saved players | A profile file holds a name, a spider and colors. The parts that affect play go into the match setup, which everyone receives. | `MatchConfig` holds one `PlayerSetup` per slot from the start. |
 | Characters with trade-offs | A spider file changes feel values: heavier body, shorter web, stronger blade. | Each spider has **its own copy of the feel values** in the state. No rule reads the shared file directly. |
@@ -383,6 +383,39 @@ None of these get built in the first six milestones. The last column is what mil
 
 For one player's values, the order is: feel file, then spider type, then the player's own setup, then match modifiers. The result is worked out at the start of a round and is part of the hashed state, so a mismatch shows up at once.
 
+### Match modifiers
+
+Built on 30 December 2026: things to switch on before a match that make it a different one, for everybody. **Everything is off until somebody turns it on**, and a match without any plays and hashes exactly as before.
+
+| File in `data/modifiers` | Name | What it changes: normal, strong |
+|---|---|---|
+| `dust.toml` | Light as Dust | gravity times 0.5, 0.25 |
+| `overgrown.toml` | Overgrown | swords 1.35, 1.6 times as long and 1.8, 2.8 times as wide, with the strength to turn them |
+| `shockwave.toml` | Shockwave | a clash throws both 3, 5.5 times as fast |
+| `grasshopper.toml` | Grasshopper | a leap charges in 0.6, 0.35 of the time and goes 1.5, 2.1 times as fast |
+| `live_wire.toml` | Live Wire | webs pull 1.6, 2.4 times as hard, and the top speeds are higher |
+
+- **A new one is a new file.** Copy `dust.toml`, which explains the format. `[times]` multiplies a value from the feel file, `[set]` replaces it, and both have a number for normal and one for strong. It shows up in the menu by itself. Only values that every spider has a copy of can change (`[body]` to `[blade]`), not the rounds, the lava or the camera.
+- **They come last**, after the sword and whatever else a spider has of its own, so all three swords get longer together. Several can be on at once and count one after the other, in the order of their file names. The code is `sim/src/modifiers.rs`, and it doesn't know any single one of them.
+- **Mistakes show up early.** Every file is tried with every sword on both levels when it's read. Two that work alone could still be too much together, so `cargo test -p sim --test modifiers` tries every mix.
+- **They're part of the match setup**, so everybody online has the same ones. Whoever opened the match picks them in the lobby, and the others see them. A replay has them too (format 2). Replays in format 1 are from before, and still play.
+- **Nobody has to guess.** Their names stand at the top for the first three seconds of a match, two of those while people already fight, and for the second before every other round. The pause and the lobby say them as well. They stay on for a rematch, but the game doesn't remember them after it's closed.
+- **For scripts:** `{"do":"start","modifiers":{"dust":"strong"}}`, and `client --modifiers dust,overgrown=strong`.
+
+Bots tried them: 36 matches on both maps with 2, 3 and 4 spiders and all three swords, for each line (`cargo run -p harness --release --example modifiers -- matches=12`).
+
+| | Rounds | A round, in the middle | The longest | Clashes, knockouts by a blade, a minute | Out in the first second |
+|---|---|---|---|---|---|
+| Nothing on | 702 | 13.1 s | 282 s | 13.1, 5.7 | 12% |
+| Light as Dust, strong | 704 | 11.8 s | 139 s | 18.1, 7.5 | 13% |
+| Overgrown, strong | 690 | 11.7 s | 187 s | 27.1, 6.2 | 15% |
+| Shockwave, strong | 718 | 18.1 s | 360 s | 12.6, 4.5 | 9% |
+| Grasshopper, strong | 698 | 11.5 s | 197 s | 12.2, 6.7 | 13% |
+| Live Wire, strong | 710 | 11.4 s | 140 s | 14.4, 7.6 | 20% |
+| All five, strong | 684 | 15.1 s | 157 s | 27.3, 6.5 | 20% |
+
+Every match ended. No blade came apart from its spider, and for 100 knockouts, a fast blade went through somebody without a hit less than once, giant ones too. Whether they're fun is up to people.
+
 ## 7. Netplay
 
 Every machine runs the full game. Each sends only its own inputs to the others. When a remote input is late, the game guesses that the player kept doing the same thing. If the guess was wrong, it goes back, applies the real input and plays up to 7 frames again.
@@ -393,9 +426,9 @@ The crate `net` does all of this, and the client uses it (section 10). Three cop
 
 ### Starting a match
 
-One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, the spiders and everyone's address. From then on every machine talks to every other one directly.
+One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one directly.
 
-Until the start, everybody can still pick another sword, and the opener another map. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
+Until the start, everybody can still pick another sword, and the opener another map and modifiers. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
 
 Before the first frame, everyone sends everyone these five things: build version, data hash, match setup, the result of a short trial match, and who they've heard so far. That finds:
 
@@ -528,7 +561,7 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 
 | Command | Does |
 |---|---|
-| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword and the values from the files |
+| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"modifiers":{"dust":"strong"},"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword, no modifiers and the values from the files |
 | `{"do":"step","frames":10}` | Plays exactly that many frames, 1 if it doesn't say |
 | `{"do":"step","until":"knocked_out","frames":3600}` | Plays until something happens, but not longer than this. With `"player":2` it has to happen to that player. `event` in the answer says what it was, or `null` |
 | `{"do":"input","player":0,"input":{"move":[1,0],"aim":[0,1],"web":[1,1],"hold":["jump","web","use"]}}` | Holds this until the next one. What's left out is at rest |
@@ -610,6 +643,7 @@ The menu has six entries: play here, open, join, watch a replay, the volume, qui
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
+- `banner.rs` says which modifiers are on when a round begins.
 - `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, the map and the swords in `online.txt`, next to `data`.
 - `picks.rs` knows what there is to pick from. It asks the data files, so a new sword or map shows up in the menu by itself.
 
@@ -618,6 +652,7 @@ How it behaves, and why:
 - **Whoever joins gets a place with a big head** in their color, and all four places stand side by side. A free one says what to press. In the lobby it's the same picture with everyone's name.
 - **Everybody picks at the same time**, each with their own stick or arrows, on their own place: a sword or a head with left and right, and up and down go from one to the other. The sword comes first, because it changes the fight. It's drawn in its color and as long as it is next to the others. So on this screen no stick moves the light, and A always means "go on".
 - **The map is a screen of its own** after that, because it's for all of them, and anybody may pick it. The drawings all have the same scale, so a small map looks small. For 0.4 seconds nothing there begins a match, because two people often say "go on" at once.
+- **Modifiers have a screen of their own**, one button below the maps and one in the lobby of whoever opened the match. Each has its name, what it does, and off, on and strong next to each other, which left and right change. Whoever plays here may turn them, and that counts at once.
 - **A rematch keeps everything.** Other swords or another map are one step away, from the pause and after a match, and nobody has to join again.
 - **Typing an address:** numbers or a name, with an optional port. The usual one is 7777. Names like the ones Tailscale gives out are looked up on the side, because that can take seconds. IPv6 isn't supported.
 - **Without a keyboard**, a gamepad gets keys on the screen, digits for the address and letters for the name.
@@ -716,7 +751,7 @@ The other files:
 - `heads.rs` has the heads to pick from, for the fight and for the menus: Alien, Angry and Skull. The shape of a head and its eyes are short lists of corners, which get rounded, so a new head only needs new corners. Around one screen, everyone picks theirs while joining, with left and right. Online, heads go by seat until the lobby tells everyone who picked what. On the menus they're lit like in a fight.
 - `glow.rs` says which color a spider has where, from the middle of its head to the points of its needles, and what light from outside does to it.
 - `spider.rs` has the legs that step, brace and trail behind in the air, and the arm. At its top are the lengths of the legs, where they stand and how thick they are. Every foot walks along the surface from right below the body (`foothold` in `walls.rs`): up the wall in a corner, and around the end of a shelf. Where a wall is close, the legs on that side turn away in depth and look shorter, so they don't tangle.
-- `blade.rs` has the blade: a white-hot bar, its glow, its grip, and the fan behind a fast swing. The edge is the outline of a heap of flakes that stream towards the tip: big ones with sharp notches between them, small teeth on top, and both sides different. Each flake gets torn anew 9 to 15 times a second at a moment of its own, so the edge crackles and never jumps as a whole. There's no line around the white: it goes straight into its color, which is strongest right there and gone after a quarter of a meter. That color lies on top of other blades, so two of them close together never become one. **The white is wider than what hits**: 0.29 m (`CORE`) against 0.13 m (`[blade] width` in `feel.toml`), so 8 cm more on each side. The fan starts to show at 5 radians per second, and its old end fades away and frays a little.
+- `blade.rs` has the blade: a white-hot bar, its glow, its grip, and the fan behind a fast swing. The edge is the outline of a heap of flakes that stream towards the tip: big ones with sharp notches between them, small teeth on top, and both sides different. Each flake gets torn anew 9 to 15 times a second at a moment of its own, so the edge crackles and never jumps as a whole. There's no line around the white: it goes straight into its color, which is strongest right there and gone after a quarter of a meter. That color lies on top of other blades, so two of them close together never become one. **The white is wider than what hits**: 0.29 m against 0.13 m (`[blade] width` in `feel.toml`), so 8 cm more on each side (`WIDER`), for a giant sword too. The fan starts to show at 5 radians per second, and its old end fades away and frays a little.
 - `sparks.rs` has the sparks: how they fly, bounce, cool down and shine. There are never more than 480 at once, and the oldest ones go first.
 - `effects.rs` has flashes, explosions, legs that fly off, paint that sticks to walls and runs down, and fireworks for whoever wins the match.
 - `walls.rs`, `lamps.rs`, `valley.rs` and `pass.rs` are the map, the lamps under its platforms and what's behind it. All of it is painted once, not for every picture.
@@ -797,7 +832,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 
 ### Right after it
 
-- **Modifiers**, each with a normal and a strong level. Most only change a number that's already in the feel file. A few need a small rule, like a shield that takes one hit.
+- **Modifiers**, each with a normal and a strong level. The first five are built (section 6). They only change numbers that are already in the feel file. A few more need a small rule, like a shield that takes one hit.
 - **Versus settings and presets:** score to win, which maps, which weapons.
 - **Waves for 1 to 4 players:** three lives, three waves per map, an upgrade to pick in between. The first enemies are a flyer that charges with a blade, an armored ball that chases you, and a darting shooter. Hurting your friends can be switched off.
 - **More weapons and maps:** a bigger and a double blade, a mine, a rocket launcher, bouncing saws and a laser. Platforms that move, spin and break.

@@ -322,9 +322,9 @@ mod tests {
         let data = data::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data"))).unwrap();
         let player = |sword: &&str| PlayerSetup { spider: data::spider_with(sword) };
         let players = ["short", "regular", "long"].iter().map(player).collect();
-        let map = data::MAP.into();
-        let mut sim =
-            Sim::new(&MatchConfig { seed: 7, mode: Mode::Versus, map, players }, &data).unwrap();
+        let (mode, map, modifiers) = (Mode::Versus, data::MAP.into(), Vec::new());
+        let config = MatchConfig { seed: 7, mode, map, players, modifiers };
+        let mut sim = Sim::new(&config, &data).unwrap();
         let mut bots: Vec<Bot> = (1..=3).map(Bot::new).collect();
         let solids = sim.solids();
         for _ in 0..frames {

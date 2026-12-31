@@ -1,0 +1,21 @@
+# A match modifier: something to switch on before a match, for everybody.
+#
+# To make another one, copy this file. Its name there is up to you, and it shows up
+# in the menu by itself. Each line names a value from feel.toml, like gravity in
+# [body], and then the number for the normal and for the strong level.
+#
+#   [times]                        multiplies the value
+#   body.gravity = [0.5, 0.25]
+#
+#   [set]                          replaces it
+#   blade.hits_walls = [true, true]
+#
+# Modifiers come last, on top of each player's own sword. If two that are on change
+# the same value, both count. A typo or a number that can't work gives an error that
+# names this file. The test `cargo test -p sim --test modifiers` tries every mix.
+
+name = "Light as Dust"
+does = "Everybody falls slowly"
+
+[times]
+body.gravity = [0.5, 0.25]

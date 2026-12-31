@@ -24,10 +24,11 @@ Rules for any agent working in this repo. `DESIGN.md` explains why; this file sa
 
 ## Scope
 
-- Don't add weapons, enemies, maps, modes or modifiers until the owner asks for them. The two big maps, `bridge` and `switchback`, were asked for, and so were the short and the extra long sword. Versus is the only mode for now, and a new one is a new file in `sim/src/modes`.
+- Don't add weapons, enemies, maps or modes until the owner asks for them. The two big maps, `bridge` and `switchback`, were asked for, and so were the short and the extra long sword. Versus is the only mode for now, and a new one is a new file in `sim/src/modes`.
 - `DESIGN.md` section 13 says which features come when. More weapons and maps wait until netplay works.
 - The left stick aims webs and the right stick aims the weapon. A web never moves the weapon, and there's no switch for another layout.
 - Build only the current milestone. Leave room for later features the way `DESIGN.md` section 6 describes, and no further.
+- A match modifier is one file in `data/modifiers` and needs no code (`DESIGN.md` section 6). Everything stays off by default. One that needs a rule of its own in `sim` waits until the owner asks for it. After a new one, run the bots with it (`--example modifiers`), and `cargo test -p sim --test modifiers`.
 - Lava is a pool in a map file (`[[lava]]`), and what it does is under `[lava]` in the feel file. Its sides and its bottom have to end in rock, and nobody may start beside it. Tests look for both.
 - Nothing in a map hides a spider, a web or a blade, not even for a moment. The owner asked for that.
 - Don't use names, sprites, sounds, level layouts or text from SpiderHeck or any other game.
@@ -50,6 +51,7 @@ cargo run -p client --release -- --replay X   watch a replay [4]
 cargo run -p harness --release -- control     JSON commands on stdin, answers on stdout, no screen [5]
 cargo run -p client --release -- --control    the same commands for the real game [5]
 python3 harness/examples/knockout.py          finds a knockout and takes its picture, a script to copy from [5]
+cargo run -p harness --release --example modifiers     bots try every match modifier
 cargo run -p client --release                 the game [6]
 cargo run -p sound --release --bin listen -- tour tour.wav     every sound, one after another
 cargo test -p client evening                  whole evenings with pretend gamepads, without a window [6]

@@ -11,6 +11,7 @@ use crate::watch::Watching;
 use crate::{Clock, Options, Session};
 use crate::{again, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
+use sim::ModifierPick;
 use sound::bank::{SEATS, Sound};
 use sound::mixer::Play;
 use std::path::Path;
@@ -55,6 +56,7 @@ struct Answer {
     /// What's lit, written, picked or turned up.
     small: (Option<Item>, String, String, u8),
     picks: (Vec<usize>, Vec<String>, Vec<Pick>),
+    modifiers: Vec<ModifierPick>,
 }
 
 impl Answer {
@@ -62,7 +64,9 @@ impl Answer {
         let texts = (menu.name.clone(), menu.address.clone());
         let small = (menu.lit(), texts.0, texts.1, menu.volume);
         let picks = (seats.heads(), seats.swords(), seats.picking());
-        Answer { screen: menu.screen().clone(), seats: seats.devices.len(), small, picks }
+        let modifiers = menu.modifiers.clone();
+        let (screen, seats) = (menu.screen().clone(), seats.devices.len());
+        Answer { screen, seats, small, picks, modifiers }
     }
 
     /// Only for what somebody did. When a screen comes up by itself, it's silent.
@@ -115,7 +119,9 @@ fn follow_presses(
         follow_match(session, seats, &presses, &knobs, interrupted);
         return presses.into_iter().map(|(_, press)| press).collect();
     }
-    if is_joining(&before) || before == Screen::Map(Ahead::Match) {
+    if is_joining(&before)
+        || matches!(before, Screen::Map(Ahead::Match) | Screen::Modifiers(Ahead::Match))
+    {
         seats.forget_lost();
     }
     let pressed = presses.iter().map(|(_, press)| press.clone()).collect();
@@ -141,8 +147,13 @@ fn follow_presses(
             }
             Some(order) => carry_out(order, session, seats),
         }
+        // They count at once, and in the lobby everybody sees them right away.
+        if session.menu.modifiers != session.picks.modifiers {
+            session.picks.modifiers.clone_from(&session.menu.modifiers);
+            keep_picks(session, seats);
+        }
         match session.menu.screen() {
-            Screen::Map(Ahead::Match) if before == Screen::JoinHere => {
+            Screen::Map(Ahead::Match) if before != Screen::Map(Ahead::Match) => {
                 session.screen_for = TIME_TO_LOOK - TIME_FOR_MAP;
             }
             // The light begins on the one that everybody sees.
@@ -333,6 +344,7 @@ fn play_here(session: &mut Session, seats: &mut Seats) {
             return;
         }
         session.picks.map = map.id.clone();
+        session.picks.modifiers.clone_from(&session.menu.modifiers);
         keep_picks(session, seats);
     }
     session.game.paused = false;
@@ -456,7 +468,14 @@ fn follow_online(session: &mut Session, demo: bool, skip_result: bool) {
     }
     let screen = match online.now() {
         // The others may come and go meanwhile.
-        Now::Lobby(_) if *session.menu.screen() == Screen::Map(Ahead::Lobby) => return,
+        Now::Lobby(_)
+            if matches!(
+                session.menu.screen(),
+                Screen::Map(Ahead::Lobby) | Screen::Modifiers(Ahead::Lobby)
+            ) =>
+        {
+            return;
+        }
         Now::LookingUp | Now::Lobby(_) | Now::Checking => Screen::Lobby(goal(&online.plan)),
         Now::Playing if *session.menu.screen() == Screen::Leave => Screen::Leave,
         Now::Playing => Screen::Closed,

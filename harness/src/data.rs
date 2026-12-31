@@ -19,7 +19,7 @@ pub fn spider_with(sword: &str) -> String {
 
 pub fn read(folder: &Path) -> Result<GameData, String> {
     let mut files = Vec::new();
-    for inner in ["", "maps", "spiders", "weapons"] {
+    for inner in ["", "maps", "modifiers", "spiders", "weapons"] {
         let Ok(entries) = std::fs::read_dir(folder.join(inner)) else { continue };
         for path in entries.flatten().map(|entry| entry.path()) {
             let name = path.file_name().and_then(|name| name.to_str());

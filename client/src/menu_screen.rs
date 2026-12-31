@@ -14,13 +14,14 @@ use crate::look::{
 use crate::menu::{Ahead, Goal, Item, Menu, Screen};
 use crate::online::{How, Now, Online};
 use crate::paint::Ink;
-use crate::picks::{self, Choices};
+use crate::picks::{self, Choices, LEVELS};
 use crate::recording::{KEPT, now};
 use crate::replays::{Entry, how_long_ago, time};
 use crate::shown::name_and_color;
 use crate::sign::LEAN;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
+use sim::{Level, ModifierPick};
 
 const WRONG: Color = Color::srgb(1.0, 0.45, 0.4);
 /// Something to pick that isn't chosen, and a place at the table.
@@ -62,6 +63,8 @@ enum Row {
     Places(Vec<Place>),
     /// The maps, next to each other.
     Maps(Vec<Card>),
+    /// Modifiers, one below the other.
+    Twists(Vec<Switch>),
     /// Buttons next to each other: the item, what it says, and whether it's lit
     /// and works.
     Buttons(Vec<(usize, String, [bool; 2])>),
@@ -126,6 +129,15 @@ struct Card {
     lit: bool,
     /// There's a place to start for everybody.
     works: bool,
+}
+
+/// A modifier, and how much of it is on.
+#[derive(Clone, Debug, PartialEq)]
+struct Switch {
+    item: usize,
+    twist: picks::Twist,
+    level: Option<Level>,
+    lit: bool,
 }
 
 /// One line in the list of replays.
@@ -203,6 +215,9 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         Screen::Letters(_) => "YOUR NAME",
         Screen::Paused => {
             lost_gamepads(&mut rows, seats, tool);
+            if seats.lost().is_empty() {
+                rows.extend(with_modifiers(menu, &menu.modifiers));
+            }
             "PAUSED"
         }
         Screen::Replays => {
@@ -230,6 +245,10 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
             };
             rows.push(Row::Maps(maps(menu, players)));
             "WHERE?"
+        }
+        Screen::Modifiers(_) => {
+            rows.push(Row::Twists(switches(menu)));
+            "MODIFIERS"
         }
         Screen::Lobby(goal) => {
             if let Some(online) = online {
@@ -274,7 +293,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         let lit = Some(*item) == menu.lit();
         rows.push(match item {
             // They're there already.
-            Item::Map(_) => continue,
+            Item::Map(_) | Item::Modifier(_) => continue,
             Item::Address => field(i, "Address", &menu.address, lit),
             Item::Name => field(i, "Name", &menu.name, lit),
             Item::Replay(replay) => {
@@ -295,6 +314,10 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                     (Item::PickMap, _) => match online.map(Online::now) {
                         Some(Now::Lobby(lobby)) => format!("Map: {}", map_name(menu, &lobby.map)),
                         _ => "Map".into(),
+                    },
+                    (Item::Modifiers, _) => match menu.modifiers.len() {
+                        0 => "Modifiers: none".into(),
+                        count => format!("Modifiers: {count} on"),
                     },
                     (Item::Volume, _) if menu.volume == 0 => "Volume off".into(),
                     (Item::Volume, _) => format!("Volume {}", menu.volume),
@@ -402,10 +425,12 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Again if opens => "Open again",
         Item::Again => "Join again",
         Item::Back if matches!(menu.screen(), Screen::Over(_)) => "Menu",
+        Item::Back if matches!(menu.screen(), Screen::Modifiers(_)) => "Done",
         Item::Back => "Back",
         // These have their own place on the screen, or a number in them.
         Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
         Item::OneMore | Item::Volume | Item::Map(_) | Item::PickMap => "",
+        Item::Modifiers | Item::Modifier(_) => "",
         Item::Erase | Item::Clear | Item::Done => "",
     }
 }
@@ -473,6 +498,34 @@ fn maps(menu: &Menu, players: usize) -> Vec<Card> {
     all.iter().enumerate().skip(first).take(MAPS_SHOWN).map(card).collect()
 }
 
+/// How many modifiers fit below each other.
+const MODIFIERS_SHOWN: usize = 7;
+
+/// All of them, or the lit one and the ones around it.
+fn switches(menu: &Menu) -> Vec<Switch> {
+    let all = &menu.choices.modifiers;
+    let lit = match menu.lit() {
+        Some(Item::Modifier(number)) => number,
+        _ => all.len(),
+    };
+    let last_first = all.len().saturating_sub(MODIFIERS_SHOWN);
+    let first = lit.saturating_sub(MODIFIERS_SHOWN / 2).min(last_first);
+    let switch = |(item, twist): (usize, &picks::Twist)| Switch {
+        item,
+        twist: twist.clone(),
+        level: picks::level_of(&menu.modifiers, &twist.id),
+        lit: item == lit,
+    };
+    all.iter().enumerate().skip(first).take(MODIFIERS_SHOWN).map(switch).collect()
+}
+
+/// Says which ones are on, in as many lines as that takes. Nothing if none are.
+fn with_modifiers(menu: &Menu, picks: &[ModifierPick]) -> Vec<Row> {
+    let names = menu.choices.names_of(picks);
+    let line = |names: &[String]| line(names.join(",  "), SMALL, LIT);
+    names.chunks(3).map(line).collect()
+}
+
 fn free(name: &str) -> Place {
     Place {
         ink: SLAB_EDGE,
@@ -517,6 +570,7 @@ fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online, seats: &Seats, menu: 
             let opener = entries.first().map_or("The opener", |entry| &entry.name);
             let map = map_name(menu, &lobby.map);
             rows.push(line(format!("{opener} starts the match on {map}"), READ, WORDS));
+            rows.extend(with_modifiers(menu, &lobby.modifiers));
         }
     }
     if goal == Goal::Join {
@@ -607,6 +661,15 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Places(places) => spawn_places(panel, places),
         Row::Maps(cards) => spawn_maps(panel, cards),
+        Row::Twists(switches) => {
+            let column =
+                Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() };
+            panel.spawn(column).with_children(|column| {
+                for switch in switches {
+                    spawn_switch(column, switch);
+                }
+            });
+        }
         Row::Buttons(buttons) => {
             panel.spawn(in_a_row(12.0)).with_children(|row| {
                 for (item, text, how) in buttons {
@@ -936,6 +999,52 @@ fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: 
     });
 }
 
+/// A modifier: its name, what it does, and off, on and strong next to each other. The
+/// one that counts is a pale slab, so what's on can be seen from the couch.
+fn spawn_switch(column: &mut ChildSpawnerCommands, switch: &Switch) {
+    const SIZE: Vec2 = Vec2::new(1080.0, 56.0);
+    const STEP: Vec2 = Vec2::new(106.0, 36.0);
+    let Switch { item, twist, level, lit } = switch;
+    let is_on = level.is_some();
+    let mut slab = spawn_item(column, *item, SIZE, false, true);
+    if *lit {
+        slab.insert(glow(LIT.with_alpha(0.6), 18.0));
+    }
+    slab.with_children(|slab| {
+        if *lit {
+            spawn_slab(slab, SIZE.x, SIZE.y, DARK.with_alpha(1.0));
+            spawn_edge(slab, SIZE.x, SIZE.y, LIT);
+        }
+        let part =
+            |wide: f32| Node { width: px(wide), align_items: AlignItems::Center, ..default() };
+        let name = if is_on || *lit { Color::WHITE } else { WORDS };
+        slab.spawn(part(310.0)).with_children(|part| {
+            spawn_fitting(part, &twist.name, READ, 296.0, name);
+        });
+        slab.spawn(part(370.0)).with_children(|part| {
+            spawn_fitting(part, &twist.does, SMALL, 356.0, WORDS);
+        });
+        for (word, step) in ["off", "on", "strong"].into_iter().zip(LEVELS) {
+            let node = Node { width: px(STEP.x), height: px(STEP.y), ..in_a_row(0.0) };
+            slab.spawn(node).with_children(|node| {
+                let ink = match (step == *level, is_on) {
+                    (true, true) => {
+                        spawn_slab(node, STEP.x, STEP.y, LIT);
+                        ON_LIT
+                    }
+                    // Off is nothing to look at.
+                    (true, false) => {
+                        spawn_slab(node, STEP.x, STEP.y, EDGE);
+                        Color::WHITE
+                    }
+                    _ => QUIET,
+                };
+                spawn_letters(node, word, SMALL, ink);
+            });
+        }
+    });
+}
+
 /// Something that can be picked. The lit one is a slab of light.
 fn spawn_item<'a>(
     parent: &'a mut ChildSpawnerCommands,
@@ -990,6 +1099,7 @@ mod tests {
             Screen::Keypad,
             Screen::JoinHere,
             Screen::Map(Ahead::Match),
+            Screen::Modifiers(Ahead::Match),
             Screen::Paused,
             Screen::Letters(Goal::Open),
             Screen::Replays,
@@ -1014,6 +1124,12 @@ mod tests {
         seats.notice(&there.collect::<Vec<_>>());
         assert_eq!(seats.lost().len(), lost);
         seats
+    }
+
+    fn all_strong() -> Vec<ModifierPick> {
+        let data = DataFolder::find().unwrap().read().unwrap();
+        let pick = |id: &String| ModifierPick { modifier: id.clone(), level: Level::Strong };
+        data.modifiers.keys().map(pick).collect()
     }
 
     fn menu(screen: Screen, names: &[&str]) -> Menu {
@@ -1046,7 +1162,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 6 + 3 + 3 + 15 + 2 + 3 + 5 + 40 + 8 + 2 + 1 + 4 + 2);
+        assert_eq!(items, 6 + 3 + 3 + 15 + 2 + 4 + 6 + 5 + 40 + 8 + 2 + 1 + 4 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of
@@ -1062,6 +1178,7 @@ mod tests {
                         "Only addresses like 192.0.2.10 work, not the long ones (IPv6).".into(),
                     );
                 }
+                menu.modifiers = all_strong();
                 menu.one_more = (*menu.screen() == Screen::Paused).then_some(4);
                 let seats = seats(players, lost);
                 pages.push(page(&menu, None, &seats, Tool::PlayStation, &TOOLS));
@@ -1080,7 +1197,8 @@ mod tests {
             players: vec![long.clone()],
         };
         let machines = NAMES.iter().enumerate().map(machine).collect();
-        let everyone = net::Lobby { machines, map: "bridge".into(), you: 1 };
+        let modifiers = all_strong();
+        let everyone = net::Lobby { machines, map: "bridge".into(), modifiers, you: 1 };
         let choices = Choices::new(&DataFolder::find().unwrap().read().unwrap());
         let places = places_in_lobby(&everyone, &seats(4, 0), &choices, Goal::Open);
         assert_eq!(places.iter().filter(|place| place.sword_arrows.is_some()).count(), 1);

@@ -1,0 +1,10 @@
+# How to write a file like this is explained in dust.toml.
+
+name = "Live Wire"
+does = "Webs yank much harder"
+
+[times]
+web.pull = [1.6, 2.4]
+web.tug = [2.0, 3.5]
+web.pull_speed = [1.25, 1.5]
+body.max_speed = [1.2, 1.45]

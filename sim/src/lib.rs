@@ -17,6 +17,7 @@ mod joints;
 mod lava;
 mod math;
 mod modes;
+mod modifiers;
 mod replay;
 mod rng;
 mod round;
@@ -35,6 +36,7 @@ pub use data::{
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};
 pub use modes::Mode;
+pub use modifiers::{Level, Modifier, ModifierPick};
 pub use replay::{
     About, Difference, Knockout, MOST_REPLAY_BYTES, Origin, Playback, Recorder, Replay, ReplayError,
 };

@@ -71,7 +71,8 @@ fn run(arguments: &[String]) -> Result<(), String> {
             let transport = bind(address)?;
             let address = transport.local_address().map_err(|error| error.to_string())?;
             println!("open at {address}");
-            let table = Table { seed: 1, mode: Mode::Versus, map: "first".into(), seats: 8 };
+            let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
+            let table = Table { seed: 1, mode, map, modifiers, seats: 8 };
             OnlineGame::open(Box::new(transport), data, me, table, settings)
         }
         "join" => {

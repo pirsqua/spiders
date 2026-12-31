@@ -5,6 +5,7 @@
 //! where possible, and the field.
 
 use crate::Vec2;
+use crate::modifiers::Modifier;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -26,6 +27,10 @@ pub struct GameData {
     /// was any don't have it, and without it their hash stays what it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lava: Option<LavaRules>,
+    /// What can be switched on for a match. Data from before there were any has the
+    /// same hash as then.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub modifiers: BTreeMap<String, Modifier>,
     /// How the camera moves, from `[camera]` in the feel file. The sim never uses
     /// it, and it doesn't count for the hash, because a camera can't change a
     /// match. So everyone may have their own.
@@ -498,7 +503,7 @@ impl fmt::Display for DataError {
 impl core::error::Error for DataError {}
 
 impl DataError {
-    fn new(file: &str, message: impl ToString) -> Self {
+    pub(crate) fn new(file: &str, message: impl ToString) -> Self {
         DataError { file: file.to_string(), line: None, message: message.to_string() }
     }
 }
@@ -520,6 +525,7 @@ impl GameData {
             weapons: BTreeMap::new(),
             maps: BTreeMap::new(),
             lava,
+            modifiers: BTreeMap::new(),
             camera,
             sound,
             last_knockout,
@@ -540,6 +546,9 @@ impl GameData {
                 "maps" => {
                     data.maps.insert(name, read_map(path, text)?);
                 }
+                "modifiers" => {
+                    data.modifiers.insert(name, Modifier::read(path, text)?);
+                }
                 _ => continue,
             }
             data.files.push((path.into(), text.into()));
@@ -549,6 +558,10 @@ impl GameData {
                 let file = format!("spiders/{name}.toml");
                 let message = format!("there's no weapon called \"{}\"", spider.weapon);
                 return Err(DataError::new(&file, message));
+            }
+            // Each one has to work with every sword, on both levels.
+            for (name, modifier) in &data.modifiers {
+                modifier.check(&format!("modifiers/{name}.toml"), &spider.feel)?;
             }
         }
         if data.lava.is_none()
@@ -568,7 +581,7 @@ impl GameData {
 
 /// Turns text into a typed value. Wrong types, missing fields and names that
 /// don't exist are all errors.
-fn read<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, DataError> {
+pub(crate) fn read<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, DataError> {
     toml::from_str(text).map_err(|error| DataError {
         file: file.to_string(),
         line: error.span().map(|span| text[..span.start].matches('\n').count() + 1),
@@ -707,9 +720,8 @@ fn read_spider(
     let spider: SpiderFile = read(file, text)?;
     let sword = spider.sword.clone().unwrap_or_else(|| REGULAR_SWORD.into());
 
-    // First the sword, then whatever is this spider's own. Match modifiers will
-    // go through this same function later: a list of changes on top of what's
-    // already there.
+    // First the sword, then whatever is this spider's own. Match modifiers come on
+    // top of that, but only once a match begins (`modifiers.rs`).
     let mut base = base.clone();
     if sword != REGULAR_SWORD {
         let Some(changes) = swords.get(&sword) else {
@@ -772,7 +784,7 @@ fn read_map(file: &str, text: &str) -> Result<Map, DataError> {
 
 /// Stops values that would break the physics, like a weight of 0. Whether a
 /// value plays well is not checked here.
-fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
+pub(crate) fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
     let Feel { body, crawl, jump, air, web, blade } = feel;
     let checks = [
         ("body", "radius", body.radius, 0.05, 5.0),

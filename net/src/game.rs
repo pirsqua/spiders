@@ -10,7 +10,7 @@ use crate::reason::EndReason;
 use crate::session::{Session, Update};
 use crate::settings::Settings;
 use crate::{MatchMessage, Transport};
-use sim::{GameData, Input, PlayerSetup};
+use sim::{GameData, Input, ModifierPick, PlayerSetup};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -238,6 +238,13 @@ impl OnlineGame {
     pub fn set_map(&mut self, map: String) {
         if let State::Open(lobby) = &mut self.state {
             lobby.set_map(map);
+        }
+    }
+
+    /// The same for what's switched on.
+    pub fn set_modifiers(&mut self, modifiers: Vec<ModifierPick>) {
+        if let State::Open(lobby) = &mut self.state {
+            lobby.set_modifiers(modifiers);
         }
     }
 

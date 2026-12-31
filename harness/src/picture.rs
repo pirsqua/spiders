@@ -254,7 +254,8 @@ mod tests {
         files.push(("maps/first.toml".into(), map.into()));
         let data = sim::GameData::from_files(&files);
         let players = vec![PlayerSetup { spider: "basic".into() }; 3];
-        let config = MatchConfig { seed: 1, mode: Mode::Versus, map: "first".into(), players };
+        let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
+        let config = MatchConfig { seed: 1, mode, map, players, modifiers };
         Sim::new(&config, &data.unwrap()).unwrap()
     }
 

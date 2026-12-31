@@ -10,7 +10,7 @@ use crate::recording::{self, Recording};
 use net::packet::{Difference, Problem};
 use net::{Departure, DriftReport, EndReason, Lobby, Me, OnlineGame, Refusal};
 use net::{Settings, Stage, Table, UdpTransport};
-use sim::{Event, EventKind, GameData, Input, Phase, View};
+use sim::{Event, EventKind, GameData, Input, MatchConfig, Phase, View};
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -130,8 +130,8 @@ impl Online {
         self.plan.how = How::Open { port };
         self.own_addresses = address::own_addresses();
         let setup = self.plan.picks.config(self.plan.players, self.plan.seed);
-        let table =
-            Table { seed: setup.seed, mode: setup.mode, map: setup.map, seats: MOST_PLAYERS };
+        let MatchConfig { seed, mode, map, modifiers, .. } = setup;
+        let table = Table { seed, mode, map, modifiers, seats: MOST_PLAYERS };
         let (data, settings) = (self.data.clone(), self.plan.settings.clone());
         let game = OnlineGame::open(Box::new(transport), data, self.me(), table, settings);
         self.game = Some(game);
@@ -151,13 +151,14 @@ impl Online {
     }
 
     /// Somebody here wants something else. The others see it as long as the match
-    /// hasn't started. The map only counts from the one who opened it.
+    /// hasn't started. The map and the modifiers only count from the one who opened it.
     pub fn pick(&mut self, picks: &Picks) {
         self.plan.picks = picks.clone();
         let players = self.me().players;
         if let Some(game) = &mut self.game {
             game.set_players(players);
             game.set_map(picks.map.clone());
+            game.set_modifiers(picks.modifiers.clone());
         }
     }
 

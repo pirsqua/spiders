@@ -4,8 +4,10 @@
 
 use super::About;
 use crate::data::DataFiles;
-use crate::{MatchConfig, hash};
+use crate::{MatchConfig, Mode, PlayerSetup, hash};
+use alloc::string::String;
 use alloc::vec::Vec;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -49,6 +51,41 @@ pub struct End {
     pub winner: Option<usize>,
 }
 
+/// How the first part looked in format 1, before there were modifiers. Everything
+/// after it is the same as today.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub enum FirstStart {
+    Start(StartBefore),
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct StartBefore {
+    pub about: About,
+    pub config: ConfigBefore,
+    pub files: DataFiles,
+    pub trial: u64,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct ConfigBefore {
+    pub seed: u64,
+    pub mode: Mode,
+    pub map: String,
+    pub players: Vec<PlayerSetup>,
+}
+
+impl From<FirstStart> for Part {
+    fn from(FirstStart::Start(start): FirstStart) -> Part {
+        let StartBefore { about, config, files, trial } = start;
+        let ConfigBefore { seed, mode, map, players } = config;
+        let config = MatchConfig { seed, mode, map, players, modifiers: Vec::new() };
+        Part::Start(Start { about, config, files, trial })
+    }
+}
+
 /// Something doesn't fit together.
 #[derive(Debug, PartialEq)]
 pub struct Damaged;
@@ -71,6 +108,15 @@ fn head(length: u32, hash: u64) -> [u8; 20] {
 
 /// Takes the first part off `rest`. Nothing if it isn't all there.
 pub fn read(rest: &mut &[u8]) -> Result<Option<Part>, Damaged> {
+    read_as(rest)
+}
+
+/// The same for the first part of a file in format 1.
+pub fn read_first(rest: &mut &[u8]) -> Result<Option<Part>, Damaged> {
+    Ok(read_as::<FirstStart>(rest)?.map(Part::from))
+}
+
+fn read_as<T: DeserializeOwned>(rest: &mut &[u8]) -> Result<Option<T>, Damaged> {
     let Some((start, body)) = rest.split_first_chunk::<20>() else { return Ok(None) };
     let [l0, l1, l2, l3, h0, h1, h2, h3, h4, h5, h6, h7, ..] = *start;
     let length = u32::from_le_bytes([l0, l1, l2, l3]);

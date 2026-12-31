@@ -5,7 +5,7 @@ mod common;
 use common::{BAD, GOOD, Party, address, data, holding, me, me_with, ms, sim_tests, sword_data};
 use net::packet::{LobbyMessage, MatchPlan, Packet};
 use net::{Conditions, FakeTransport, Me, OnlineGame, Settings, Stage, Transport};
-use sim::{GameData, Input};
+use sim::{GameData, Input, Level, ModifierPick};
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -115,6 +115,30 @@ fn everyone_sees_what_the_others_pick() {
     party.run(Duration::from_secs(5));
     (0..3).for_each(|machine| assert_eq!(played_by(&party, machine), last));
     party.assert_in_sync(&[0, 1, 2]);
+}
+
+/// Like the map: everybody sees them, the opener decides, and the match has them.
+#[test]
+fn modifiers_are_the_same_for_everyone() {
+    let mut party = picking(BAD, 3, &[&["basic"], &["long"], &["short"]]);
+    let pick = |modifier: &str, level| ModifierPick { modifier: modifier.into(), level };
+    let wanted = vec![pick("dust", Level::Strong), pick("overgrown", Level::Normal)];
+    party.machines[0].game.set_modifiers(vec![pick("overgrown", Level::Strong)]);
+    party.run(ms(300));
+    party.machines[0].game.set_modifiers(wanted.clone());
+    party.machines[1].game.set_modifiers(Vec::new());
+    party.run(Duration::from_secs(2));
+    for machine in &party.machines {
+        let Stage::Lobby(lobby) = machine.game.stage() else { panic!("not in the lobby") };
+        assert_eq!(lobby.modifiers, wanted);
+    }
+    party.machines[0].game.start();
+    party.machines[0].game.set_modifiers(Vec::new());
+    party.run(Duration::from_secs(6));
+    for machine in &party.machines {
+        assert_eq!(machine.session().sim().config().modifiers, wanted);
+    }
+    assert!(party.assert_in_sync(&[0, 1, 2]) > 60);
 }
 
 /// The opener's word counts, whatever is still on its way.

@@ -2,10 +2,11 @@
 //! network in here: a press goes in, and sometimes an order comes out.
 
 use crate::address::{Address, PORT};
-use crate::picks::Choices;
+use crate::picks::{self, Choices, LEVELS};
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
 use crate::replays::Entry;
 use crate::speaker::{LOUDEST, TO_START_WITH};
+use sim::ModifierPick;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub enum Screen {
     JoinHere,
     /// Where they fight.
     Map(Ahead),
+    /// What makes the next match a different one.
+    Modifiers(Ahead),
     /// A match on this computer stands still.
     Paused,
     /// Name, and the address when joining.
@@ -37,7 +40,7 @@ pub enum Screen {
     Over(String),
 }
 
-/// What comes after the map.
+/// What comes after the map, or after the modifiers.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Ahead {
     /// The match on this screen.
@@ -69,6 +72,10 @@ pub enum Item {
     Map(usize),
     /// Leads to them from the lobby.
     PickMap,
+    /// Leads to the modifiers, from the map and from the lobby.
+    Modifiers,
+    /// One of them. Left and right turn it up or down.
+    Modifier(usize),
     /// Begins a new one, because somebody wants to join.
     OneMore,
     GoOn,
@@ -192,6 +199,8 @@ pub struct Menu {
     pub choices: Choices,
     /// Which of the maps is picked.
     pub map: usize,
+    /// Which modifiers are on.
+    pub modifiers: Vec<ModifierPick>,
     pub replays: Vec<Entry>,
     /// Where they are.
     pub replay_folder: PathBuf,
@@ -215,6 +224,7 @@ impl Menu {
             volume: TO_START_WITH,
             choices: Choices::default(),
             map: 0,
+            modifiers: Vec::new(),
             replays: Vec::new(),
             replay_folder: PathBuf::new(),
             page: 0,
@@ -259,6 +269,7 @@ impl Menu {
     /// stays picked, whatever its number is now.
     pub fn offer(&mut self, choices: Choices) {
         let picked = self.choices.maps.get(self.map).map(|map| map.id.clone());
+        self.modifiers.retain(|pick| choices.modifiers.iter().any(|it| it.id == pick.modifier));
         self.choices = choices;
         self.pick_map(&picked.unwrap_or_default());
     }
@@ -287,7 +298,15 @@ impl Menu {
             }
             Screen::JoinHere => vec![Item::StartHere, Item::Back],
             Screen::Map(_) => {
-                (0..self.choices.maps.len()).map(Item::Map).chain([Item::Back]).collect()
+                let maps = (0..self.choices.maps.len()).map(Item::Map);
+                // The lobby has its own way to them.
+                let is_here = self.screen == Screen::Map(Ahead::Match);
+                let leads_there = is_here && !self.choices.modifiers.is_empty();
+                maps.chain(leads_there.then_some(Item::Modifiers)).chain([Item::Back]).collect()
+            }
+            Screen::Modifiers(_) => {
+                let all = (0..self.choices.modifiers.len()).map(Item::Modifier);
+                all.chain([Item::Back]).collect()
             }
             Screen::Paused => {
                 let mut items = vec![Item::GoOn, Item::Restart, Item::PickAgain];
@@ -304,7 +323,9 @@ impl Menu {
             Screen::Replays => self.replay_items(),
             Screen::Players(_) => vec![Item::Connect, Item::Back],
             Screen::Lobby(Goal::Open) => {
-                vec![Item::StartMatch, Item::PickMap, Item::LeaveMatch]
+                let modifiers = (!self.choices.modifiers.is_empty()).then_some(Item::Modifiers);
+                let items = [Item::StartMatch, Item::PickMap].into_iter().chain(modifiers);
+                items.chain([Item::LeaveMatch]).collect()
             }
             Screen::Lobby(Goal::Join) => vec![Item::LeaveMatch],
             Screen::Leave => vec![Item::Stay, Item::Volume, Item::LeaveMatch],
@@ -362,6 +383,7 @@ impl Menu {
             Press::Start => match self.screen {
                 Screen::Paused | Screen::Leave => return self.go_back(),
                 Screen::Keypad | Screen::Letters(_) => return self.pick(Item::Done),
+                Screen::Modifiers(_) => return self.go_back(),
                 _ => return self.pick_by_gamepad(self.lit()?),
             },
             Press::Back => return self.go_back(),
@@ -383,10 +405,13 @@ impl Menu {
 
     /// Up and down go around. On the keypad they go from row to row.
     fn step(&mut self, by: isize) {
-        // The maps are next to each other, and there's only one thing below them.
+        // The maps are next to each other, so all of them are one step.
         if matches!(self.screen, Screen::Map(_)) {
-            let is_on_map = matches!(self.lit(), Some(Item::Map(_)));
-            self.at = if is_on_map { self.items().len() - 1 } else { self.map };
+            let maps = self.choices.maps.len();
+            let below = self.items().len() - maps;
+            let now = self.at.saturating_add(1).saturating_sub(maps);
+            let next = (now as isize + by).rem_euclid(below as isize + 1) as usize;
+            self.at = if next == 0 { self.map } else { maps + next - 1 };
             return;
         }
         self.move_by(by * self.keypad_width().unwrap_or(1) as isize);
@@ -399,6 +424,13 @@ impl Menu {
             Screen::Map(_) if matches!(self.lit(), Some(Item::Map(_))) => {
                 let count = self.choices.maps.len() as isize;
                 self.at = (self.at as isize + by).rem_euclid(count) as usize;
+            }
+            Screen::Modifiers(_) => {
+                if let Some(Item::Modifier(number)) = self.lit()
+                    && let Some(twist) = self.choices.modifiers.get(number)
+                {
+                    picks::turn_modifier(&mut self.modifiers, &twist.id, by);
+                }
             }
             _ if self.lit() == Some(Item::Volume) => {
                 self.volume = self.volume.saturating_add_signed(by as i8).min(LOUDEST);
@@ -436,6 +468,19 @@ impl Menu {
             Item::PlayHere => self.show(Screen::JoinHere),
             Item::StartHere => self.show(Screen::Map(Ahead::Match)),
             Item::PickMap => self.show(Screen::Map(Ahead::Lobby)),
+            Item::Modifiers => match self.screen {
+                Screen::Lobby(_) => self.show(Screen::Modifiers(Ahead::Lobby)),
+                _ => self.show(Screen::Modifiers(Ahead::Match)),
+            },
+            // The next level, for people with only a mouse, and off after the last one.
+            Item::Modifier(number) => {
+                if let Some(twist) = self.choices.modifiers.get(number) {
+                    let level = picks::level_of(&self.modifiers, &twist.id);
+                    let now = LEVELS.iter().position(|it| *it == level).unwrap_or(0);
+                    let next = LEVELS[(now + 1) % LEVELS.len()];
+                    picks::set_modifier(&mut self.modifiers, &twist.id, next);
+                }
+            }
             Item::Map(map) => {
                 self.map = map;
                 return Some(match self.screen {
@@ -539,6 +584,11 @@ impl Menu {
             Screen::Form(_) | Screen::Replays | Screen::JoinHere => self.show(Screen::Start),
             Screen::Map(Ahead::Match) => self.show(Screen::JoinHere),
             Screen::Map(Ahead::Lobby) => self.back_to_lobby(),
+            Screen::Modifiers(Ahead::Match) => self.show(Screen::Map(Ahead::Match)),
+            Screen::Modifiers(Ahead::Lobby) => {
+                self.show(Screen::Lobby(Goal::Open));
+                self.light(Item::Modifiers);
+            }
             Screen::Paused => return Some(Order::GoOn),
             Screen::Keypad => self.show(Screen::Form(Goal::Join)),
             Screen::Letters(goal) => {
@@ -604,7 +654,8 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::picks::Place;
+    use crate::picks::{Place, Twist};
+    use sim::Level;
 
     const ENTER: Press = Press::Confirm { gamepad: false };
     const A: Press = Press::Confirm { gamepad: true };
@@ -685,6 +736,43 @@ mod tests {
         assert_eq!(menu.lit(), Some(Item::PickMap));
         menu.show(Screen::Lobby(Goal::Join));
         assert_eq!(menu.items(), [Item::LeaveMatch], "guests can't");
+    }
+
+    #[test]
+    fn modifiers_are_below_the_map_and_change_with_left_and_right() {
+        let mut menu = menu();
+        let twist = |id: &str| Twist { id: id.into(), ..Twist::default() };
+        let modifiers = vec![twist("dust"), twist("giant")];
+        menu.offer(Choices { modifiers: modifiers.clone(), ..maps(&["a", "b"]) });
+        menu.pick_map("b");
+        menu.show(Screen::Map(Ahead::Match));
+        menu.press(Press::Up);
+        assert_eq!(menu.lit(), Some(Item::Back));
+        menu.press(Press::Up);
+        assert_eq!(menu.lit(), Some(Item::Modifiers));
+        menu.press(Press::Up);
+        assert_eq!(menu.lit(), Some(Item::Map(1)));
+        menu.press(Press::Down);
+        assert_eq!(menu.press(A), None);
+        assert_eq!((menu.screen(), menu.map), (&Screen::Modifiers(Ahead::Match), 1));
+        let pick = |id: &str, level| ModifierPick { modifier: id.into(), level };
+        menu.press(Press::Left);
+        assert_eq!(menu.modifiers, [], "nothing is less than off");
+        (0..4).for_each(|_| _ = menu.press(Press::Right));
+        menu.press(Press::Down);
+        // With a mouse or a button it goes around instead.
+        menu.press(A);
+        assert_eq!(menu.modifiers, [pick("dust", Level::Strong), pick("giant", Level::Normal)]);
+        menu.press(A);
+        menu.press(Press::Click(0));
+        assert_eq!(menu.modifiers, [pick("giant", Level::Strong)]);
+        // The light is on the map again, because that's what comes next.
+        assert_eq!(menu.press(Press::Start), None);
+        assert_eq!((menu.screen(), menu.lit()), (&Screen::Map(Ahead::Match), Some(Item::Map(1))));
+        assert_eq!(menu.modifiers.len(), 1);
+        // Somebody deletes the file meanwhile.
+        menu.offer(Choices { modifiers: modifiers[..1].to_vec(), ..maps(&["a", "b"]) });
+        assert_eq!(menu.modifiers, []);
     }
 
     #[test]
@@ -862,6 +950,8 @@ mod tests {
             (Screen::JoinHere, None, Screen::Start),
             (Screen::Map(Ahead::Match), None, Screen::JoinHere),
             (Screen::Map(Ahead::Lobby), None, Screen::Lobby(Goal::Open)),
+            (Screen::Modifiers(Ahead::Match), None, Screen::Map(Ahead::Match)),
+            (Screen::Modifiers(Ahead::Lobby), None, Screen::Lobby(Goal::Open)),
             (Screen::Paused, Some(Order::GoOn), Screen::Paused),
             (Screen::Keypad, None, Screen::Form(Goal::Join)),
             (Screen::Letters(Goal::Open), None, Screen::Form(Goal::Open)),

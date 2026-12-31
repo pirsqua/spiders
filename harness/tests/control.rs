@@ -59,6 +59,7 @@ fn config(players: usize, seed: u64) -> MatchConfig {
         mode: Mode::Versus,
         map: harness::data::MAP.into(),
         players: vec![player; players],
+        modifiers: Vec::new(),
     }
 }
 

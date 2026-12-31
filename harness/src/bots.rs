@@ -257,7 +257,13 @@ mod tests {
         let data = crate::data::read(data.as_ref()).unwrap();
         for (players, seed) in [(2, 1), (2, 6), (3, 7), (4, 5)] {
             let setup = vec![PlayerSetup { spider: "basic".into() }; players];
-            let config = MatchConfig { seed, mode: Mode::Versus, map: MAP.into(), players: setup };
+            let config = MatchConfig {
+                seed,
+                mode: Mode::Versus,
+                map: MAP.into(),
+                players: setup,
+                modifiers: Vec::new(),
+            };
             let mut sim = Sim::new(&config, &data).unwrap();
             let solids = sim.solids();
             let mut bots: Vec<_> = (1..=players as u64).map(Bot::new).collect();

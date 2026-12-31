@@ -4,7 +4,7 @@ use sim::GameData;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-const FOLDERS: [&str; 4] = ["", "maps", "spiders", "weapons"];
+const FOLDERS: [&str; 5] = ["", "maps", "modifiers", "spiders", "weapons"];
 
 pub struct DataFolder {
     path: PathBuf,

@@ -21,7 +21,7 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::CursorMoved;
 use harness::bots::Bot;
 use harness::control::{Pad, PadButton};
-use sim::{Buttons, Phase};
+use sim::{Buttons, Level, ModifierPick, Phase};
 use sound::bank::Sound;
 use sound::mixer::Order;
 use std::path::{Path, PathBuf};
@@ -271,6 +271,47 @@ fn an_evening_on_one_couch() {
     assert!(couch.frame() < before);
     couch.tap(1, PadButton::B);
     assert_eq!(*couch.screen(), Screen::Replays);
+}
+
+#[test]
+fn modifiers_are_off_until_somebody_wants_them_and_stay_for_a_rematch() {
+    let mut couch = Computer::new("modifiers");
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.begin_here(&[0, 1]);
+    let modifiers = |couch: &Computer| couch.session().shown().sim().config().modifiers.clone();
+    assert_eq!(modifiers(&couch), []);
+
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::PickAgain);
+    couch.wait(1.0);
+    couch.tap(0, PadButton::Start);
+    couch.wait(0.5);
+    couch.pick(0, Item::Modifiers);
+    // Anybody may.
+    couch.tap(1, PadButton::Right);
+    couch.tap(1, PadButton::Right);
+    let first = couch.session().menu.choices.modifiers[0].id.clone();
+    let wanted = [ModifierPick { modifier: first, level: Level::Strong }];
+    couch.tap(1, PadButton::B);
+    couch.tap(0, PadButton::A);
+    assert_eq!(*couch.screen(), Screen::Map(Ahead::Match), "a second press at once isn't meant so");
+    couch.wait(0.5);
+    couch.tap(0, PadButton::A);
+    assert_eq!((couch.screen(), modifiers(&couch)), (&Screen::Closed, wanted.to_vec()));
+    couch.wait(4.0);
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::Restart);
+    assert_eq!(modifiers(&couch), wanted);
+
+    // The replay knows about them.
+    couch.wait(4.0);
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::LeaveMatch);
+    couch.wait(0.5);
+    couch.pick(0, Item::Replays);
+    couch.tap(0, PadButton::A);
+    assert!(couch.session().watching.is_some());
+    assert_eq!(modifiers(&couch), wanted);
 }
 
 /// Bots play with these gamepads until somebody has won the match.
@@ -655,10 +696,31 @@ fn an_evening_between_two_homes() {
     assert_eq!(both[0].session().menu.lit(), Some(Item::PickMap));
     let picked = (vec!["long".to_string(), "short".to_string()], "switchback".to_string());
     until(&mut both, "both see it", |both| both.iter().all(|it| seen_in_lobby(it) == picked));
+    // Giant swords for both, and Bo hears about it.
+    let giant = [ModifierPick { modifier: "overgrown".into(), level: Level::Strong }];
+    both[0].pick(0, Item::Modifiers);
+    assert_eq!(*both[0].screen(), Screen::Modifiers(Ahead::Lobby));
+    let overgrown = both[0].session().menu.choices.modifiers.iter();
+    let number = overgrown.map(|it| it.id.as_str()).position(|id| id == "overgrown").unwrap();
+    both[0].pick(0, Item::Modifier(number));
+    both[0].tap(0, PadButton::Right);
+    until(&mut both, "both know what's on", |both| {
+        both.iter().all(|it| {
+            let online = it.session().online.as_ref().unwrap();
+            matches!(online.now(), Now::Lobby(lobby) if lobby.modifiers == giant)
+        })
+    });
+    assert_eq!(*both[0].screen(), Screen::Modifiers(Ahead::Lobby));
+    both[0].tap(0, PadButton::B);
+    assert_eq!(both[0].session().menu.lit(), Some(Item::Modifiers));
+    both[0].tap(0, PadButton::Up);
     both[0].tap(0, PadButton::Up);
     both[0].tap(0, PadButton::A);
     until(&mut both, "the match runs", |both| both.iter().all(is_playing));
     both.iter().for_each(|computer| assert_eq!(played_with(computer), picked));
+    for computer in &both {
+        assert_eq!(computer.session().shown().sim().config().modifiers, giant);
+    }
 
     // Bo's gamepad is gone, and nobody waits for that.
     both[1].pull_out(0);

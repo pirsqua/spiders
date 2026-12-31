@@ -5,7 +5,7 @@ use super::feel::Change;
 use super::pad::{Pad, PadButton};
 use crate::data::MAP;
 use serde_json::{Map, Value};
-use sim::{AIM_STEPS, Buttons, Input, Vec2};
+use sim::{AIM_STEPS, Buttons, Input, Level, ModifierPick, Vec2};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
@@ -75,6 +75,8 @@ pub struct Start {
     /// The sword of each seat, like "short", "regular" or "long". Seats that
     /// aren't in the list get the regular one.
     pub swords: Vec<String>,
+    /// What's switched on, by file name.
+    pub modifiers: Vec<ModifierPick>,
 }
 
 /// Something to wait for.
@@ -163,7 +165,22 @@ fn read_start(fields: &mut Fields) -> Result<Start, String> {
             swords.len()
         ));
     }
-    Ok(Start { players, seed, map, bots, feel, swords })
+    let mut modifiers = Vec::new();
+    if let Some(value) = fields.take("modifiers") {
+        for (modifier, level) in Fields::of(value, "\"modifiers\"")?.0 {
+            let level = match level.as_str() {
+                Some("normal") => Level::Normal,
+                Some("strong") => Level::Strong,
+                _ => {
+                    return Err(format!("\"{modifier}\" can be \"normal\" or \"strong\"."));
+                }
+            };
+            modifiers.push(ModifierPick { modifier, level });
+        }
+    }
+    // The order in which the menu has them, too.
+    modifiers.sort_by(|a, b| a.modifier.cmp(&b.modifier));
+    Ok(Start { players, seed, map, bots, feel, swords, modifiers })
 }
 
 fn read_step(fields: &mut Fields) -> Result<Command, String> {
@@ -344,6 +361,7 @@ mod tests {
             bots: vec![],
             feel: Vec::new(),
             swords: Vec::new(),
+            modifiers: Vec::new(),
         };
         assert_eq!(read(r#"{"do":"start"}"#), Ok(Command::Start(start)));
         assert_eq!(read(r#"{"do":"step"}"#), Ok(Command::Step { frames: 1, until: None }));

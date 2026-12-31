@@ -1,0 +1,7 @@
+# How to write a file like this is explained in dust.toml.
+
+name = "Shockwave"
+does = "A clash hurls both away"
+
+[times]
+blade.clash_push = [3.0, 5.5]

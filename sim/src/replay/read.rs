@@ -3,7 +3,10 @@
 
 use super::inputs::unpack;
 use super::parts::{self, Damaged, End, Part, Play, Reload, Start};
-use super::{About, FORMAT, FRAMES_PER_HASH, MARK, MOST_FRAMES, MOST_PLAYERS, MOST_REPLAY_BYTES};
+use super::{
+    About, FORMAT, FRAMES_PER_HASH, MARK, MOST_FRAMES, MOST_PLAYERS, MOST_REPLAY_BYTES,
+    OLDEST_FORMAT,
+};
 use crate::{FRAMES_PER_SECOND, Input, MatchConfig};
 use alloc::format;
 use alloc::string::String;
@@ -43,13 +46,17 @@ impl Replay {
         let rest = bytes.strip_prefix(&MARK).ok_or_else(not_one)?;
         let (format, mut rest) = rest.split_first_chunk().ok_or_else(not_one)?;
         let format = u32::from_le_bytes(*format);
-        if format != FORMAT {
-            return Err(ReplayError(format!(
-                "The replay is written in format {format}, and this version of the game only \
-                 reads format {FORMAT}."
-            )));
-        }
-        let start = match parts::read(&mut rest) {
+        let first = match format {
+            FORMAT => parts::read(&mut rest),
+            OLDEST_FORMAT => parts::read_first(&mut rest),
+            _ => {
+                return Err(ReplayError(format!(
+                    "The replay is written in format {format}, and this version of the game \
+                     only reads formats {OLDEST_FORMAT} to {FORMAT}."
+                )));
+            }
+        };
+        let start = match first {
             Ok(Some(Part::Start(start))) => start,
             Ok(None) => return Err(ReplayError("The replay ends before the match begins.".into())),
             _ => return Err(damaged(0)),

@@ -1,0 +1,11 @@
+# Giant swords. How to write a file like this is explained in dust.toml.
+
+name = "Overgrown"
+does = "All swords are giant"
+
+[times]
+blade.length = [1.35, 1.6]
+blade.width = [1.8, 2.8]
+# A longer blade is harder to turn: twice as long, about three times as hard. With
+# this it still turns nearly as fast as before.
+blade.strength = [1.5, 2.0]

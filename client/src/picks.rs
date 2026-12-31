@@ -1,10 +1,10 @@
-//! What people pick before a match: a sword each, and the map. What there is to
-//! pick from comes from the data files, so a new sword or map there shows up by
-//! itself.
+//! What people pick before a match: a sword each, the map, and modifiers. What there
+//! is to pick from comes from the data files, so a new sword, map or modifier there
+//! shows up by itself.
 
 use crate::lettering::Sketch;
 use harness::data::{MAP, SEAT_SWORDS, spider_with};
-use sim::{GameData, MatchConfig, Mode, PlayerSetup};
+use sim::{GameData, Level, MatchConfig, Mode, ModifierPick, PlayerSetup};
 
 /// What a match on this computer is played with.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,11 +14,14 @@ pub struct Picks {
     /// By the names in the feel file, in seat order. If there are more players, it
     /// begins again from the start.
     pub swords: Vec<String>,
+    /// What's switched on. Nothing, until somebody does.
+    pub modifiers: Vec<ModifierPick>,
 }
 
 impl Default for Picks {
     fn default() -> Self {
-        Picks { map: MAP.into(), swords: SEAT_SWORDS.map(String::from).into() }
+        let swords = SEAT_SWORDS.map(String::from).into();
+        Picks { map: MAP.into(), swords, modifiers: Vec::new() }
     }
 }
 
@@ -30,7 +33,8 @@ impl Picks {
     pub fn config(&self, players: usize, seed: u64) -> MatchConfig {
         let player = |seat| PlayerSetup { spider: spider_with(self.sword(seat)) };
         let players = (0..players).map(player).collect();
-        MatchConfig { seed, mode: Mode::Versus, map: self.map.clone(), players }
+        let (map, modifiers) = (self.map.clone(), self.modifiers.clone());
+        MatchConfig { seed, mode: Mode::Versus, map, players, modifiers }
     }
 
     /// Replaces what isn't in the data files anymore. A match doesn't start with
@@ -44,7 +48,50 @@ impl Picks {
                 *sword = sword_at(&[], seat).into();
             }
         }
+        self.modifiers.retain(|pick| data.modifiers.contains_key(&pick.modifier));
         self
+    }
+}
+
+/// What a modifier can be, from left to right.
+pub const LEVELS: [Option<Level>; 3] = [None, Some(Level::Normal), Some(Level::Strong)];
+
+/// How much of this modifier is on, if it is.
+pub fn level_of(picks: &[ModifierPick], modifier: &str) -> Option<Level> {
+    picks.iter().find(|pick| pick.modifier == modifier).map(|pick| pick.level)
+}
+
+/// Turns it up or down by one. It ends at both ends.
+pub fn turn_modifier(picks: &mut Vec<ModifierPick>, modifier: &str, by: isize) {
+    let level = level_of(picks, modifier);
+    let now = LEVELS.iter().position(|it| *it == level).unwrap_or(0);
+    let next = now.saturating_add_signed(by).min(LEVELS.len() - 1);
+    set_modifier(picks, modifier, LEVELS[next]);
+}
+
+pub fn set_modifier(picks: &mut Vec<ModifierPick>, modifier: &str, level: Option<Level>) {
+    picks.retain(|pick| pick.modifier != modifier);
+    picks.extend(level.map(|level| ModifierPick { modifier: modifier.into(), level }));
+    // Always the same order, whoever switched on what first.
+    picks.sort_by(|a, b| a.modifier.cmp(&b.modifier));
+}
+
+/// "dust,overgrown=strong", as it's written after `--modifiers`.
+pub fn read_modifiers(text: &str) -> Vec<ModifierPick> {
+    let mut picks = Vec::new();
+    for word in text.split(',').map(str::trim).filter(|word| !word.is_empty()) {
+        let (name, level) = word.split_once('=').unwrap_or((word, "normal"));
+        let level = if level == "strong" { Level::Strong } else { Level::Normal };
+        set_modifier(&mut picks, name, Some(level));
+    }
+    picks
+}
+
+/// What to call a modifier that's on. A strong one says so.
+pub fn called(name: &str, level: Level) -> String {
+    match level {
+        Level::Normal => name.into(),
+        Level::Strong => format!("Strong {name}"),
     }
 }
 
@@ -69,6 +116,16 @@ pub struct Choices {
     /// From the shortest to the longest.
     pub swords: Vec<Sword>,
     pub maps: Vec<Place>,
+    pub modifiers: Vec<Twist>,
+}
+
+/// A match modifier.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Twist {
+    /// Its file name, without `.toml`.
+    pub id: String,
+    pub name: String,
+    pub does: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -113,7 +170,22 @@ impl Choices {
             most_players: map.spawns.len(),
             sketch: Sketch::of(map),
         };
-        Choices { swords, maps: data.maps.iter().map(map).collect() }
+        let twist = |(file, modifier): (&String, &sim::Modifier)| Twist {
+            id: file.clone(),
+            name: modifier.name.clone(),
+            does: modifier.does.clone(),
+        };
+        let modifiers = data.modifiers.iter().map(twist).collect();
+        Choices { swords, maps: data.maps.iter().map(map).collect(), modifiers }
+    }
+
+    /// What to call the ones that are on.
+    pub fn names_of(&self, picks: &[ModifierPick]) -> Vec<String> {
+        let name = |pick: &ModifierPick| {
+            let twist = self.modifiers.iter().find(|it| it.id == pick.modifier);
+            called(twist.map_or(&pick.modifier, |it| &it.name), pick.level)
+        };
+        picks.iter().map(name).collect()
     }
 
     pub fn sword(&self, id: &str) -> Option<&Sword> {
@@ -166,7 +238,8 @@ mod tests {
     #[test]
     fn a_match_gets_what_was_picked() {
         let data = data();
-        let picks = Picks { map: "switchback".into(), swords: read_swords(" long , short,") };
+        let swords = read_swords(" long , short,");
+        let picks = Picks { map: "switchback".into(), swords, ..Picks::default() };
         let config = picks.config(3, 5);
         let spiders: Vec<&str> = config.players.iter().map(|it| it.spider.as_str()).collect();
         assert_eq!(
@@ -175,9 +248,33 @@ mod tests {
         );
         assert_eq!(picks.clone().fit(&data), picks);
         // This map was there once, and files still remember it.
-        let gone = Picks { map: "first".into(), swords: read_swords("spoon,spoon,long") };
+        let swords = read_swords("spoon,spoon,long");
+        let mut gone = Picks { map: "first".into(), swords, ..Picks::default() };
+        turn_modifier(&mut gone.modifiers, "spoon", 1);
+        turn_modifier(&mut gone.modifiers, "dust", 5);
         let fits = gone.fit(&data);
         assert_eq!((fits.map.as_str(), fits.sword(0), fits.sword(1)), (MAP, "regular", "long"));
+        let strong_dust = ModifierPick { modifier: "dust".into(), level: Level::Strong };
+        assert_eq!(fits.modifiers, [strong_dust]);
         assert_eq!(Picks { swords: Vec::new(), ..fits }.sword(2), "short");
+    }
+
+    #[test]
+    fn modifiers_go_from_off_to_strong_and_stay_in_order() {
+        let choices = Choices::new(&data());
+        assert!(choices.modifiers.iter().all(|it| !it.name.is_empty() && !it.does.is_empty()));
+        let mut picks = Picks::default().modifiers;
+        assert!(picks.is_empty(), "everything is off by default");
+        for (modifier, by) in [("overgrown", 1), ("dust", 1), ("dust", 1), ("dust", 1)] {
+            turn_modifier(&mut picks, modifier, by);
+        }
+        assert_eq!(choices.names_of(&picks), ["Strong Light as Dust", "Overgrown"]);
+        for (modifier, by) in [("overgrown", -1), ("overgrown", -1), ("dust", -1)] {
+            turn_modifier(&mut picks, modifier, by);
+        }
+        assert_eq!(choices.names_of(&picks), ["Light as Dust"]);
+        assert_eq!(level_of(&picks, "overgrown"), None);
+        let written = read_modifiers("overgrown=strong, dust,overgrown,");
+        assert_eq!(choices.names_of(&written), ["Light as Dust", "Overgrown"]);
     }
 }

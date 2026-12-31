@@ -25,7 +25,8 @@ fn data() -> GameData {
 /// The parts of a short match, with one reload.
 fn parts() -> Vec<Part> {
     let players = vec![PlayerSetup { spider: "basic".into() }; 2];
-    let config = MatchConfig { seed: 3, mode: Mode::Versus, map: "first".into(), players };
+    let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
+    let config = MatchConfig { seed: 3, mode, map, players, modifiers };
     let names = vec!["Ann".into(), "Bo".into()];
     let about = About { origin: Origin::here(), began: 0, names };
     let mut sim = Sim::new(&config, &data()).unwrap();

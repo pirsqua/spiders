@@ -66,6 +66,8 @@ pub fn sword_data() -> GameData {
         ("spiders/short.toml", include_str!("../../../data/spiders/short.toml")),
         ("spiders/long.toml", include_str!("../../../data/spiders/long.toml")),
         ("weapons/blade.toml", include_str!("../../../data/weapons/blade.toml")),
+        ("modifiers/dust.toml", include_str!("../../../data/modifiers/dust.toml")),
+        ("modifiers/overgrown.toml", include_str!("../../../data/modifiers/overgrown.toml")),
         ("maps/first.toml", include_str!("../../../sim/tests/fixtures/map.toml")),
         ("maps/bridge.toml", include_str!("../../../data/maps/bridge.toml")),
         ("maps/switchback.toml", include_str!("../../../data/maps/switchback.toml")),
@@ -74,7 +76,7 @@ pub fn sword_data() -> GameData {
 }
 
 pub fn table(seats: usize) -> Table {
-    Table { seed: 5, mode: Mode::Versus, map: "first".into(), seats }
+    Table { seed: 5, mode: Mode::Versus, map: "first".into(), modifiers: Vec::new(), seats }
 }
 
 /// One computer, with bots at the controls.

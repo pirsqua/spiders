@@ -3,7 +3,7 @@
 //! checks the numbers in it first.
 
 use serde::{Deserialize, Serialize};
-use sim::{Input, MatchConfig, PlayerSetup};
+use sim::{Input, MatchConfig, ModifierPick, PlayerSetup};
 use std::net::SocketAddr;
 
 /// Bigger packets get split up on the way, and then one lost piece loses it all.
@@ -13,7 +13,7 @@ pub const MAX_PACKET: usize = 1200;
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
 /// that they can't talk, instead of misreading each other.
-const FORMAT: u8 = 2;
+const FORMAT: u8 = 3;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;
@@ -87,6 +87,8 @@ pub struct Lobby {
     pub machines: Vec<LobbyEntry>,
     /// The map that the opener picked.
     pub map: String,
+    /// What the opener has switched on.
+    pub modifiers: Vec<ModifierPick>,
     /// Which of the machines the receiver is.
     pub you: usize,
 }

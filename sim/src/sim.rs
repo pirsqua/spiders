@@ -5,6 +5,7 @@ use crate::event::{Event, EventKind};
 use crate::input::{Buttons, Input};
 use crate::lava::{Burn, Lava};
 use crate::modes::{Mode, Outcome};
+use crate::modifiers::{Level, ModifierPick, modified};
 use crate::rng::Rng;
 use crate::round::{Phase, Player};
 use crate::spider::Spider;
@@ -27,6 +28,9 @@ pub struct MatchConfig {
     pub map: String,
     /// One entry per player, in the order of the inputs. Any number works.
     pub players: Vec<PlayerSetup>,
+    /// What's switched on, for everybody. They count in this order, and none may be
+    /// in it twice.
+    pub modifiers: Vec<ModifierPick>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +113,8 @@ pub(crate) struct Rules {
     spiders: Vec<(Feel, WeaponKind)>,
     /// The name of each player's sword, only for the drawing.
     swords: Vec<String>,
+    /// What people call the modifiers, for the drawing as well.
+    modifiers: Vec<(String, Level)>,
 }
 
 impl Rules {
@@ -135,10 +141,18 @@ impl Rules {
             let weapon = data.weapons.get(&spider.weapon).ok_or_else(|| {
                 SetupError(format!("there's no weapon called \"{}\"", spider.weapon))
             })?;
-            Ok((spider.feel.clone(), weapon.kind))
+            let feel = if config.modifiers.is_empty() {
+                spider.feel.clone()
+            } else {
+                modified(&spider.feel, &config.modifiers, &data.modifiers).map_err(SetupError)?
+            };
+            Ok((feel, weapon.kind))
         };
         let swords = config.players.iter().map(|player| {
             data.spiders.get(&player.spider).map_or_else(String::new, |spider| spider.sword.clone())
+        });
+        let modifiers = config.modifiers.iter().filter_map(|ModifierPick { modifier, level }| {
+            Some((data.modifiers.get(modifier)?.name.clone(), *level))
         });
         Ok(Rules {
             map: map.clone(),
@@ -146,6 +160,7 @@ impl Rules {
             round: data.round.clone(),
             spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
             swords: swords.collect(),
+            modifiers: modifiers.collect(),
         })
     }
 }
@@ -233,6 +248,11 @@ impl Sim {
     /// "regular". It's only for the drawing: the values are in the match already.
     pub fn swords(&self) -> &[String] {
         &self.rules.swords
+    }
+
+    /// What's switched on in this match, by the names for people.
+    pub fn modifiers(&self) -> &[(String, Level)] {
+        &self.rules.modifiers
     }
 
     /// Rounds that win the match.

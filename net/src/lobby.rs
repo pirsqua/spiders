@@ -6,7 +6,7 @@ use crate::packet::{
     Lobby, LobbyEntry, LobbyMessage, MatchPlan, Packet, PlannedMachine, Refusal, readable,
 };
 use crate::reason::EndReason;
-use sim::{MatchConfig, Mode, PlayerSetup};
+use sim::{MatchConfig, Mode, ModifierPick, PlayerSetup};
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -37,6 +37,7 @@ pub struct Table {
     pub seed: u64,
     pub mode: Mode,
     pub map: String,
+    pub modifiers: Vec<ModifierPick>,
     /// The most players that fit, including the ones on this machine.
     pub seats: usize,
 }
@@ -79,6 +80,13 @@ impl OpenLobby {
     pub fn set_map(&mut self, map: String) {
         if map != self.table.map {
             self.table.map = map;
+            self.has_changed();
+        }
+    }
+
+    pub fn set_modifiers(&mut self, modifiers: Vec<ModifierPick>) {
+        if modifiers != self.table.modifiers {
+            self.table.modifiers = modifiers;
             self.has_changed();
         }
     }
@@ -174,7 +182,8 @@ impl OpenLobby {
         let me = LobbyEntry { name: self.me.name.clone(), players: self.me.players.clone() };
         let guest = |it: &Guest| LobbyEntry { name: it.name.clone(), players: it.players.clone() };
         let machines = std::iter::once(me).chain(self.guests.iter().map(guest)).collect();
-        Lobby { machines, map: self.table.map.clone(), you }
+        let Table { map, modifiers, .. } = &self.table;
+        Lobby { machines, map: map.clone(), modifiers: modifiers.clone(), you }
     }
 
     /// Hands out the seats. The answer is the plan from our own point of view,
@@ -198,6 +207,7 @@ impl OpenLobby {
                 mode: self.table.mode,
                 map: self.table.map.clone(),
                 players: self.me.players.iter().chain(players).cloned().collect(),
+                modifiers: self.table.modifiers.clone(),
             },
             machines: std::iter::once(me).chain(self.guests.iter().map(guest)).collect(),
             you: 0,

@@ -5,6 +5,7 @@
 
 mod address;
 mod again;
+mod banner;
 mod blade;
 mod clarity;
 mod controls;
@@ -77,7 +78,7 @@ use recording::Recording;
 use remembered::Remembered;
 use script::{SaveResult, Script};
 use shown::Shown;
-use sim::Phase;
+use sim::{ModifierPick, Phase};
 use sound::director::Ears;
 use speaker::Speaker;
 use std::path::Path;
@@ -208,7 +209,8 @@ impl Session {
 ///
 /// `--map first` and `--swords short,regular,long` pick the map, and the swords of
 /// the players on this computer in seat order. Without them it's what was picked
-/// last. In the menu, both can still change.
+/// last. In the menu, both can still change. `--modifiers dust,overgrown=strong`
+/// switches these on.
 ///
 /// `--control` takes commands from a script through standard input and answers
 /// through standard output (see `script.rs`). Nothing else turns that on.
@@ -228,6 +230,7 @@ struct Options {
     seed: Option<u64>,
     map: Option<String>,
     swords: Option<Vec<String>>,
+    modifiers: Vec<ModifierPick>,
     film: Option<Film>,
     control: bool,
 }
@@ -338,6 +341,7 @@ fn main() {
             tags::set_up,
             strip::set_up,
             score::set_up,
+            banner::set_up,
             menu_screen::set_up,
             watch_screen::set_up,
         ),
@@ -353,7 +357,10 @@ fn main() {
     .add_systems(Update, tags::show.after(screen::show))
     .add_systems(Update, strip::show.after(play).before(screen::show))
     .add_systems(Update, watch_screen::show.after(play))
-    .add_systems(Update, (menu_screen::show, score::show).chain().after(flow::use_menu))
+    .add_systems(
+        Update,
+        (menu_screen::show, score::show, banner::show).chain().after(flow::use_menu),
+    )
     .init_resource::<Album>()
     // After everything that could give a node other words, and before Bevy looks
     // how much room they need.
@@ -392,6 +399,7 @@ fn start(options: &Options) -> Result<Session, String> {
     if let Some(swords) = &options.swords {
         picks.swords = swords.clone();
     }
+    picks.modifiers.clone_from(&options.modifiers);
     // Last time, or in somebody's shortcut, there may have been a map that's gone.
     let picks = picks.fit(&data);
     if options.map.as_ref().is_some_and(|map| *map != picks.map) {
@@ -406,6 +414,7 @@ fn start(options: &Options) -> Result<Session, String> {
     menu.volume = remembered.volume;
     menu.offer(choices);
     menu.pick_map(&picks.map);
+    menu.modifiers.clone_from(&picks.modifiers);
     match options.goal() {
         Some(goal) => menu.show(Screen::Players(goal)),
         None if options.skip_menu() => menu.show(Screen::Closed),
@@ -478,6 +487,9 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
             "--name" => options.name = words.next(),
             "--map" => options.map = words.next(),
             "--swords" => options.swords = words.next().map(|names| picks::read_swords(&names)),
+            "--modifiers" => {
+                options.modifiers = picks::read_modifiers(&words.next().unwrap_or_default());
+            }
             "--replay" => options.replay = Some(words.next().unwrap_or_default()),
             "--picture" => {
                 let file = words.next().unwrap_or("picture.png".into());

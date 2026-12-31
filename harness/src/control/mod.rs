@@ -244,8 +244,13 @@ impl Control {
         let players = (0..start.players)
             .map(|seat| PlayerSetup { spider: spider_with(sword(seat)) })
             .collect();
-        let config =
-            MatchConfig { seed: start.seed, mode: Mode::Versus, map: start.map.clone(), players };
+        let config = MatchConfig {
+            seed: start.seed,
+            mode: Mode::Versus,
+            map: start.map.clone(),
+            players,
+            modifiers: start.modifiers.clone(),
+        };
         let mut seats = vec![Seat::Held(command::still()); start.players];
         for number in &start.bots {
             let seat = seats.get_mut(*number).ok_or_else(|| no_player(*number))?;

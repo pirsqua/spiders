@@ -1,6 +1,6 @@
 //! The match as a whole: one call moves it forward by one frame.
 
-use crate::data::{Feel, GameData, Map, PistolRules, RoundRules, SpawnRules};
+use crate::data::{BladeFeel, Feel, GameData, Map, PistolRules, RoundRules, SpawnRules};
 use crate::event::{Event, EventKind};
 use crate::input::{Buttons, Input};
 use crate::lava::{Burn, Lava};
@@ -143,6 +143,7 @@ pub(crate) struct Rules {
     pub lava: Lava,
     round: RoundRules,
     pub pistol: PistolRules,
+    spear: BladeFeel,
     spawns: SpawnRules,
     /// One per player.
     spiders: Vec<(Feel, WeaponKind)>,
@@ -201,6 +202,7 @@ impl Rules {
             map: map.clone(),
             lava: Lava::new(map, data),
             pistol: data.pistol.clone(),
+            spear: data.spear.clone(),
             spawns: data.spawns.clone(),
             round,
             spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
@@ -332,10 +334,12 @@ impl Sim {
         }
         for item in &mut self.state.items {
             let (feel, _) = &self.rules.spiders[item.origin.min(self.rules.spiders.len() - 1)];
-            let values = if item.is_sword() {
-                feel.blade.clone()
-            } else {
-                weapons::pistol_values(&self.rules.pistol, &feel.blade)
+            let values = match item.kind {
+                weapons::Kind::Sword => feel.blade.clone(),
+                weapons::Kind::Spear => self.rules.spear.clone(),
+                weapons::Kind::Pistol { .. } => {
+                    weapons::pistol_values(&self.rules.pistol, &feel.blade)
+                }
             };
             item.retune(&mut self.state.world, &values);
         }
@@ -373,7 +377,8 @@ impl Sim {
             let mut spider = Spider::new(&mut state.world, feel, places[i], aim);
             let me = state.spiders.len();
             let holder = (me, spider.body);
-            let make = Make { kind: *weapon, origin: i, feel, pistol: &self.rules.pistol };
+            let (pistol, spear) = (&self.rules.pistol, &self.rules.spear);
+            let make = Make { kind: *weapon, origin: i, feel, pistol, spear };
             let item = Item::held(make, &mut state.world, holder, places[i], aim);
             spider.holding = Some(state.items.len());
             spider.last_held = spider.holding;
@@ -411,18 +416,27 @@ impl Sim {
         if lying >= usize::from(rules.most) || state.spiders.is_empty() {
             return;
         }
-        let (pistols, swords) = (usize::from(rules.pistols), usize::from(rules.swords));
-        let kind = if state.rng.below(pistols + swords) < pistols {
-            WeaponKind::Pistol
-        } else {
-            WeaponKind::Blade
-        };
+        let weights = [
+            (WeaponKind::Pistol, usize::from(rules.pistols)),
+            (WeaponKind::Spear, usize::from(rules.spears)),
+            (WeaponKind::Blade, usize::from(rules.swords)),
+        ];
+        let mut roll = state.rng.below(weights.iter().map(|(_, weight)| weight).sum());
+        let mut kind = WeaponKind::Blade;
+        for (this, weight) in weights {
+            if roll < weight {
+                kind = this;
+                break;
+            }
+            roll -= weight;
+        }
         // A sword like one that somebody in this match began with.
         let origin = state.rng.below(self.rules.spiders.len());
         let place = self.rules.map.spawns[state.rng.below(self.rules.map.spawns.len())];
         let at = place + Vec2::Y * 2.5;
         let feel = &self.rules.spiders[origin].0;
-        let make = Make { kind, origin, feel, pistol: &self.rules.pistol };
+        let (pistol, spear) = (&self.rules.pistol, &self.rules.spear);
+        let make = Make { kind, origin, feel, pistol, spear };
         let item = Item::new(make, &mut state.world, None, at, Vec2::X);
         events.push(EventKind::Spawned { item: state.items.len(), at });
         state.items.push(item);

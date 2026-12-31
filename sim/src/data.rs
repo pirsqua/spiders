@@ -30,6 +30,9 @@ pub struct GameData {
     /// The pistol, from `[pistol]` in the feel file. The same for everybody, like
     /// lava, because it changes hands.
     pub pistol: PistolRules,
+    /// The spear, from `[spear]`: changes to `[blade]`, like a sword's, but the same
+    /// for everybody.
+    pub spear: BladeFeel,
     /// When weapons appear around the map, from `[spawns]`.
     pub spawns: SpawnRules,
     /// What can be switched on for a match. Data from before there were any has the
@@ -205,6 +208,7 @@ pub struct SpawnRules {
     pub every: f32,
     pub most: u8,
     pub pistols: u8,
+    pub spears: u8,
     pub swords: u8,
 }
 
@@ -465,6 +469,7 @@ pub struct SpiderType {
 pub enum WeaponKind {
     Blade,
     Pistol,
+    Spear,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -583,8 +588,9 @@ impl GameData {
             .iter()
             .find(|(path, _)| path.as_ref() == "feel.toml")
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
-        let FeelFile { feel, swords, round, lava, pistol, spawns, camera, sound, last_knockout } =
-            read_feel_file(feel_file.1.as_ref())?;
+        let file = read_feel_file(feel_file.1.as_ref())?;
+        let FeelFile { feel, swords, round, lava, pistol, spear, spawns, camera, sound, .. } = file;
+        let last_knockout = file.last_knockout;
 
         let mut data = GameData {
             round,
@@ -593,6 +599,7 @@ impl GameData {
             maps: BTreeMap::new(),
             lava,
             pistol,
+            spear,
             spawns,
             modifiers: BTreeMap::new(),
             camera,
@@ -670,6 +677,7 @@ struct FeelFile {
     round: RoundRules,
     lava: Option<LavaRules>,
     pistol: PistolRules,
+    spear: BladeFeel,
     spawns: SpawnRules,
     camera: CameraFeel,
     sound: SoundFeel,
@@ -691,6 +699,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         #[serde(default)]
         lava: Option<LavaRules>,
         pistol: PistolRules,
+        spear: Table,
         spawns: SpawnRules,
         #[serde(default)]
         camera: CameraFeel,
@@ -706,7 +715,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     // Reading it straight from the text first gives errors with line numbers.
     let sections: Sections = read(FILE, text)?;
     let Sections { body, crawl, jump, air, web, hands, blade, round, sword, .. } = sections;
-    let Sections { lava, pistol, spawns, camera, sound, last_knockout, .. } = sections;
+    let Sections { lava, pistol, spear, spawns, camera, sound, last_knockout, .. } = sections;
     let feel = Feel { body, crawl, jump, air, web, hands, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -722,12 +731,12 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         check_range(FILE, "lava", "wade", lava.wade, 0.0, 10.0)?;
     }
     check_pistol(FILE, &pistol)?;
-    let SpawnRules { first, every, most, pistols, swords } = &spawns;
+    let SpawnRules { first, every, most, pistols, spears, swords } = &spawns;
     check_range(FILE, "spawns", "first", *first, 0.0, 600.0)?;
     check_range(FILE, "spawns", "every", *every, 0.1, 600.0)?;
     check_range(FILE, "spawns", "most", f32::from(*most), 0.0, 20.0)?;
-    if *most > 0 && *pistols == 0 && *swords == 0 {
-        return Err(DataError::new(FILE, "[spawns] needs pistols or swords above 0"));
+    if *most > 0 && *pistols == 0 && *spears == 0 && *swords == 0 {
+        return Err(DataError::new(FILE, "[spawns] needs pistols, spears or swords above 0"));
     }
     check_camera(FILE, &camera)?;
     check_sound(FILE, &sound)?;
@@ -735,9 +744,8 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
 
     let mut table: Table = read(FILE, text)?;
     // A spider can't have its own rules, its own camera or its own loudness.
-    for section in
-        ["round", "lava", "pistol", "spawns", "camera", "sound", "last_knockout", "sword"]
-    {
+    let sections = ["round", "lava", "pistol", "spear", "spawns", "camera", "sound"];
+    for section in sections.into_iter().chain(["last_knockout", "sword"]) {
         table.remove(section);
     }
     // Every sword has to work, also when no spider holds it yet.
@@ -752,12 +760,17 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         let feel = changed(FILE, &table, &changes, &format!("[sword.{name}]"))?;
         check_feel(&format!("{FILE}, [sword.{name}]"), &feel)?;
     }
+    let mut changes = Table::new();
+    changes.insert("blade".into(), toml::Value::Table(spear));
+    let spear = changed(FILE, &table, &changes, "[spear]")?;
+    check_feel(&format!("{FILE}, [spear]"), &spear)?;
     Ok(FeelFile {
         feel: table,
         swords: sword,
         round,
         lava,
         pistol,
+        spear: spear.blade,
         spawns,
         camera,
         sound,

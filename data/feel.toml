@@ -135,6 +135,22 @@ kick       = 12.0     # how fast the shooter flies back
 bounces    = 1        # how often a shot bounces off a wall before it's gone. A sword
                       # sends it back towards whoever shot it, every time
 
+# The spear, which appears around the map. It's the same for everybody, and each
+# value changes one of [blade]. A long shaft with a short, wide blade at its end:
+# its tip reaches about as far as a regular sword's, it turns slower, and when
+# it's thrown it flies straight instead of spinning. From SpiderHeck's numbers: a
+# shaft as long as a whole sword, a blade about half as long and twice as wide.
+[spear]
+length      = 2.5     # the blade at its end
+width       = 0.26
+hold        = 3.9     # the shaft, from the middle of the spider to the blade
+weight      = 0.08
+turn_speed  = 10.0
+turn_snap   = 18.0
+strength    = 300.0   # the shaft is long, so it needs more to turn
+throw_speed = 40.0
+throw_time  = 2.5
+
 # Weapons that appear around the map, above the places where spiders start. They
 # fall from there and lie on the ground until somebody grabs them.
 [spawns]
@@ -142,6 +158,7 @@ first      = 4.0      # seconds into a round until the first one
 every      = 7.0      # seconds from one to the next
 most       = 2        # no new one while this many lie around
 pistols    = 2        # how often each kind comes, compared with each other
+spears     = 1
 swords     = 1        # a sword like one that somebody in the match started with
 
 [round]

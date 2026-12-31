@@ -1,0 +1,8 @@
+# What the spear is called and what it looks like. How it handles is in
+# feel.toml under [spear], because it changes hands.
+
+name = "Spear"
+kind = "spear"        # which rules in sim/src/weapons it uses
+held = "aimed"        # points where the right stick points
+picture = "spear"
+sound = "blade"

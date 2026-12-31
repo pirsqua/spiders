@@ -279,7 +279,7 @@ fn matches_the_known_numbers() {
         }
         format!("{all:016x}")
     });
-    assert_eq!(got, ["17761db6e33ed057", "bf4997eab495440c"]);
+    assert_eq!(got, ["5b73857739eb8e36", "bf4997eab495440c"]);
 }
 
 #[test]

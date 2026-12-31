@@ -190,11 +190,19 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 
 ### The pistol, and weapons that appear
 
-- **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
+- **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols`, `spears` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
 - **The pistol** (`[pistol]` in the feel file, the same for everybody) is held, turned, thrown and grabbed like a sword, but never cuts and touches nothing but the map. The attack button shoots where it points, at most every `wait` seconds, `shots` times, and then it's gone. Each shot throws the shooter back at `kick`.
 - **A shot** (`sim/src/weapons/gun.rs`) is a point that flies straight at `speed` for up to `range` meters. It knocks out everybody in its way, bounces off walls `bounces` times, and off a held sword always. From then on it belongs to that sword's spider, so it can hit whoever shot it. It never hurts the spider it belongs to.
 - **Not measured:** no clip showed a SpiderHeck pistol firing. Its speed, kick and wait are guesses from the shotgun's numbers and from a guide that calls its shot slow (`spiders/notes/weapons` in the project files).
 - **Not seen:** the client draws the pistol, its shots, a flash at the muzzle and a thin red line to aim with (`client/src/gun.rs`), but none of it has been looked at on a screen yet.
+
+### The spear
+
+- **The spear** (`[spear]` in the feel file, the same for everybody, each value a change to `[blade]`) is a sword in every rule: it cuts, clashes, charges a leap, wears, and is thrown, grabbed and called back. Its blade is short and wide and sits at the end of a long shaft (`hold`), so its tip reaches a little past a regular sword's. It turns slower and pushes harder.
+- **Thrown, it flies straight:** it keeps the turn it had instead of spinning at `throw_spin`.
+- **Sizes** come from SpiderHeck's trailer: a shaft as long as a whole sword's blade (8 body widths), a blade about 4 body widths long and twice as wide, held 1 or 2 body widths from the butt (`spiders/notes/weapons` in the project files).
+- **Bots, 400 rounds each on the bridge:** a spear wins 46% against a regular sword, 41% against a short one and 47% against a long one. A regular sword wins 37% against a short one, so the spear holds up better there. Turning faster, pushing harder or a longer blade moved nothing past the noise, so the values stay. A bot that throws its spear at somebody 4 to 14 m away knocks them out with 12 to 18% of its throws (`harness/examples/spear.rs`).
+- **Not seen:** the client draws the shaft and a pale violet blade, and puts the hand near the butt (`client/src/spear.rs`), but nobody has looked at it on a screen yet.
 
 Replays from before this (formats 1 to 3, and 4 until now) are still read, but say that they're from another version, because their feel files have none of these values.
 

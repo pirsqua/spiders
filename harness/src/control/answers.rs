@@ -100,6 +100,7 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
         json!({
             "kind": match item.blade.kind {
                 sim::ItemKind::Sword => "sword",
+                sim::ItemKind::Spear => "spear",
                 sim::ItemKind::Pistol => "pistol",
             },
             "shots_left": item.blade.shots_left,

@@ -143,9 +143,9 @@ fn matches_the_known_numbers() {
         got.push((players, format!("{all:016x}")));
     }
     let known = [
-        (1, "aa2360e80000294a"),
-        (2, "7ef44e59c37e0345"),
-        (4, "ad66478d1ad0009e"),
+        (1, "29971ae75396ff66"),
+        (2, "a9626f006f076d36"),
+        (4, "4a87b31c3fdcfa7a"),
         (8, "02e90b72dbd656c7"),
     ];
     let known: Vec<_> = known.iter().map(|(n, hash)| (*n, hash.to_string())).collect();

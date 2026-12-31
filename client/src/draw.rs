@@ -18,6 +18,7 @@ use crate::ready::{Charge, paint_next_web};
 use crate::scenery::scenery;
 use crate::sign::{self, Entrance, Score, Sign, paint_score};
 use crate::sparks::{Burst, METAL, STEEL};
+use crate::spear;
 use crate::spider::{Body, Colors};
 use crate::tunnel::Tunnels;
 use crate::valley::Backdrop;
@@ -803,6 +804,14 @@ impl Stage {
                     gun::BODY.deep().bright(0.35),
                 );
                 gun::paint(painter, &item.blade, 0.8);
+                continue;
+            }
+            if item.blade.kind == ItemKind::Spear {
+                // A spear lies around whole, dimmed, since its shaft is what you see.
+                let power = if flies { 1.0 } else { 0.7 };
+                spear::paint_shaft(painter, &item.blade, power);
+                memory.paint_glow(painter, &item.blade, spear::BLADE, power);
+                memory.paint(painter, &item.blade, spear::BLADE.bright(power));
                 continue;
             }
             if flies || item.velocity.length() > 4.0 {

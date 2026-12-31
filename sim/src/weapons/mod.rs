@@ -31,6 +31,9 @@ pub enum Weapon {
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
     Sword,
+    /// A long shaft with a short, wide blade at its end. It doesn't spin when it's
+    /// thrown.
+    Spear,
     Pistol {
         shots_left: u8,
         /// Frames until it can shoot again.
@@ -94,9 +97,10 @@ impl Item {
         at: Vec2,
         aim: Vec2,
     ) -> Self {
-        let Make { kind, origin, feel, pistol } = make;
+        let Make { kind, origin, feel, pistol, spear } = make;
         let (values, cuts, kind) = match kind {
             WeaponKind::Blade => (feel.blade.clone(), true, Kind::Sword),
+            WeaponKind::Spear => (spear.clone(), true, Kind::Spear),
             WeaponKind::Pistol => {
                 let full = Kind::Pistol { shots_left: pistol.shots, wait: 0 };
                 (pistol_values(pistol, &feel.blade), false, full)
@@ -108,6 +112,11 @@ impl Item {
 
     pub fn is_sword(&self) -> bool {
         self.kind == Kind::Sword
+    }
+
+    /// A sword or a spear: it cuts, clashes and charges a leap.
+    pub fn cuts(&self) -> bool {
+        self.blade().cuts
     }
 
     pub fn blade(&self) -> &Blade {
@@ -202,6 +211,7 @@ pub struct Make<'a> {
     pub origin: usize,
     pub feel: &'a Feel,
     pub pistol: &'a PistolRules,
+    pub spear: &'a BladeFeel,
 }
 
 /// What the hands need to know that isn't a spider's own.
@@ -228,7 +238,7 @@ pub fn hands(
     }
     if pressed & Buttons::USE != 0
         && let Some(item) = spiders[me].holding
-        && !items[item].is_sword()
+        && !items[item].cuts()
     {
         gun::fire(me, item, spiders, items, arms, world, events);
     }
@@ -285,8 +295,14 @@ fn throw(
     let from = spider.position(world);
     let aim = input.aim_direction();
     let velocity = spider.velocity(world) + aim * values.throw_speed;
+    // A spear keeps the turn it had, so it flies straight.
+    let spin = if items[item].kind == Kind::Spear {
+        world.bodies[items[item].blade().body].angvel()
+    } else {
+        values.throw_spin
+    };
     items[item].let_go(world);
-    items[item].blade_mut().fly(world, velocity, values.throw_spin);
+    items[item].blade_mut().fly(world, velocity, spin);
     items[item].flight = Some(Flight { by: me, frames_left: math::frames(values.throw_time) });
     spider.holding = None;
     spider.last_held = Some(item);

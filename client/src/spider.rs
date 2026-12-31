@@ -539,7 +539,11 @@ impl Body {
         let shoulder = self.place(spider, SHOULDER.x, SHOULDER.y);
         let [upper, fore, needle] = ARM.map(|long| long * size);
         // The needle comes down on the grip from the side of the elbow.
-        let hand = blade.handle - along * 0.22 * size;
+        let hand = if blade.kind == ItemKind::Spear {
+            crate::spear::hand(blade)
+        } else {
+            blade.handle - along * 0.22 * size
+        };
         let down = (across * self.elbow - along * 0.50).normalize_or(-along);
         let out = across * self.elbow.signum() - along * 0.3;
         let wrist = hand + down * needle;
@@ -558,8 +562,12 @@ impl Body {
         power: f32,
     ) {
         let Colors { body, blade } = colors;
-        if spider.blade.armed && spider.blade.kind == ItemKind::Sword {
-            self.blade.paint_glow(painter, &spider.blade, blade, power);
+        match (spider.blade.armed, spider.blade.kind) {
+            (true, ItemKind::Sword) => self.blade.paint_glow(painter, &spider.blade, blade, power),
+            (true, ItemKind::Spear) => {
+                self.blade.paint_glow(painter, &spider.blade, crate::spear::BLADE, power);
+            }
+            _ => {}
         }
         painter.glow(spider.at, spider.radius * 3.6, body.deep().bright(0.16));
         self.paint_pool(painter, spider, body);
@@ -593,6 +601,10 @@ impl Body {
         }
         match (spider.blade.armed, spider.blade.kind) {
             (true, ItemKind::Sword) => self.blade.paint(painter, &spider.blade, colors.blade),
+            (true, ItemKind::Spear) => {
+                crate::spear::paint_shaft(painter, &spider.blade, 1.0);
+                self.blade.paint(painter, &spider.blade, crate::spear::BLADE);
+            }
             (true, ItemKind::Pistol) => crate::gun::paint(painter, &spider.blade, 1.0),
             (false, _) => {}
         }
@@ -715,6 +727,7 @@ mod tests {
             item: 0,
             kind: sim::ItemKind::Sword,
             shots_left: 0,
+            butt: Vec2::ZERO,
         };
         let mut spider = SpiderView {
             at: Vec2::new(0.0, 0.47),
@@ -776,6 +789,7 @@ mod tests {
                 item: 0,
                 kind: sim::ItemKind::Sword,
                 shots_left: 0,
+                butt: Vec2::ZERO,
             };
             SpiderView {
                 at,
@@ -861,6 +875,7 @@ mod tests {
             item: 0,
             kind: sim::ItemKind::Sword,
             shots_left: 0,
+            butt: Vec2::ZERO,
         };
         let spider = SpiderView {
             at: Vec2::ZERO,
@@ -901,6 +916,7 @@ mod tests {
             item: 0,
             kind: sim::ItemKind::Sword,
             shots_left: 0,
+            butt: Vec2::ZERO,
         };
         let mut spider = SpiderView {
             at: Vec2::ZERO,

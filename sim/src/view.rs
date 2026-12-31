@@ -75,12 +75,16 @@ pub struct BladeView {
     pub kind: ItemKind,
     /// Shots left in a gun. A sword has none.
     pub shots_left: u8,
+    /// Where the hinge is: the middle of the spider that holds it. A spear's shaft
+    /// goes from here to the handle.
+    pub butt: Vec2,
 }
 
 /// What a weapon is, for the drawing.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ItemKind {
     Sword,
+    Spear,
     Pistol,
 }
 
@@ -126,6 +130,7 @@ impl Sim {
             let [handle, tip] = blade.ends(world);
             let (kind, shots_left) = match item.kind {
                 Kind::Sword => (ItemKind::Sword, 0),
+                Kind::Spear => (ItemKind::Spear, 0),
                 Kind::Pistol { shots_left, .. } => (ItemKind::Pistol, shots_left),
             };
             BladeView {
@@ -139,6 +144,7 @@ impl Sim {
                 item: i,
                 kind,
                 shots_left,
+                butt: world.bodies[blade.body].translation(),
             }
         };
         let items = (0..state.items.len()).map(|i| {
@@ -168,6 +174,7 @@ impl Sim {
                 item: usize::MAX,
                 kind: ItemKind::Sword,
                 shots_left: 0,
+                butt: hand,
             };
             SpiderView {
                 at: spider.position(world),

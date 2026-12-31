@@ -205,7 +205,7 @@ impl Spider {
             events.push(EventKind::Jumped { spider: me });
         }
 
-        let sword = self.holding.filter(|&item| items[item].is_sword());
+        let sword = self.holding.filter(|&item| items[item].cuts());
         let charged = sword.and_then(|item| {
             let blade = items[item].blade_mut();
             let power = blade.charge(input.holds(Buttons::USE))?;

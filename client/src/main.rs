@@ -50,6 +50,7 @@ mod shown;
 mod sign;
 mod sparks;
 mod speaker;
+mod spear;
 mod spider;
 mod strip;
 mod tags;

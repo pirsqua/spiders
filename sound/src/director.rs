@@ -4,7 +4,7 @@
 //! event is only reported once, also when a frame is played again online, so no
 //! sound comes twice.
 
-use crate::bank::{SEATS, Sound, Sword};
+use crate::bank::{Sound, Sword};
 use crate::mixer::{Motion, Order, Play};
 use crate::synth::Noise;
 use sim::{Event, EventKind, Phase, SpiderView, Vec2, View};
@@ -208,19 +208,6 @@ impl Director {
                 let gain = -13.0 * (1.0 - hard);
                 vec![Play { hard, gain, side: side_of(spider), ..loose(Sound::Land) }]
             }
-            EventKind::WebStuck { spider: i, at } => {
-                let long = spider(i).map_or(10.0, |spider| spider.at.distance(at));
-                let hard = 1.0 - between(long, 3.0, 28.0);
-                let higher = SEATS[player_of(view, i) % SEATS.len()];
-                vec![Play { hard, higher, side: side_of(i), ..new(Sound::WebSticks) }]
-            }
-            EventKind::WebMissed { spider, .. } => {
-                vec![Play { side: side_of(spider), ..loose(Sound::WebMisses) }]
-            }
-            EventKind::WebReleased { spider: i } if !is_busy(all, event.frame, i) => {
-                let higher = SEATS[player_of(view, i) % SEATS.len()];
-                vec![Play { higher, side: side_of(i), ..new(Sound::WebLetsGo) }]
-            }
             EventKind::Clash { spiders: pair, at, speed } => {
                 let mut is_locked = false;
                 for i in pair {
@@ -275,6 +262,7 @@ impl Director {
                 }
             }
             EventKind::MatchOver { .. } => vec![Play { wait: 0.45, ..new(Sound::MatchWon) }],
+            // Webs are silent on purpose. Everybody shoots one every moment.
             _ => vec![],
         }
     }
@@ -286,16 +274,6 @@ fn player_of(view: &View, spider: usize) -> usize {
 
 fn sword(view: &View, swords: &[String], spider: usize) -> Sword {
     Sword::named(swords.get(player_of(view, spider)).map_or("", String::as_str))
-}
-
-/// Whether something else already tells you that this spider let go of its web.
-fn is_busy(events: &[Event], frame: u32, me: usize) -> bool {
-    events.iter().filter(|event| event.frame == frame).any(|event| {
-        matches!(event.kind,
-            EventKind::Landed { spider, speed } if spider == me && speed > SOFTEST_LANDING)
-            || matches!(event.kind, EventKind::WebStuck { spider, .. } if spider == me)
-            || matches!(event.kind, EventKind::KnockedOut { spider, .. } if spider == me)
-    })
 }
 
 /// Everyone who's still in the fight, for whoever has no camera to ask.

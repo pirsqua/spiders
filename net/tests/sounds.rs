@@ -61,7 +61,7 @@ fn going_back_does_not_play_a_sound_again() {
         assert_eq!(count(heard.clone(), Sound::Go), count(expected.clone(), Sound::Go));
         // The others come at once. A wrong guess can cost one or add one, but
         // playing 6 frames again and again would make many of each.
-        for sound in [Sound::Jump, Sound::WebSticks, Sound::Leap, Sound::Charged, Sound::Land] {
+        for sound in [Sound::Jump, Sound::Leap, Sound::Charged, Sound::Land] {
             let (heard, right) = (count(heard.clone(), sound), count(expected.clone(), sound));
             println!("machine {number}: {heard} times {sound:?}, and {right} would be right");
             assert!(heard as f32 <= right as f32 * 1.25 + 3.0, "{heard} times {sound:?}");

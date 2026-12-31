@@ -735,9 +735,9 @@ Single frames, slow motion and live feel values are there from the first version
 
 Everything is made in code when the game starts, from sines, noise and filters. There are no recordings and no files, and nothing imitates a sound from another game. The rule of the drawing holds here too: **clear first.** A sound that covers a more important one gets cut back.
 
-- **A knockout is the loudest thing**, and for a third of a second everything else steps back for it. What happens all the time, like landing or letting go of a web, is quiet.
+- **A knockout is the loudest thing**, and for a third of a second everything else steps back for it. What happens all the time, like landing, is quiet, and **webs make no sound at all**.
 - **Harder is louder and brighter**: blows, landings and leaps by their speed or charge, and a swing by how fast the tip goes around. A swing isn't a sound that starts and ends. It's air that follows the blade, and so is the rush past a spider that flies fast.
-- **You can hear who it was.** Every seat has its own note for its webs, and the four notes make a chord. The longer a sword, the deeper it swings and rings. Things on the left come from the left, but never only from there.
+- **You can hear who it was.** The longer a sword, the deeper it swings and rings. Things on the left come from the left, but never only from there.
 - **Everything with a note is in one key**, A minor, so many sounds at once are still in tune.
 - **Blades that stay locked** only scrape. A full clash 7 times a second would be a wall of noise.
 - **Lava** bubbles now and then, and you only hear it well when a spider is near it. A touch hisses, and a knockout in it is a breath of fire in place of the usual crack.

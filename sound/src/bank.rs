@@ -3,7 +3,7 @@
 //! Everything that has a note is in one key, A minor, and the four seats have
 //! four notes that make a chord. So when all of it happens at once, it's
 //! still in tune. Every family has its own place between deep and high: a
-//! knockout below, webs and jumps in the middle, steel on top.
+//! knockout below, jumps in the middle, steel on top.
 
 use crate::SECOND;
 use crate::loudness::loudest;
@@ -54,9 +54,6 @@ impl Sword {
 /// Everything that can be played.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Sound {
-    WebSticks,
-    WebMisses,
-    WebLetsGo,
     Jump,
     Land,
     /// A leap is charged all the way.
@@ -90,10 +87,7 @@ pub enum Sound {
 }
 
 impl Sound {
-    pub const ALL: [Sound; 28] = [
-        Sound::WebSticks,
-        Sound::WebMisses,
-        Sound::WebLetsGo,
+    pub const ALL: [Sound; 25] = [
         Sound::Jump,
         Sound::Land,
         Sound::Charged,
@@ -126,9 +120,6 @@ impl Sound {
     /// feel file.
     pub fn level(self, feel: &SoundFeel) -> f32 {
         match self {
-            Sound::WebSticks => feel.web,
-            Sound::WebMisses => feel.web_miss,
-            Sound::WebLetsGo => feel.web_release,
             Sound::Jump => feel.jump,
             Sound::Land => feel.land,
             Sound::Charged => feel.charged,
@@ -163,15 +154,14 @@ impl Sound {
     /// Whether it sounds different when it happens hard than when it's soft.
     /// Otherwise it's made only once.
     fn has_strengths(self) -> bool {
-        matches!(self, Sound::WebSticks | Sound::Land | Sound::Leap | Sound::Clash | Sound::Ring(_))
+        matches!(self, Sound::Land | Sound::Leap | Sound::Clash | Sound::Ring(_))
     }
 
     /// Whether it has a note. Those are never bent, or they'd be out of tune.
     pub fn has_note(self) -> bool {
         !matches!(
             self,
-            Sound::WebMisses
-                | Sound::Jump
+            Sound::Jump
                 | Sound::Land
                 | Sound::Clash
                 | Sound::Scrape
@@ -186,9 +176,6 @@ impl Sound {
     fn make(self, hard: f32, seed: u32) -> Vec<f32> {
         let noise = Noise::new(seed);
         match self {
-            Sound::WebSticks => web_sticks(noise, hard),
-            Sound::WebMisses => web_misses(noise),
-            Sound::WebLetsGo => web_lets_go(),
             Sound::Jump => jump(noise),
             Sound::Land => land(noise, hard),
             Sound::Charged => charged(),
@@ -216,39 +203,6 @@ impl Sound {
             Sound::Bubble => bubble(noise),
         }
     }
-}
-
-/// Hits a wall and pulls tight: a tick, and a string that's plucked. Its note
-/// comes from the seat, and a short web is higher and brighter.
-fn web_sticks(mut noise: Noise, hard: f32) -> Vec<f32> {
-    let (mut air, mut tick, mut turn) = (Filter::default(), Filter::default(), Turn::default());
-    render(0.30, |t| {
-        let zip =
-            air.next(noise.value(), slide(5200.0, 1300.0, t, 0.018), 2.0).band * fade(t, 0.016);
-        let tick = tick.next(noise.value(), 2600.0, 0.7).high * fade(t, 0.003);
-        // A rope that gets tight is too high for a moment.
-        let pitch = note(12.0) * (1.0 + 0.10 * fade(t, 0.016));
-        let pluck = string(turn.at(pitch), t, 0.07 + 0.03 * hard, 0.35 + 0.35 * hard);
-        0.8 * zip + 0.5 * tick + 0.55 * pluck * swell(t, 0.002)
-    })
-}
-
-/// Only air, and it goes down, because nothing was there.
-fn web_misses(mut noise: Noise) -> Vec<f32> {
-    let mut air = Filter::default();
-    render(0.20, |t| {
-        let wind = air.next(noise.value(), slide(3600.0, 600.0, t, 0.07), 2.5).band;
-        wind * swell(t, 0.008) * fade(t, 0.055)
-    })
-}
-
-/// A small loose string. It happens after every web, so it's hardly there.
-fn web_lets_go() -> Vec<f32> {
-    let mut turn = Turn::default();
-    render(0.11, |t| {
-        let pitch = note(24.0) * (1.0 - 0.18 * swell(t, 0.09));
-        string(turn.at(pitch), t, 0.026, 0.12) * swell(t, 0.003)
-    })
 }
 
 /// A quick step up, with a puff of air.
@@ -665,7 +619,7 @@ mod tests {
             let crossings = made.windows(2).filter(|two| two[0] * two[1] < 0.0).count();
             (loudest(&made), crossings)
         };
-        for sound in [Sound::Ring(Sword::Regular), Sound::WebSticks] {
+        for sound in [Sound::Ring(Sword::Regular), Sound::Go] {
             let ((loud, high), (soft, low)) = (play(sound, None), play(sound, Some(-8.0)));
             assert!(
                 soft < loud * 0.6 && low * 4 < high * 3,
@@ -681,7 +635,7 @@ mod tests {
         let mut mixer = Mixer::new(Arc::new(Bank::new()));
         let wind: Vec<f32> = (0..48_000 * 20).map(|_| mixer.both()[0]).collect();
         let wind = loudest(&wind);
-        let softest = loudness(Sound::WebLetsGo, |_| {}, 1.0);
+        let softest = loudness(Sound::Bubble, |_| {}, 1.0);
         assert!(wind > 0.001 && wind < softest, "{wind} and {softest}");
     }
 

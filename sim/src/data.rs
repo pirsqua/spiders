@@ -252,9 +252,6 @@ pub struct SoundFeel {
     pub leap: f32,
     pub charge: f32,
     pub charged: f32,
-    pub web: f32,
-    pub web_miss: f32,
-    pub web_release: f32,
     pub jump: f32,
     pub land: f32,
     pub rush: f32,
@@ -272,6 +269,11 @@ pub struct SoundFeel {
     pub wind: f32,
     pub step_back: f32,
     pub behind_menu: f32,
+    // Webs are silent. These three are only here because the feel files in older
+    // replays still have them.
+    pub web: f32,
+    pub web_miss: f32,
+    pub web_release: f32,
 }
 
 /// For a feel file without a `[sound]`, like the ones in older replays.
@@ -288,9 +290,6 @@ impl Default for SoundFeel {
             leap: -9.5,
             charge: -21.0,
             charged: -13.5,
-            web: -12.0,
-            web_miss: -18.0,
-            web_release: -21.0,
             jump: -15.0,
             land: -12.0,
             rush: -25.0,
@@ -308,6 +307,9 @@ impl Default for SoundFeel {
             wind: -34.0,
             step_back: -9.0,
             behind_menu: -14.0,
+            web: -60.0,
+            web_miss: -60.0,
+            web_release: -60.0,
         }
     }
 }
@@ -812,9 +814,6 @@ fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {
         ("leap", sound.leap),
         ("charge", sound.charge),
         ("charged", sound.charged),
-        ("web", sound.web),
-        ("web_miss", sound.web_miss),
-        ("web_release", sound.web_release),
         ("jump", sound.jump),
         ("land", sound.land),
         ("rush", sound.rush),

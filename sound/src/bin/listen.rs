@@ -167,12 +167,6 @@ fn tour(file: &str) -> Result<(), String> {
         1.5,
     );
     part("Jump", &[(0.0, new(Sound::Jump)), (0.35, new(Sound::Jump))], 0.7);
-    let web =
-        |i: usize| (i as f32 * 0.4, Play { higher: SEATS[i], hard: 0.6, ..new(Sound::WebSticks) });
-    part("Web sticks: player 1, 2, 3, 4", &[web(0), web(1), web(2), web(3)], 1.6);
-    part("All four webs at once", &[0, 1, 2, 3].map(|i| (0.0, web(i).1)), 0.6);
-    part("Web lets go", &[(0.0, new(Sound::WebLetsGo)), (0.35, new(Sound::WebLetsGo))], 0.6);
-    part("Web finds nothing", &[(0.0, new(Sound::WebMisses)), (0.4, new(Sound::WebMisses))], 0.7);
     part("Landing: soft, medium, hard", &harder(Sound::Land, -13.0), 1.6);
     let mut moves: Vec<(f32, Motion)> = Vec::new();
     let begin = part("Air rushing past a fast spider", &[], 1.3);

@@ -814,7 +814,7 @@ fn spawn_word(
 /// there's less room. For the last two, that's also how big the head is.
 const SLAB: Vec2 = Vec2::new(292.0, 226.0);
 const WITH_SWORD: [f32; 2] = [320.0, 88.0];
-const IN_LOBBY: [f32; 2] = [264.0, 76.0];
+const IN_LOBBY: [f32; 2] = [244.0, 76.0];
 
 /// The row of colors on it.
 const COLORS: Vec2 = Vec2::new(190.0, 19.0);
@@ -1233,7 +1233,8 @@ mod tests {
             if lost == 0 {
                 tell_the_others(&mut rows, &own, 12345);
             }
-            rows.push(Row::Places(places.clone()));
+            // As `page` does it when there's a lobby.
+            rows.extend([Row::Places(places.clone()), Row::Gap]);
             lobby.rows.splice(0..0, rows);
             pages.push(lobby);
         }

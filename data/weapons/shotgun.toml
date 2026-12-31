@@ -1,0 +1,8 @@
+# What the shotgun is called and what it looks like. How it handles is in
+# feel.toml under [shotgun], because it changes hands.
+
+name = "Shotgun"
+kind = "shotgun"      # which rules in sim/src/weapons it uses
+held = "aimed"        # points where the right stick points
+picture = "shotgun"
+sound = "shotgun"

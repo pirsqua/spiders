@@ -190,11 +190,18 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 
 ### The pistol, and weapons that appear
 
-- **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols`, `spears` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
+- **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols`, `shotguns`, `spears` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
 - **The pistol** (`[pistol]` in the feel file, the same for everybody) is held, turned, thrown and grabbed like a sword, but never cuts and touches nothing but the map. The attack button shoots where it points, at most every `wait` seconds, `shots` times, and then it's gone. Each shot throws the shooter back at `kick`.
 - **A shot** (`sim/src/weapons/gun.rs`) is a point that flies straight at `speed` for up to `range` meters. It knocks out everybody in its way, bounces off walls `bounces` times, and off a held sword always. From then on it belongs to that sword's spider, so it can hit whoever shot it. It never hurts the spider it belongs to.
 - **Not measured:** no clip showed a SpiderHeck pistol firing. Its speed, kick and wait are guesses from the shotgun's numbers and from a guide that calls its shot slow (`spiders/notes/weapons` in the project files).
 - **Not seen:** the client draws the pistol, its shots, a flash at the muzzle and a thin red line to aim with (`client/src/gun.rs`), but none of it has been looked at on a screen yet.
+
+### The shotgun
+
+- **The shotgun** (`[shotgun]`, the same for everybody) has the pistol's rules and values, with two more that the pistol has too: `pellets` shots fly out at once, spread evenly over `spread` degrees, the middle ones a little faster, so that a blast flies as a blob that widens. The pistol has 1 pellet and no spread.
+- **From SpiderHeck's clips:** a cone of 28 to 30 degrees (29 here), pellets at about 50 body widths a second (30 m/s), a shove of about 18 body widths a second on the shooter (11 m/s), and one blast that took out two spiders side by side (`sim/tests/shotgun.rs` does the same). Not seen: how many pellets (7 here), how far they fly (14 m), how many blasts (a guide says 3) and the wait between them (0.8 s).
+- **Bots, 150 rounds each on the bridge:** the shotgun wins 21 to 29% against one sword and 12 to 13% against two. About one blast in five knocks somebody out, and one in five has a pellet sent back by a sword. The bots fire only one or two blasts a round and lose mostly to swords up close, which says more about how they play a gun than about the gun, so nothing was tuned on this (`harness/examples/shotgun.rs`). The shove measured 8 to 9 m/s, a little under the 11 set, because webs and the floor take some of it.
+- **Not seen:** the client draws a blue gun with a stock and a yellow pump, a bigger flash and longer sparks for a blast (`client/src/gun.rs`, `client/src/draw.rs`), but nobody has looked at it on a screen yet.
 
 ### The spear
 

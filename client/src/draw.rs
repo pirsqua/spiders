@@ -340,17 +340,20 @@ impl Stage {
                     self.lens.hit(((speed - 16.0) * 0.012).clamp(0.0, 0.25));
                 }
             }
-            EventKind::Shot { at, towards, .. } => {
-                // A short round flash at the muzzle, and a few sparks forward.
-                effects.flash(at, gun::SHOT.bright(3.0), 5.0, 0.07);
+            EventKind::Shot { at, towards, pellets, .. } => {
+                // A short round flash at the muzzle, and a few sparks forward. A
+                // shotgun's is bigger, and its sparks hang along the blast a while.
+                let blast = pellets > 1;
+                let (reach, count, life) = if blast { (7.0, 14, 0.3) } else { (5.0, 6, 0.14) };
+                effects.flash(at, gun::SHOT.bright(3.0), reach, 0.07);
                 let burst = Burst {
                     at,
                     ink: gun::SHOT.bright(1.5),
-                    count: 6,
-                    speed: 10.0,
+                    count,
+                    speed: if blast { 14.0 } else { 10.0 },
                     towards: towards * 0.8,
                     width: 0.03,
-                    life: 0.14,
+                    life,
                 };
                 effects.sparks.burst(burst, METAL);
                 self.lens.hit(0.06);
@@ -520,10 +523,10 @@ impl Stage {
             let ink = self.looks.colors(owner(view, shot.by)).body;
             gun::paint_shot(&mut painter, shot, ink);
         }
-        // A pistol shows where it points, up to the first wall.
+        // A gun shows where it points, up to the first wall.
         for spider in view.spiders.iter().filter(|spider| !spider.limp) {
             let gun = &spider.blade;
-            if gun.armed && gun.kind == ItemKind::Pistol {
+            if gun.armed && gun.kind.is_gun() {
                 let along = (gun.tip - gun.handle).normalize_or(Vec2::X);
                 let far = self.walls.distance(gun.tip, along, 12.0);
                 gun::paint_aim(&mut painter, gun.tip, gun.tip + along * far);
@@ -797,11 +800,11 @@ impl Stage {
             let Some(memory) = self.items.get(i) else { continue };
             let ink = self.swords.get(item.blade.sword).copied().unwrap_or(SWORDS[1].1);
             let flies = item.thrown_by.is_some() || item.called_by.is_some();
-            if item.blade.kind == ItemKind::Pistol {
+            if item.blade.kind.is_gun() {
                 painter.glow(
                     item.blade.handle.lerp(item.blade.tip, 0.4),
                     0.8,
-                    gun::BODY.deep().bright(0.35),
+                    gun::body(item.blade.kind).deep().bright(0.35),
                 );
                 gun::paint(painter, &item.blade, 0.8);
                 continue;

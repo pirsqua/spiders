@@ -4,10 +4,18 @@
 //! tail and a round flash at the muzzle).
 
 use crate::paint::{Ink, Painter};
-use sim::{BladeView, ShotView, Vec2};
+use sim::{BladeView, ItemKind, ShotView, Vec2};
 
-/// The body of the gun: hot orange, so that it stands out from every sword.
+/// The pistol's hot stripe: orange, so that it stands out from every sword.
 pub const BODY: Ink = Ink::hex(0xff9a2e);
+/// The shotgun's: blue with a yellow pump, like SpiderHeck's blue-yellow one.
+pub const SHOTGUN: Ink = Ink::hex(0x3d8bff);
+const PUMP: Ink = Ink::hex(0xffd23a);
+
+/// The color of a gun's stripe.
+pub fn body(kind: ItemKind) -> Ink {
+    if kind == ItemKind::Shotgun { SHOTGUN } else { BODY }
+}
 /// The shot: yellow and white-hot in the middle.
 pub const SHOT: Ink = Ink::hex(0xffe14a);
 /// The line that shows where it points.
@@ -21,6 +29,30 @@ pub fn paint(painter: &mut Painter, gun: &BladeView, power: f32) {
     let half = gun.width / 2.0;
     let spot = |x: f32, y: f32| gun.handle + along * (x * long) + across * (y * half);
     let metal = Ink(0.32, 0.29, 0.36, 1.0).bright(power);
+    if gun.kind == ItemKind::Shotgun {
+        // A stock behind the grip, a thick barrel and a yellow pump under it.
+        painter
+            .shape(&[spot(-0.28, -0.6), spot(0.0, -0.9), spot(0.0, 0.7), spot(-0.28, 0.2)], metal);
+        painter.shape(&[spot(0.0, -0.9), spot(1.0, -0.6), spot(1.0, 0.7), spot(0.0, 0.9)], metal);
+        painter
+            .shape(&[spot(0.05, -0.9), spot(0.1, -2.0), spot(0.0, -2.0), spot(-0.04, -0.9)], metal);
+        painter.taper(
+            spot(0.45, -0.75),
+            spot(0.75, -0.75),
+            half * 0.5,
+            half * 0.5,
+            PUMP.bright(power),
+        );
+        painter.taper(
+            spot(0.15, 0.2),
+            spot(0.98, 0.2),
+            half * 0.45,
+            half * 0.4,
+            SHOTGUN.bright(1.6 * power),
+        );
+        painter.glow(spot(1.0, 0.0), half * 1.8, SHOTGUN.bright(0.5 * power));
+        return;
+    }
     // The grip hangs down from the back, the barrel goes forward.
     painter.shape(&[spot(0.0, -1.0), spot(0.18, -1.0), spot(0.12, -2.4), spot(-0.04, -2.3)], metal);
     painter.shape(&[spot(0.0, -1.0), spot(1.0, -0.55), spot(1.0, 0.55), spot(0.0, 1.0)], metal);

@@ -42,8 +42,12 @@ pub fn fire(
     world: &mut World,
     events: &mut Vec<EventKind>,
 ) {
-    let Arms { pistol: rules, shots } = arms;
-    let Kind::Pistol { shots_left, wait } = &mut items[item].kind else { return };
+    let Arms { guns, shots } = arms;
+    let rules = match items[item].kind {
+        Kind::Shotgun { .. } => &guns.shotgun,
+        _ => &guns.pistol,
+    };
+    let Some((shots_left, wait)) = items[item].kind.gun_mut() else { return };
     if *wait > 0 || *shots_left == 0 {
         return;
     }
@@ -54,17 +58,27 @@ pub fn fire(
     let towards = blade.pointing(world);
     let muzzle = blade.ends(world)[1];
     let at = spiders[me].position(world);
-    shots.push(Shot {
-        at: muzzle,
-        velocity: towards * rules.speed,
-        by: me,
-        left: rules.range,
-        bounces: rules.bounces,
-        off: None,
-    });
+    // Spread evenly over the cone, the middle ones a little faster, so that a
+    // blast flies as a blob that widens and not as a thin arc.
+    let count = rules.pellets.max(1);
+    for i in 0..count {
+        let share = if count == 1 { 0.5 } else { f32::from(i) / f32::from(count - 1) };
+        let turn = (share - 0.5) * rules.spread.to_radians();
+        let way = math::turned(towards, math::direction(turn));
+        let middle = 1.0 - (share - 0.5).abs();
+        let speed = rules.speed * (0.85 + 0.15 * middle);
+        shots.push(Shot {
+            at: muzzle,
+            velocity: way * speed,
+            by: me,
+            left: rules.range,
+            bounces: rules.bounces,
+            off: None,
+        });
+    }
     let kicked = spiders[me].velocity(world) - towards * rules.kick;
     spiders[me].change_velocity(world, items, kicked);
-    events.push(EventKind::Shot { spider: me, at: muzzle, towards });
+    events.push(EventKind::Shot { spider: me, at: muzzle, towards, pellets: count });
     if empty {
         super::vanish(item, at, spiders, items, world, events);
     }

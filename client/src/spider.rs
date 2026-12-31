@@ -605,7 +605,9 @@ impl Body {
                 crate::spear::paint_shaft(painter, &spider.blade, 1.0);
                 self.blade.paint(painter, &spider.blade, crate::spear::BLADE);
             }
-            (true, ItemKind::Pistol) => crate::gun::paint(painter, &spider.blade, 1.0),
+            (true, ItemKind::Pistol | ItemKind::Shotgun) => {
+                crate::gun::paint(painter, &spider.blade, 1.0);
+            }
             (false, _) => {}
         }
         paint_limb(painter, self.arm(spider), [STRONG, SHOULDERS], &skin);

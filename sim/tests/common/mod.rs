@@ -10,6 +10,7 @@ const MAP: &str = include_str!("../fixtures/map.toml");
 const SPIDER: &str = include_str!("../../../data/spiders/basic.toml");
 const BLADE: &str = include_str!("../../../data/weapons/blade.toml");
 const SPEAR: &str = include_str!("../../../data/weapons/spear.toml");
+const SHOTGUN: &str = include_str!("../../../data/weapons/shotgun.toml");
 
 /// No waiting before a round, so tests can start right away.
 const ROUND: &str = "[round]\nwins_needed = 3\nstart_delay = 0.0\nend_delay = 0.5\n";
@@ -28,6 +29,7 @@ pub fn files(map: &str, changes: &str) -> Vec<(&'static str, String)> {
         ("spiders/basic.toml", format!("{SPIDER}\n{changes}")),
         ("weapons/blade.toml", BLADE.to_string()),
         ("weapons/spear.toml", SPEAR.to_string()),
+        ("weapons/shotgun.toml", SHOTGUN.to_string()),
         ("maps/test.toml", map.to_string()),
         ("maps/first.toml", MAP.to_string()),
     ]

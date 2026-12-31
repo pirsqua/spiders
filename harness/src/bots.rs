@@ -7,6 +7,9 @@ use sim::{AIM_STEPS, Buttons, Input, ItemKind, Phase, Pool, SolidView, SpiderVie
 /// How far away somebody is who's worth a leap, in meters.
 /// About how fast a pistol's shot flies, for aiming ahead of somebody who moves.
 const SHOT_SPEED: f32 = 42.0;
+/// How fast a shotgun's pellets fly, and how far.
+const PELLET_SPEED: f32 = 30.0;
+const PELLET_RANGE: f32 = 14.0;
 
 const LEAP_FROM: f32 = 2.5;
 const LEAP_TO: f32 = 9.0;
@@ -78,7 +81,7 @@ impl Bot {
             view.items.iter().any(|item| {
                 item.holder.is_none()
                     && !item.gone
-                    && item.blade.kind == ItemKind::Pistol
+                    && item.blade.kind.is_gun()
                     && item.blade.handle.distance(me.at) < 1.5
             })
         };
@@ -88,16 +91,23 @@ impl Bot {
             input.buttons |= Buttons::GRAB;
         }
         input.aim = match (me, other) {
-            (Some(me), Some(other)) if me.blade.kind == ItemKind::Pistol => {
+            (Some(me), Some(other)) if me.blade.kind.is_gun() => {
+                let shotgun = me.blade.kind == ItemKind::Shotgun;
+                let far = (other.at - me.at).length();
                 // Where the other one will be when a shot gets there, and a shot
                 // when the gun points there.
-                let flight = (other.at - me.at).length() / SHOT_SPEED;
+                let flight = far / if shotgun { PELLET_SPEED } else { SHOT_SPEED };
                 let way = other.at - me.at + (other.velocity - me.velocity) * flight;
                 let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
-                let on_target = pointing.dot(way.normalize_or_zero()) > 0.9993;
-                // A gun is for far away: it backs off from somebody close.
-                if (other.at - me.at).length() < 9.0 {
+                let close = if shotgun { 0.985 } else { 0.9993 };
+                let in_range = !shotgun || far < PELLET_RANGE * 0.8;
+                let on_target = in_range && pointing.dot(way.normalize_or_zero()) > close;
+                // A pistol is for far away: it backs off from somebody close. A
+                // shotgun is for close: it comes nearer.
+                if !shotgun && far < 9.0 {
                     input.move_x = if other.at.x > me.at.x { -127 } else { 127 };
+                } else if shotgun && far > 9.0 {
+                    input.move_x = if other.at.x > me.at.x { 127 } else { -127 };
                 }
                 let fights = view.phase == Phase::Fight;
                 if fights

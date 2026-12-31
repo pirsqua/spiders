@@ -134,6 +134,30 @@ range      = 70.0     # how far it flies at most
 kick       = 12.0     # how fast the shooter flies back
 bounces    = 1        # how often a shot bounces off a wall before it's gone. A sword
                       # sends it back towards whoever shot it, every time
+pellets    = 1        # shots at once
+spread     = 0.0      # degrees between the outermost ones
+
+# The shotgun, which appears around the map. The same values as the pistol's,
+# but each shot is a blast of pellets spread over a cone. From SpiderHeck's
+# numbers: a cone of 28 to 30 degrees, pellets at about 50 body widths a second,
+# a shove of about 18 body widths a second on whoever shoots, and one blast that
+# took out two spiders side by side.
+[shotgun]
+length     = 2.4
+width      = 0.42
+hold       = 0.4
+weight     = 0.09
+turn_speed = 12.0     # heavier than the pistol, so a little slower to turn
+turn_snap  = 24.0
+strength   = 200.0
+shots      = 3
+wait       = 0.8
+speed      = 30.0     # 50 body widths a second
+range      = 14.0     # pellets don't fly far
+kick       = 11.0     # 18 body widths a second
+bounces    = 0
+pellets    = 7
+spread     = 29.0     # degrees, from one side of the cone to the other
 
 # The spear, which appears around the map. It's the same for everybody, and each
 # value changes one of [blade]. A long shaft with a short, wide blade at its end:
@@ -158,6 +182,7 @@ first      = 4.0      # seconds into a round until the first one
 every      = 7.0      # seconds from one to the next
 most       = 2        # no new one while this many lie around
 pistols    = 2        # how often each kind comes, compared with each other
+shotguns   = 1
 spears     = 1
 swords     = 1        # a sword like one that somebody in the match started with
 

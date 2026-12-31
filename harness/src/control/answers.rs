@@ -102,6 +102,7 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
                 sim::ItemKind::Sword => "sword",
                 sim::ItemKind::Spear => "spear",
                 sim::ItemKind::Pistol => "pistol",
+                sim::ItemKind::Shotgun => "shotgun",
             },
             "shots_left": item.blade.shots_left,
             "sword_of": item.blade.sword,
@@ -250,7 +251,7 @@ fn event(event: &Event, view: &View) -> Value {
         }
         EventKind::Broke { item, at } => ("broke", json!({ "item": item, "at": pair(at) })),
         EventKind::Spawned { item, at } => ("spawned", json!({ "item": item, "at": pair(at) })),
-        EventKind::Shot { spider, at, towards } => {
+        EventKind::Shot { spider, at, towards, .. } => {
             ("shot", json!({ "player": owner(spider), "at": pair(at), "towards": pair(towards) }))
         }
         EventKind::ShotBounced { at, off_sword } => {

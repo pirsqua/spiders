@@ -9,7 +9,7 @@ mod gun;
 pub use blade::Blade;
 pub use gun::{Shot, ShotHit};
 
-use crate::data::{BladeFeel, Feel, PistolRules};
+use crate::data::{BladeFeel, Feel, GunRules, Guns};
 use crate::event::EventKind;
 use crate::input::{Buttons, Input};
 use crate::spider::Spider;
@@ -39,6 +39,23 @@ pub enum Kind {
         /// Frames until it can shoot again.
         wait: u16,
     },
+    /// Like the pistol, but each shot is a blast of pellets.
+    Shotgun {
+        shots_left: u8,
+        wait: u16,
+    },
+}
+
+impl Kind {
+    /// Shots left and frames until the next, for a gun.
+    pub fn gun_mut(&mut self) -> Option<(&mut u8, &mut u16)> {
+        match self {
+            Kind::Pistol { shots_left, wait } | Kind::Shotgun { shots_left, wait } => {
+                Some((shots_left, wait))
+            }
+            Kind::Sword | Kind::Spear => None,
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -97,13 +114,18 @@ impl Item {
         at: Vec2,
         aim: Vec2,
     ) -> Self {
-        let Make { kind, origin, feel, pistol, spear } = make;
+        let Make { kind, origin, feel, guns, spear } = make;
+        let Guns { pistol, shotgun } = guns;
         let (values, cuts, kind) = match kind {
             WeaponKind::Blade => (feel.blade.clone(), true, Kind::Sword),
             WeaponKind::Spear => (spear.clone(), true, Kind::Spear),
             WeaponKind::Pistol => {
                 let full = Kind::Pistol { shots_left: pistol.shots, wait: 0 };
-                (pistol_values(pistol, &feel.blade), false, full)
+                (gun_values(pistol, &feel.blade), false, full)
+            }
+            WeaponKind::Shotgun => {
+                let full = Kind::Shotgun { shots_left: shotgun.shots, wait: 0 };
+                (gun_values(shotgun, &feel.blade), false, full)
             }
         };
         let weapon = Weapon::Blade(Blade::new(world, owner, at, aim, &values, cuts));
@@ -145,7 +167,7 @@ impl Item {
     /// Once per frame, before the physics.
     pub fn start_frame(&mut self) {
         self.blade_mut().start_frame();
-        if let Kind::Pistol { wait, .. } = &mut self.kind {
+        if let Some((_, wait)) = self.kind.gun_mut() {
             *wait = wait.saturating_sub(1);
         }
         if let Some(flight) = &mut self.flight {
@@ -186,9 +208,9 @@ impl Item {
     }
 }
 
-/// How a pistol is held, turned and thrown. It never cuts, so the values for that
+/// How a gun is held, turned and thrown. It never cuts, so the values for that
 /// don't matter, and it falls like a sword.
-pub(crate) fn pistol_values(pistol: &PistolRules, sword: &BladeFeel) -> BladeFeel {
+pub(crate) fn gun_values(pistol: &GunRules, sword: &BladeFeel) -> BladeFeel {
     BladeFeel {
         length: pistol.length,
         width: pistol.width,
@@ -210,13 +232,13 @@ pub struct Make<'a> {
     pub kind: WeaponKind,
     pub origin: usize,
     pub feel: &'a Feel,
-    pub pistol: &'a PistolRules,
+    pub guns: &'a Guns,
     pub spear: &'a BladeFeel,
 }
 
 /// What the hands need to know that isn't a spider's own.
 pub struct Arms<'a> {
-    pub pistol: &'a PistolRules,
+    pub guns: &'a Guns,
     pub shots: &'a mut Vec<Shot>,
 }
 

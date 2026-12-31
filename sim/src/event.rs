@@ -99,6 +99,8 @@ pub enum EventKind {
         spider: usize,
         at: Vec2,
         towards: Vec2,
+        /// How many pellets flew out: 1 from a pistol, more from a shotgun.
+        pellets: u8,
     },
     /// A shot bounced off a wall, or off a held sword.
     ShotBounced {

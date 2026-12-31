@@ -86,6 +86,14 @@ pub enum ItemKind {
     Sword,
     Spear,
     Pistol,
+    Shotgun,
+}
+
+impl ItemKind {
+    /// The pistol or the shotgun.
+    pub fn is_gun(self) -> bool {
+        matches!(self, ItemKind::Pistol | ItemKind::Shotgun)
+    }
 }
 
 /// A shot on its way.
@@ -132,6 +140,7 @@ impl Sim {
                 Kind::Sword => (ItemKind::Sword, 0),
                 Kind::Spear => (ItemKind::Spear, 0),
                 Kind::Pistol { shots_left, .. } => (ItemKind::Pistol, shots_left),
+                Kind::Shotgun { shots_left, .. } => (ItemKind::Shotgun, shots_left),
             };
             BladeView {
                 handle,

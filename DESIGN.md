@@ -399,7 +399,7 @@ Built on 30 December 2026: things to switch on before a match that make it a dif
 - **They come last**, after the sword and whatever else a spider has of its own, so all three swords get longer together. Several can be on at once and count one after the other, in the order of their file names. The code is `sim/src/modifiers.rs`, and it doesn't know any single one of them.
 - **Mistakes show up early.** Every file is tried with every sword on both levels when it's read. Two that work alone could still be too much together, so `cargo test -p sim --test modifiers` tries every mix.
 - **They're part of the match setup**, so everybody online has the same ones. Whoever opened the match picks them in the lobby, and the others see them. A replay has them too (format 2). Replays in format 1 are from before, and still play.
-- **Nobody has to guess.** Their names stand at the top for the first three seconds of a match, two of those while people already fight, and for the second before every other round. The pause and the lobby say them as well. They stay on for a rematch, but the game doesn't remember them after it's closed.
+- **Nobody has to guess.** Their names stand under the number of the round for the first two seconds of a match, one of those while people already fight, and for the second before every other round. The pause and the lobby say them as well. They stay on for a rematch, but the game doesn't remember them after it's closed.
 - **For scripts:** `{"do":"start","modifiers":{"dust":"strong"}}`, and `client --modifiers dust,overgrown=strong`.
 
 Bots tried them: 36 matches on both maps with 2, 3 and 4 spiders and all three swords, for each line (`cargo run -p harness --release --example modifiers -- matches=12`).

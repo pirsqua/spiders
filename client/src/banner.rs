@@ -11,7 +11,7 @@ use sim::{FRAMES_PER_SECOND, Phase, View};
 
 /// In the first round it stays this long, in seconds from the start of the match, to
 /// give people time to read. After that only until everyone can move.
-const FIRST_TIME: u32 = 3;
+const FIRST_TIME: u32 = 2;
 
 /// More than these would be too much to read. The rest is a number.
 const MOST: usize = 4;
@@ -22,8 +22,8 @@ pub struct Root;
 pub fn set_up(mut commands: Commands) {
     let row = Node {
         position_type: PositionType::Absolute,
-        // Below the score and the names under it.
-        top: vh(12.5),
+        // Right below the big words before a round, where nobody starts.
+        top: vh(76),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()
@@ -73,7 +73,7 @@ fn spawn(root: &mut ChildSpawnerCommands, names: &[String]) {
         border_radius: BorderRadius::all(px(8)),
         ..default()
     };
-    root.spawn((paper, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5)))).with_children(|paper| {
+    root.spawn((paper, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.4)))).with_children(|paper| {
         // Two next to each other, so that it stays short.
         for two in names[..names.len().min(MOST)].chunks(2) {
             spawn_fitting(paper, &two.join("  +  "), READ, 1100.0, LIT);

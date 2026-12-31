@@ -5,6 +5,9 @@
 use sim::{AIM_STEPS, Buttons, Input, ItemKind, Phase, Pool, SolidView, SpiderView, Vec2, View};
 
 /// How far away somebody is who's worth a leap, in meters.
+/// About how fast a pistol's shot flies, for aiming ahead of somebody who moves.
+const SHOT_SPEED: f32 = 42.0;
+
 const LEAP_FROM: f32 = 2.5;
 const LEAP_TO: f32 = 9.0;
 /// Lower than this above lava, it only thinks about getting away, in meters.
@@ -86,10 +89,16 @@ impl Bot {
         }
         input.aim = match (me, other) {
             (Some(me), Some(other)) if me.blade.kind == ItemKind::Pistol => {
-                // Straight at the other one, and a shot when the gun points there.
-                let way = other.at - me.at;
+                // Where the other one will be when a shot gets there, and a shot
+                // when the gun points there.
+                let flight = (other.at - me.at).length() / SHOT_SPEED;
+                let way = other.at - me.at + (other.velocity - me.velocity) * flight;
                 let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
-                let on_target = pointing.dot(way.normalize_or_zero()) > 0.995;
+                let on_target = pointing.dot(way.normalize_or_zero()) > 0.9993;
+                // A gun is for far away: it backs off from somebody close.
+                if (other.at - me.at).length() < 9.0 {
+                    input.move_x = if other.at.x > me.at.x { -127 } else { 127 };
+                }
                 let fights = view.phase == Phase::Fight;
                 if fights
                     && on_target

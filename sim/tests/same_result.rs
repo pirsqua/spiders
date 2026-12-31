@@ -145,8 +145,8 @@ fn matches_the_known_numbers() {
     let known = [
         (1, "92eba4697dd4ba13"),
         (2, "3c82108e42418138"),
-        (4, "0eba3894f3f4776e"),
-        (8, "2dd6c6980d927faf"),
+        (4, "e8d2ab6a3d3aea24"),
+        (8, "786170b7de29441c"),
     ];
     let known: Vec<_> = known.iter().map(|(n, hash)| (*n, hash.to_string())).collect();
     assert_eq!(got, known);

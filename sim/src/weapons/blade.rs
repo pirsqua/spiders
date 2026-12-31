@@ -167,7 +167,7 @@ impl Blade {
     }
 
     pub fn fall(&mut self, world: &mut World) {
-        world.joints.remove(self.hinge, true);
+        world.take_apart(self.hinge);
         if let Some(collider) = world.colliders.get_mut(self.collider) {
             collider.set_collision_groups(group::LIMP_THING);
             collider.set_friction(0.8);

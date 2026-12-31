@@ -158,7 +158,30 @@ impl World {
         !(at.x.abs() < self.limit.x && at.y.abs() < self.limit.y)
     }
 
+    /// Takes a joint apart, like the hinge of a blade when its spider is knocked out.
+    ///
+    /// Rapier keeps a few notes about a removed joint until its next step, and those
+    /// notes aren't in a snapshot that goes through bytes, so a copy from bytes went
+    /// another way than the match. Here the joint is only switched off. It comes out
+    /// right before the next step, which uses up Rapier's notes at once, so between
+    /// two frames there's nothing that bytes could lose.
+    pub fn take_apart(&mut self, joint: ImpulseJointHandle) {
+        if let Some(joint) = self.joints.get_mut(joint, false) {
+            joint.data.set_enabled(false);
+        }
+    }
+
+    /// Removes the joints that `take_apart` switched off, in the order of the set.
+    fn remove_switched_off(&mut self) {
+        let off = self.joints.iter().filter(|(_, joint)| !joint.data.is_enabled());
+        let off: Vec<ImpulseJointHandle> = off.map(|(handle, _)| handle).collect();
+        for handle in off {
+            self.joints.remove(handle, true);
+        }
+    }
+
     pub fn step(&mut self, scratch: &mut Scratch) {
+        self.remove_switched_off();
         scratch.pipeline.step(
             Vec2::ZERO, // gravity is part of each spider's feel, not of the world
             &scratch.settings,

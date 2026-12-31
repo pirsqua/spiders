@@ -120,6 +120,7 @@ The real sim, checked on GitHub's machines on 27 December 2026: matches with 1, 
 6. **Everything that affects the future is in the state.** If it isn't saved, hashed and restored, it can't influence a match.
 7. **No panics on bad data.** Loading returns an error that names the file, the line where possible, and the field.
 8. **Loading a snapshot throws away Rapier's scratch memory.** Rapier keeps work from the last step and decides whether it's still good by comparing counters. After going back in time, those counters can match by accident.
+9. **Between two frames, Rapier owes nothing.** It keeps a few notes about a removed joint until its next step, and those notes aren't saved when a snapshot goes through bytes. A copy that went through bytes then went another way than the match, within 1.5 to 26 seconds. So a joint is only switched off where the rules let it go (`World::take_apart`), and taken out right before the next step, which uses the notes at once. Matches move exactly as before, but the hash of a frame between the two differs, and so did the known numbers. `sim/tests/snapshot_bytes.rs` writes and reads a snapshot on every frame of six matches on both maps.
 
 `clippy.toml` bans the known traps, such as raw hinge limits, and a test reads the source for the ones a lint can't see, such as `extern crate std`.
 

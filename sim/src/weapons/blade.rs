@@ -1,6 +1,9 @@
 //! The blade: a real object on a hinge in the middle of the spider. It turns
 //! towards the aim with limited strength, so another blade can block it or
 //! knock it aside. Near a wall it leans over instead of getting jammed.
+//!
+//! Every weapon is held this way, so a pistol is a blade that doesn't cut: it
+//! turns, flies and lies around the same, and only touches the map.
 
 use super::{Before, Hit, Item};
 use crate::data::BladeFeel;
@@ -28,6 +31,8 @@ pub struct Blade {
     /// How much is left of it, from 1 to 0. Clashes and knockouts wear it down, and
     /// it gets shorter with it.
     pub wear: f32,
+    /// A sword cuts and clashes. A gun only touches the map when nobody holds it.
+    pub cuts: bool,
     clash_pause: u16,
     /// From 0 to 1, while the attack button is held. It pulls the blade in.
     charge: f32,
@@ -47,12 +52,14 @@ pub struct Motion {
 }
 
 impl Blade {
+    /// In the hand of `owner`, or lying around without one.
     pub fn new(
         world: &mut World,
-        owner: RigidBodyHandle,
+        owner: Option<RigidBodyHandle>,
         at: Vec2,
         aim: Vec2,
         values: &BladeFeel,
+        cuts: bool,
     ) -> Self {
         let body = RigidBodyBuilder::dynamic()
             .pose(Pose::from_parts(at, math::rotation_to(aim)))
@@ -65,17 +72,22 @@ impl Blade {
         let length = values.length;
         let shape = ColliderBuilder::new(shape(values, length))
             .mass(values.weight)
-            .friction(0.1)
             .restitution(values.bounce)
-            .collision_groups(groups(values));
+            .friction(if owner.is_some() { 0.1 } else { 0.8 })
+            .collision_groups(if owner.is_some() {
+                groups(values, cuts)
+            } else {
+                group::LIMP_THING
+            });
         let collider = world.colliders.insert_with_parent(shape, body, &mut world.bodies);
-        let hinge = Some(joints::hinge(&mut world.joints, owner, body));
+        let hinge = owner.map(|owner| joints::hinge(&mut world.joints, owner, body));
         Blade {
             body,
             collider,
             hinge,
             values: values.clone(),
             wear: 1.0,
+            cuts,
             clash_pause: 0,
             charge: 0.0,
             snap: 0.0,
@@ -133,7 +145,7 @@ impl Blade {
         collider.set_mass(values.weight);
         collider.set_restitution(values.bounce);
         if self.hinge.is_some() {
-            collider.set_collision_groups(groups(values));
+            collider.set_collision_groups(groups(values, self.cuts));
         }
     }
 
@@ -206,7 +218,7 @@ impl Blade {
         body.set_linvel(velocity, true);
         body.set_angvel(0.0, true);
         if let Some(collider) = world.colliders.get_mut(self.collider) {
-            collider.set_collision_groups(groups(&self.values));
+            collider.set_collision_groups(groups(&self.values, self.cuts));
             collider.set_friction(0.1);
         }
         self.hinge = Some(joints::hinge(&mut world.joints, owner, self.body));
@@ -334,8 +346,14 @@ fn shape(feel: &BladeFeel, length: f32) -> SharedShape {
     SharedShape::capsule(handle, tip, round)
 }
 
-fn groups(feel: &BladeFeel) -> InteractionGroups {
-    if feel.hits_walls { group::SOLID_BLADE } else { group::PASSING_BLADE }
+fn groups(feel: &BladeFeel, cuts: bool) -> InteractionGroups {
+    if !cuts {
+        InteractionGroups::none()
+    } else if feel.hits_walls {
+        group::SOLID_BLADE
+    } else {
+        group::PASSING_BLADE
+    }
 }
 
 /// How far along the line from `handle` to `tip` a point is, from 0 to 1.
@@ -347,7 +365,7 @@ fn share(handle: Vec2, tip: Vec2, point: Vec2) -> f32 {
 /// Which spider swings an item and can hurt somebody with it: the one that holds
 /// it, or the one that threw it while it flies.
 fn wielder(item: &Item, spiders: &[Spider]) -> Option<usize> {
-    if item.gone {
+    if item.gone || !item.blade().cuts {
         return None;
     }
     match (item.holder, item.flight) {

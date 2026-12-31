@@ -237,7 +237,7 @@ pub fn controls(tools: &[Tool]) -> Vec<Hint> {
         all("jump", "", &[Button::Key("Space")], jump),
         all("aim", "the blade", &[Button::Mouse(Side::Whole)], |_| vec![Button::Stick("R")]),
         all("web", "hold to pull", &clicks, |tool| vec![tool.drawn("RB")]),
-        all("leap", "hold to charge", &[Button::Key("E")], |tool| vec![tool.drawn("RT")]),
+        all("leap", "or shoot a gun", &[Button::Key("E")], |tool| vec![tool.drawn("RT")]),
         all("throw", "where you aim", &[Button::Key("Q")], |tool| vec![tool.drawn("LT")]),
         all("grab", "or call back", &[Button::Key("F")], |tool| vec![tool.drawn("X")]),
     ];

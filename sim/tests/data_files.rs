@@ -287,7 +287,7 @@ fn a_feel_file_without_swords_still_works() {
     files.retain(|(name, _)| !matches!(name.as_str(), "spiders/short.toml" | "spiders/long.toml"));
     let feel = &mut files.iter_mut().find(|(name, _)| name == "feel.toml").unwrap().1;
     let start = feel.find("[sword.short]").unwrap();
-    let end = feel.find("[round]").unwrap();
+    let end = feel.find("# The pistol").unwrap();
     feel.replace_range(start..end, "");
     let data = GameData::from_files(&files).unwrap();
     let with = GameData::from_files(&real_files()).unwrap();

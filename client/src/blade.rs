@@ -228,6 +228,8 @@ mod tests {
             sword: 0,
             wear: 1.0,
             item: 0,
+            kind: sim::ItemKind::Sword,
+            shots_left: 0,
         };
         let mut blade = Blade::new(3);
         let (mut sum, mut count) = (0.0, 0.0);

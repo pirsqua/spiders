@@ -117,6 +117,33 @@ weight     = 0.1      # three times as heavy: it turns slower by itself (a half
                       # turn takes 0.58 s) and pulls its spider around more
 strength   = 60.0     # and it gives way in a clash. Bots win 48 to 52%
 
+# The pistol, which appears around the map. It's the same for everybody. It's held
+# and turned like a sword, never cuts, and shoots where the right stick aims.
+[pistol]
+length     = 1.5      # from the grip to the muzzle
+width      = 0.3
+hold       = 0.45     # gap between the middle of the body and the grip
+weight     = 0.05
+turn_speed = 16.0     # it turns about like a regular sword
+turn_snap  = 30.0
+strength   = 140.0
+shots      = 5        # then it's empty and gone
+wait       = 0.4      # seconds from one shot to the next
+speed      = 42.0     # how fast a shot flies. SpiderHeck's is slow enough to see
+range      = 70.0     # how far it flies at most
+kick       = 12.0     # how fast the shooter flies back
+bounces    = 1        # how often a shot bounces off a wall before it's gone. A sword
+                      # sends it back towards whoever shot it, every time
+
+# Weapons that appear around the map, above the places where spiders start. They
+# fall from there and lie on the ground until somebody grabs them.
+[spawns]
+first      = 4.0      # seconds into a round until the first one
+every      = 7.0      # seconds from one to the next
+most       = 2        # no new one while this many lie around
+pistols    = 2        # how often each kind comes, compared with each other
+swords     = 1        # a sword like one that somebody in the match started with
+
 [round]
 wins_needed = 7       # rounds to win the match, if nobody picks another number in the menu
 start_delay = 1.0     # seconds before anyone can move

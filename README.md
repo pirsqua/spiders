@@ -57,9 +57,9 @@ them with the same players.
 | Aim the blade | Mouse | Right stick |
 | Jump | Space | Left bumper or A |
 | Web: hold to get pulled in, let go to fly | Left button: where the keys point. Right button: to the mouse | Right bumper, goes where the left stick points |
-| Leap: hold to charge the blade, let go to shoot forward with it | E or the middle button | Right trigger |
-| Throw the sword where you aim | Q | Left trigger |
-| Grab a sword in reach, or call the last one back | F | X |
+| Leap: hold to charge the blade, let go to shoot forward with it. With a pistol: shoot | E or the middle button | Right trigger |
+| Throw what you hold where you aim | Q | Left trigger |
+| Grab a weapon in reach, or call the last one back | F | X |
 | Pause | Esc or P | Start, the small button on the right |
 
 The blade stays where you aim it while you web around. With no direction held,

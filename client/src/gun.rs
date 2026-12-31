@@ -1,0 +1,52 @@
+//! How a pistol and its shots look. Nobody has seen this yet: it was written
+//! without a screen, from SpiderHeck's numbers (a gun about as long as five
+//! bodies, a thin dark red line to aim with, a yellow shot with a short bright
+//! tail and a round flash at the muzzle).
+
+use crate::paint::{Ink, Painter};
+use sim::{BladeView, ShotView, Vec2};
+
+/// The body of the gun: hot orange, so that it stands out from every sword.
+pub const BODY: Ink = Ink::hex(0xff9a2e);
+/// The shot: yellow and white-hot in the middle.
+pub const SHOT: Ink = Ink::hex(0xffe14a);
+/// The line that shows where it points.
+const AIM: Ink = Ink(0.55, 0.04, 0.04, 1.0);
+
+/// The gun from its grip to its muzzle. `power` dims one that lies around.
+pub fn paint(painter: &mut Painter, gun: &BladeView, power: f32) {
+    let along = (gun.tip - gun.handle).normalize_or(Vec2::X);
+    let across = Vec2::new(-along.y, along.x);
+    let long = gun.handle.distance(gun.tip);
+    let half = gun.width / 2.0;
+    let spot = |x: f32, y: f32| gun.handle + along * (x * long) + across * (y * half);
+    let metal = Ink(0.32, 0.29, 0.36, 1.0).bright(power);
+    // The grip hangs down from the back, the barrel goes forward.
+    painter.shape(&[spot(0.0, -1.0), spot(0.18, -1.0), spot(0.12, -2.4), spot(-0.04, -2.3)], metal);
+    painter.shape(&[spot(0.0, -1.0), spot(1.0, -0.55), spot(1.0, 0.55), spot(0.0, 1.0)], metal);
+    // A drum in the middle and a hot stripe along the barrel.
+    let hot = BODY.bright(1.6 * power);
+    painter.circle(spot(0.32, 0.0), half * 1.25, BODY.bright(0.9 * power));
+    painter.taper(spot(0.3, 0.0), spot(0.98, 0.0), half * 0.7, half * 0.45, hot);
+    painter.glow(spot(1.0, 0.0), half * 1.6, BODY.bright(0.5 * power));
+}
+
+/// The thin line it aims along, up to the first wall.
+pub fn paint_aim(painter: &mut Painter, from: Vec2, to: Vec2) {
+    painter.beam(from, to, 0.05, AIM.bright(1.6), AIM.bright(0.2));
+}
+
+/// A shot on its way: a short tail of light behind a white point.
+pub fn paint_shot(painter: &mut Painter, shot: &ShotView, ink: Ink) {
+    let speed = shot.velocity.length().max(1.0);
+    let back = shot.at - shot.velocity / speed * 1.4;
+    painter.glow(shot.at, 0.45, SHOT.mix(ink, 0.3).deep().bright(0.9));
+    painter.beam(
+        back,
+        shot.at,
+        0.16,
+        SHOT.bright(0.2),
+        SHOT.mix(Ink(1.0, 1.0, 1.0, 1.0), 0.6).bright(3.0),
+    );
+    painter.circle(shot.at, 0.07, Ink(1.0, 1.0, 1.0, 1.0).bright(4.0));
+}

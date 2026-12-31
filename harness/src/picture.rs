@@ -75,6 +75,9 @@ impl Picture {
             let blade = &item.blade;
             picture.line(blade.handle, blade.tip, blade.width, color_of(blade.sword));
         }
+        for shot in &view.shots {
+            picture.line(shot.at - shot.velocity * 0.03, shot.at, 0.12, color(shot.by));
+        }
         for (i, spider) in view.spiders.iter().enumerate() {
             picture.draw_spider(spider, color(i));
         }

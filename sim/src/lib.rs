@@ -43,7 +43,7 @@ pub use replay::{
 pub use round::Phase;
 pub use sim::{Look, MOST_WINS, MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
 pub use trial::trial_match;
-pub use view::{BladeView, ItemView, PlayerView, SolidView, SpiderView, View};
+pub use view::{BladeView, ItemKind, ItemView, PlayerView, ShotView, SolidView, SpiderView, View};
 
 /// A position, a direction or a speed: `x` to the right, `y` up.
 pub type Vec2 = rapier2d::math::Vector;

@@ -1,0 +1,8 @@
+# What the pistol is called and what it looks like. How it handles is in
+# feel.toml under [pistol], because it changes hands.
+
+name = "Pistol"
+kind = "pistol"       # which rules in sim/src/weapons it uses
+held = "aimed"        # points where the right stick points
+picture = "pistol"
+sound = "pistol"

@@ -27,6 +27,11 @@ pub struct GameData {
     /// was any don't have it, and without it their hash stays what it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lava: Option<LavaRules>,
+    /// The pistol, from `[pistol]` in the feel file. The same for everybody, like
+    /// lava, because it changes hands.
+    pub pistol: PistolRules,
+    /// When weapons appear around the map, from `[spawns]`.
+    pub spawns: SpawnRules,
     /// What can be switched on for a match. Data from before there were any has the
     /// same hash as then.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -170,6 +175,37 @@ pub struct BladeFeel {
 pub struct HandsFeel {
     pub grab_reach: f32,
     pub recall_speed: f32,
+}
+
+/// The pistol. Its first values say how it's held and turned, like a sword's, and
+/// the rest how it shoots. What each one means is in data/feel.toml.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PistolRules {
+    pub length: f32,
+    pub width: f32,
+    pub hold: f32,
+    pub weight: f32,
+    pub turn_speed: f32,
+    pub turn_snap: f32,
+    pub strength: f32,
+    pub shots: u8,
+    pub wait: f32,
+    pub speed: f32,
+    pub range: f32,
+    pub kick: f32,
+    pub bounces: u8,
+}
+
+/// Weapons that appear around the map during a round.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpawnRules {
+    pub first: f32,
+    pub every: f32,
+    pub most: u8,
+    pub pistols: u8,
+    pub swords: u8,
 }
 
 /// The rules of a match, from `[round]` in the feel file.
@@ -428,6 +464,7 @@ pub struct SpiderType {
 #[serde(rename_all = "lowercase")]
 pub enum WeaponKind {
     Blade,
+    Pistol,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -546,7 +583,7 @@ impl GameData {
             .iter()
             .find(|(path, _)| path.as_ref() == "feel.toml")
             .ok_or_else(|| DataError::new("feel.toml", "this file is missing"))?;
-        let FeelFile { feel, swords, round, lava, camera, sound, last_knockout } =
+        let FeelFile { feel, swords, round, lava, pistol, spawns, camera, sound, last_knockout } =
             read_feel_file(feel_file.1.as_ref())?;
 
         let mut data = GameData {
@@ -555,6 +592,8 @@ impl GameData {
             weapons: BTreeMap::new(),
             maps: BTreeMap::new(),
             lava,
+            pistol,
+            spawns,
             modifiers: BTreeMap::new(),
             camera,
             sound,
@@ -630,6 +669,8 @@ struct FeelFile {
     swords: Table,
     round: RoundRules,
     lava: Option<LavaRules>,
+    pistol: PistolRules,
+    spawns: SpawnRules,
     camera: CameraFeel,
     sound: SoundFeel,
     last_knockout: LastKnockoutFeel,
@@ -649,6 +690,8 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         round: RoundRules,
         #[serde(default)]
         lava: Option<LavaRules>,
+        pistol: PistolRules,
+        spawns: SpawnRules,
         #[serde(default)]
         camera: CameraFeel,
         #[serde(default)]
@@ -663,7 +706,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     // Reading it straight from the text first gives errors with line numbers.
     let sections: Sections = read(FILE, text)?;
     let Sections { body, crawl, jump, air, web, hands, blade, round, sword, .. } = sections;
-    let Sections { lava, camera, sound, last_knockout, .. } = sections;
+    let Sections { lava, pistol, spawns, camera, sound, last_knockout, .. } = sections;
     let feel = Feel { body, crawl, jump, air, web, hands, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -678,13 +721,23 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         check_range(FILE, "lava", "damp", lava.damp, 0.0, 100.0)?;
         check_range(FILE, "lava", "wade", lava.wade, 0.0, 10.0)?;
     }
+    check_pistol(FILE, &pistol)?;
+    let SpawnRules { first, every, most, pistols, swords } = &spawns;
+    check_range(FILE, "spawns", "first", *first, 0.0, 600.0)?;
+    check_range(FILE, "spawns", "every", *every, 0.1, 600.0)?;
+    check_range(FILE, "spawns", "most", f32::from(*most), 0.0, 20.0)?;
+    if *most > 0 && *pistols == 0 && *swords == 0 {
+        return Err(DataError::new(FILE, "[spawns] needs pistols or swords above 0"));
+    }
     check_camera(FILE, &camera)?;
     check_sound(FILE, &sound)?;
     check_last_knockout(FILE, &last_knockout)?;
 
     let mut table: Table = read(FILE, text)?;
     // A spider can't have its own rules, its own camera or its own loudness.
-    for section in ["round", "lava", "camera", "sound", "last_knockout", "sword"] {
+    for section in
+        ["round", "lava", "pistol", "spawns", "camera", "sound", "last_knockout", "sword"]
+    {
         table.remove(section);
     }
     // Every sword has to work, also when no spider holds it yet.
@@ -699,7 +752,17 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         let feel = changed(FILE, &table, &changes, &format!("[sword.{name}]"))?;
         check_feel(&format!("{FILE}, [sword.{name}]"), &feel)?;
     }
-    Ok(FeelFile { feel: table, swords: sword, round, lava, camera, sound, last_knockout })
+    Ok(FeelFile {
+        feel: table,
+        swords: sword,
+        round,
+        lava,
+        pistol,
+        spawns,
+        camera,
+        sound,
+        last_knockout,
+    })
 }
 
 /// `base` with the sections in `changes` on top. Each change has to name a
@@ -887,6 +950,28 @@ pub(crate) fn check_feel(file: &str, feel: &Feel) -> Result<(), DataError> {
     ];
     for (section, name, value, min, max) in checks {
         check_range(file, section, name, value, min, max)?;
+    }
+    Ok(())
+}
+
+fn check_pistol(file: &str, pistol: &PistolRules) -> Result<(), DataError> {
+    let checks = [
+        ("length", pistol.length, 0.1, 20.0),
+        ("width", pistol.width, 0.02, 5.0),
+        ("hold", pistol.hold, 0.0, 10.0),
+        ("weight", pistol.weight, 0.001, 100.0),
+        ("turn_speed", pistol.turn_speed, 0.0, 100.0),
+        ("turn_snap", pistol.turn_snap, 0.0, 100.0),
+        ("strength", pistol.strength, 0.0, 10_000.0),
+        ("shots", f32::from(pistol.shots), 1.0, 255.0),
+        ("wait", pistol.wait, 0.0, 60.0),
+        ("speed", pistol.speed, 1.0, 1_000.0),
+        ("range", pistol.range, 0.1, 10_000.0),
+        ("kick", pistol.kick, 0.0, 200.0),
+        ("bounces", f32::from(pistol.bounces), 0.0, 20.0),
+    ];
+    for (name, value, min, max) in checks {
+        check_range(file, "pistol", name, value, min, max)?;
     }
     Ok(())
 }

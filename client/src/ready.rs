@@ -106,6 +106,8 @@ mod tests {
                 sword: 0,
                 wear: 1.0,
                 item: 0,
+                kind: sim::ItemKind::Sword,
+                shots_left: 0,
             },
             hits_left: 1,
             limp: false,

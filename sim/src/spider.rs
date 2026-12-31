@@ -205,7 +205,8 @@ impl Spider {
             events.push(EventKind::Jumped { spider: me });
         }
 
-        let charged = self.holding.and_then(|item| {
+        let sword = self.holding.filter(|&item| items[item].is_sword());
+        let charged = sword.and_then(|item| {
             let blade = items[item].blade_mut();
             let power = blade.charge(input.holds(Buttons::USE))?;
             Some((power, blade.values.leap * power, blade.pointing(world)))
@@ -234,7 +235,7 @@ impl Spider {
 
     /// Changes the speed of the spider and of what it holds, so that the weapon
     /// comes along instead of being dragged behind and twisted.
-    fn change_velocity(&self, world: &mut World, items: &[Item], to: Vec2) {
+    pub(crate) fn change_velocity(&self, world: &mut World, items: &[Item], to: Vec2) {
         let change = to - self.velocity(world);
         self.set_velocity(world, to);
         if let Some(item) = self.holding {

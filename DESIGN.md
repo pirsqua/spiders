@@ -188,6 +188,14 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 - **Wear:** each clash takes `wear_clash` of a sword's length and each knockout `wear_hit`, and below `breaks` it's gone. Both are 0 in `data/feel.toml` until weapons appear around the map, because a round with no weapon left would never end.
 - **Joints only come apart through `World::take_apart`** (section 3, rule 9), and grabbing makes its hinge before the physics, so a snapshot that goes through bytes stays in step. `sim/tests/snapshot_bytes.rs` throws and grabs on purpose.
 
+### The pistol, and weapons that appear
+
+- **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
+- **The pistol** (`[pistol]` in the feel file, the same for everybody) is held, turned, thrown and grabbed like a sword, but never cuts and touches nothing but the map. The attack button shoots where it points, at most every `wait` seconds, `shots` times, and then it's gone. Each shot throws the shooter back at `kick`.
+- **A shot** (`sim/src/weapons/gun.rs`) is a point that flies straight at `speed` for up to `range` meters. It knocks out everybody in its way, bounces off walls `bounces` times, and off a held sword always. From then on it belongs to that sword's spider, so it can hit whoever shot it. It never hurts the spider it belongs to.
+- **Not measured:** no clip showed a SpiderHeck pistol firing. Its speed, kick and wait are guesses from the shotgun's numbers and from a guide that calls its shot slow (`spiders/notes/weapons` in the project files).
+- **Not seen:** the client draws the pistol, its shots, a flash at the muzzle and a thin red line to aim with (`client/src/gun.rs`), but none of it has been looked at on a screen yet.
+
 Replays from before this (formats 1 to 3, and 4 until now) are still read, but say that they're from another version, because their feel files have none of these values.
 
 The first version of the blade collided with the map. A blade pointing up then jammed against the ceiling and stopped the spider from climbing there. So by default the map doesn't block blades, and leaning over does the job. `hits_walls = true` in the feel file brings the collision back.

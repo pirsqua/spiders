@@ -2,6 +2,7 @@
 //! can change the match.
 
 use crate::data::{Map, Pool};
+use crate::weapons::Kind;
 use crate::{Phase, Sim, Vec2};
 use alloc::vec::Vec;
 
@@ -15,6 +16,7 @@ pub struct View {
     /// Every weapon of the round, held or not, in the order that events name them.
     /// Broken ones are still in the list, as `gone`.
     pub items: Vec<ItemView>,
+    pub shots: Vec<ShotView>,
     /// The pools of lava. They don't move.
     pub lava: Vec<Pool>,
 }
@@ -70,6 +72,25 @@ pub struct BladeView {
     pub wear: f32,
     /// Its place in `View::items`.
     pub item: usize,
+    pub kind: ItemKind,
+    /// Shots left in a gun. A sword has none.
+    pub shots_left: u8,
+}
+
+/// What a weapon is, for the drawing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    Sword,
+    Pistol,
+}
+
+/// A shot on its way.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct ShotView {
+    pub at: Vec2,
+    pub velocity: Vec2,
+    /// The spider it belongs to now.
+    pub by: usize,
 }
 
 /// A weapon anywhere in the match.
@@ -103,6 +124,10 @@ impl Sim {
             let item = &state.items[i];
             let blade = item.blade();
             let [handle, tip] = blade.ends(world);
+            let (kind, shots_left) = match item.kind {
+                Kind::Sword => (ItemKind::Sword, 0),
+                Kind::Pistol { shots_left, .. } => (ItemKind::Pistol, shots_left),
+            };
             BladeView {
                 handle,
                 tip,
@@ -112,6 +137,8 @@ impl Sim {
                 sword: item.origin,
                 wear: blade.wear,
                 item: i,
+                kind,
+                shots_left,
             }
         };
         let items = (0..state.items.len()).map(|i| {
@@ -139,6 +166,8 @@ impl Sim {
                 sword: player.unwrap_or(0),
                 wear: 0.0,
                 item: usize::MAX,
+                kind: ItemKind::Sword,
+                shots_left: 0,
             };
             SpiderView {
                 at: spider.position(world),
@@ -169,6 +198,11 @@ impl Sim {
             players: players.collect(),
             spiders: spiders.collect(),
             items: items.collect(),
+            shots: state
+                .shots
+                .iter()
+                .map(|shot| ShotView { at: shot.at, velocity: shot.velocity, by: shot.by })
+                .collect(),
             lava: self.rules.lava.pools().to_vec(),
         }
     }

@@ -89,6 +89,26 @@ pub enum EventKind {
         item: usize,
         at: Vec2,
     },
+    /// A new weapon appeared, high above a place where spiders start.
+    Spawned {
+        item: usize,
+        at: Vec2,
+    },
+    /// A gun went off.
+    Shot {
+        spider: usize,
+        at: Vec2,
+        towards: Vec2,
+    },
+    /// A shot bounced off a wall, or off a held sword.
+    ShotBounced {
+        at: Vec2,
+        off_sword: bool,
+    },
+    /// A shot hit a wall it can't bounce off anymore, or flew as far as it can.
+    ShotEnded {
+        at: Vec2,
+    },
     /// Nobody wins when the last spiders go down together.
     RoundOver {
         winner: Option<usize>,

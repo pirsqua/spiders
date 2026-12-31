@@ -4,10 +4,12 @@
 //! kind so far. A gun is one more variant of [`Weapon`], and the rest stays.
 
 mod blade;
+mod gun;
 
 pub use blade::Blade;
+pub use gun::{Shot, ShotHit};
 
-use crate::data::{BladeFeel, Feel};
+use crate::data::{BladeFeel, Feel, PistolRules};
 use crate::event::EventKind;
 use crate::input::{Buttons, Input};
 use crate::spider::Spider;
@@ -25,9 +27,21 @@ pub enum Weapon {
 /// A weapon somewhere in the match: in somebody's hand, in the air or on the
 /// ground. Items stay in their list for the whole round, also once they broke,
 /// so that their number never changes.
+/// What kind of weapon an item is, and what's left of it.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Kind {
+    Sword,
+    Pistol {
+        shots_left: u8,
+        /// Frames until it can shoot again.
+        wait: u16,
+    },
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Item {
     pub weapon: Weapon,
+    pub kind: Kind,
     /// The spider that holds it.
     pub holder: Option<usize>,
     /// While it's thrown, and dangerous.
@@ -61,18 +75,39 @@ pub struct Hit {
 impl Item {
     /// A new weapon in the hand of `holder`, a spider and its body.
     pub fn held(
-        kind: WeaponKind,
+        make: Make,
         world: &mut World,
         holder: (usize, RigidBodyHandle),
-        origin: usize,
         at: Vec2,
         aim: Vec2,
-        feel: &Feel,
     ) -> Self {
-        let weapon = match kind {
-            WeaponKind::Blade => Weapon::Blade(Blade::new(world, holder.1, at, aim, &feel.blade)),
+        let mut item = Item::new(make, world, Some(holder.1), at, aim);
+        item.holder = Some(holder.0);
+        item
+    }
+
+    /// A new weapon that lies around, or falls from `at`.
+    pub fn new(
+        make: Make,
+        world: &mut World,
+        owner: Option<RigidBodyHandle>,
+        at: Vec2,
+        aim: Vec2,
+    ) -> Self {
+        let Make { kind, origin, feel, pistol } = make;
+        let (values, cuts, kind) = match kind {
+            WeaponKind::Blade => (feel.blade.clone(), true, Kind::Sword),
+            WeaponKind::Pistol => {
+                let full = Kind::Pistol { shots_left: pistol.shots, wait: 0 };
+                (pistol_values(pistol, &feel.blade), false, full)
+            }
         };
-        Item { weapon, holder: Some(holder.0), flight: None, called_by: None, origin, gone: false }
+        let weapon = Weapon::Blade(Blade::new(world, owner, at, aim, &values, cuts));
+        Item { weapon, kind, holder: None, flight: None, called_by: None, origin, gone: false }
+    }
+
+    pub fn is_sword(&self) -> bool {
+        self.kind == Kind::Sword
     }
 
     pub fn blade(&self) -> &Blade {
@@ -101,6 +136,9 @@ impl Item {
     /// Once per frame, before the physics.
     pub fn start_frame(&mut self) {
         self.blade_mut().start_frame();
+        if let Kind::Pistol { wait, .. } = &mut self.kind {
+            *wait = wait.saturating_sub(1);
+        }
         if let Some(flight) = &mut self.flight {
             flight.frames_left = flight.frames_left.saturating_sub(1);
             if flight.frames_left == 0 {
@@ -120,12 +158,16 @@ impl Item {
         if self.gone || !self.blade_mut().wear(share) {
             return false;
         }
+        self.disappear(world);
+        true
+    }
+
+    fn disappear(&mut self, world: &mut World) {
         self.gone = true;
         self.holder = None;
         self.flight = None;
         self.called_by = None;
         self.blade_mut().vanish(world);
-        true
     }
 
     /// The point of it that's closest to `to`, for grabbing.
@@ -135,20 +177,60 @@ impl Item {
     }
 }
 
-/// Grabbing, throwing and calling back, from the buttons pressed in this frame.
+/// How a pistol is held, turned and thrown. It never cuts, so the values for that
+/// don't matter, and it falls like a sword.
+pub(crate) fn pistol_values(pistol: &PistolRules, sword: &BladeFeel) -> BladeFeel {
+    BladeFeel {
+        length: pistol.length,
+        width: pistol.width,
+        hold: pistol.hold,
+        weight: pistol.weight,
+        turn_speed: pistol.turn_speed,
+        turn_snap: pistol.turn_snap,
+        strength: pistol.strength,
+        wear_clash: 0.0,
+        wear_hit: 0.0,
+        throw_time: 0.0,
+        ..sword.clone()
+    }
+}
+
+/// What a new weapon is made of. A sword gets its values from `feel`, the feel of
+/// the player `origin`.
+pub struct Make<'a> {
+    pub kind: WeaponKind,
+    pub origin: usize,
+    pub feel: &'a Feel,
+    pub pistol: &'a PistolRules,
+}
+
+/// What the hands need to know that isn't a spider's own.
+pub struct Arms<'a> {
+    pub pistol: &'a PistolRules,
+    pub shots: &'a mut Vec<Shot>,
+}
+
+/// Grabbing, throwing, shooting and calling back, from the buttons of this frame.
 /// Before the physics, so that a new hinge and a removed one are used up by the
 /// next step.
+/// `buttons` are the input of this frame and the buttons pressed just now.
 pub fn hands(
     me: usize,
-    input: &Input,
-    pressed: u16,
+    (input, pressed): (&Input, u16),
     spiders: &mut [Spider],
     items: &mut [Item],
+    arms: Arms,
     world: &mut World,
     events: &mut Vec<EventKind>,
 ) {
     if spiders[me].limp {
         return;
+    }
+    if pressed & Buttons::USE != 0
+        && let Some(item) = spiders[me].holding
+        && !items[item].is_sword()
+    {
+        gun::fire(me, item, spiders, items, arms, world, events);
     }
     if pressed & Buttons::THROW != 0
         && let Some(item) = spiders[me].holding
@@ -342,14 +424,47 @@ fn wear(
     let holder = items[item].holder;
     let at = items[item].blade().ends(world)[1];
     if items[item].wear(world, share) {
-        if let Some(spider) = holder {
-            spiders[spider].holding = None;
-        }
-        for spider in spiders.iter_mut() {
-            if spider.last_held == Some(item) {
-                spider.last_held = None;
-            }
-        }
+        forget(item, holder, spiders, items);
         events.push(EventKind::Broke { item, at });
     }
+}
+
+/// An item that's done, like an empty gun: it's gone at once.
+fn vanish(
+    item: usize,
+    at: Vec2,
+    spiders: &mut [Spider],
+    items: &mut [Item],
+    world: &mut World,
+    events: &mut Vec<EventKind>,
+) {
+    let holder = items[item].holder;
+    items[item].disappear(world);
+    forget(item, holder, spiders, items);
+    events.push(EventKind::Broke { item, at });
+}
+
+/// Nobody holds or calls back an item that's gone. Whoever had it last calls back
+/// their own first sword instead, if it's still there.
+fn forget(item: usize, holder: Option<usize>, spiders: &mut [Spider], items: &[Item]) {
+    if let Some(spider) = holder {
+        spiders[spider].holding = None;
+    }
+    for (i, spider) in spiders.iter_mut().enumerate() {
+        if spider.last_held == Some(item) {
+            // Every spider's first sword has the same number as the spider.
+            spider.last_held = items.get(i).filter(|it| it.is_sword() && !it.gone).map(|_| i);
+        }
+    }
+}
+
+/// Before every physics step: shots fly. Says whom they hit.
+pub fn shots(
+    world: &World,
+    spiders: &[Spider],
+    items: &mut [Item],
+    shots: &mut Vec<Shot>,
+    events: &mut Vec<EventKind>,
+) -> Vec<ShotHit> {
+    gun::fly(world, spiders, items, shots, events)
 }

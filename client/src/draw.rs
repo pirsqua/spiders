@@ -6,6 +6,7 @@ use crate::clarity::Mark;
 use crate::comfort::Comfort;
 use crate::effects::Effects;
 use crate::girders;
+use crate::gun;
 use crate::haze::Haze;
 use crate::lamps::Lamp;
 use crate::lava::{BLAZE, GLOW, Lava};
@@ -21,7 +22,7 @@ use crate::spider::{Body, Colors};
 use crate::tunnel::Tunnels;
 use crate::valley::Backdrop;
 use crate::walls::Walls;
-use sim::{CameraFeel, Event, EventKind, Phase, SolidView, SpiderView, Vec2, View};
+use sim::{CameraFeel, Event, EventKind, ItemKind, Phase, SolidView, SpiderView, Vec2, View};
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 /// The light of steel on steel.
@@ -338,6 +339,34 @@ impl Stage {
                     self.lens.hit(((speed - 16.0) * 0.012).clamp(0.0, 0.25));
                 }
             }
+            EventKind::Shot { at, towards, .. } => {
+                // A short round flash at the muzzle, and a few sparks forward.
+                effects.flash(at, gun::SHOT.bright(3.0), 5.0, 0.07);
+                let burst = Burst {
+                    at,
+                    ink: gun::SHOT.bright(1.5),
+                    count: 6,
+                    speed: 10.0,
+                    towards: towards * 0.8,
+                    width: 0.03,
+                    life: 0.14,
+                };
+                effects.sparks.burst(burst, METAL);
+                self.lens.hit(0.06);
+            }
+            EventKind::ShotBounced { at, off_sword } => {
+                let count = if off_sword { 14 } else { 6 };
+                let burst = Burst {
+                    at,
+                    ink: gun::SHOT.bright(1.6),
+                    count,
+                    speed: 12.0,
+                    towards: Vec2::ZERO,
+                    width: 0.03,
+                    life: 0.2,
+                };
+                effects.sparks.burst(burst, METAL);
+            }
             EventKind::WebStuck { spider, at } => {
                 let Colors { body, blade } = colors_of(spider);
                 let (towards, width, life) = (Vec2::ZERO, 0.035, 0.25);
@@ -486,6 +515,19 @@ impl Stage {
             }
         }
         self.paint_items(&mut painter, view);
+        for shot in &view.shots {
+            let ink = self.looks.colors(owner(view, shot.by)).body;
+            gun::paint_shot(&mut painter, shot, ink);
+        }
+        // A pistol shows where it points, up to the first wall.
+        for spider in view.spiders.iter().filter(|spider| !spider.limp) {
+            let gun = &spider.blade;
+            if gun.armed && gun.kind == ItemKind::Pistol {
+                let along = (gun.tip - gun.handle).normalize_or(Vec2::X);
+                let far = self.walls.distance(gun.tip, along, 12.0);
+                gun::paint_aim(&mut painter, gun.tip, gun.tip + along * far);
+            }
+        }
         self.effects.paint(&mut painter);
         let (top, size) = top(&self.lens);
         self.sign.paint(&mut painter, top, size);
@@ -754,6 +796,15 @@ impl Stage {
             let Some(memory) = self.items.get(i) else { continue };
             let ink = self.swords.get(item.blade.sword).copied().unwrap_or(SWORDS[1].1);
             let flies = item.thrown_by.is_some() || item.called_by.is_some();
+            if item.blade.kind == ItemKind::Pistol {
+                painter.glow(
+                    item.blade.handle.lerp(item.blade.tip, 0.4),
+                    0.8,
+                    gun::BODY.deep().bright(0.35),
+                );
+                gun::paint(painter, &item.blade, 0.8);
+                continue;
+            }
             if flies || item.velocity.length() > 4.0 {
                 memory.paint_glow(painter, &item.blade, ink, 1.0);
                 memory.paint(painter, &item.blade, ink);

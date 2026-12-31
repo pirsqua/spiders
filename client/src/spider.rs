@@ -8,7 +8,7 @@ use crate::glow::{KNEE_AT, Skin};
 use crate::heads::{HEADS, from_light, rounded};
 use crate::paint::{Ink, Painter, chance, side, towards};
 use crate::walls::Walls;
-use sim::{SpiderView, Vec2};
+use sim::{ItemKind, SpiderView, Vec2};
 use std::f32::consts::PI;
 
 /// The eyes are holes in the light.
@@ -558,7 +558,7 @@ impl Body {
         power: f32,
     ) {
         let Colors { body, blade } = colors;
-        if spider.blade.armed {
+        if spider.blade.armed && spider.blade.kind == ItemKind::Sword {
             self.blade.paint_glow(painter, &spider.blade, blade, power);
         }
         painter.glow(spider.at, spider.radius * 3.6, body.deep().bright(0.16));
@@ -591,8 +591,10 @@ impl Body {
             let thick = 1.0 - 0.07 * (i / 2) as f32;
             paint_limb(painter, self.leg(spider, i), [thick, 1.0], &skin);
         }
-        if spider.blade.armed {
-            self.blade.paint(painter, &spider.blade, colors.blade);
+        match (spider.blade.armed, spider.blade.kind) {
+            (true, ItemKind::Sword) => self.blade.paint(painter, &spider.blade, colors.blade),
+            (true, ItemKind::Pistol) => crate::gun::paint(painter, &spider.blade, 1.0),
+            (false, _) => {}
         }
         paint_limb(painter, self.arm(spider), [STRONG, SHOULDERS], &skin);
         self.paint_head(painter, spider, |out| skin.head(out));
@@ -600,7 +602,7 @@ impl Body {
 
     /// What's left when it's down: a dead shell without its legs and its light.
     pub fn paint_down(&self, painter: &mut Painter, spider: &SpiderView, colors: Colors) {
-        if spider.blade.armed {
+        if spider.blade.armed && spider.blade.kind == ItemKind::Sword {
             paint_grip(painter, &spider.blade, colors.blade, 0.25);
         }
         self.paint_head(painter, spider, |_| colors.body.bright(0.10));
@@ -711,6 +713,8 @@ mod tests {
             sword: 0,
             wear: 1.0,
             item: 0,
+            kind: sim::ItemKind::Sword,
+            shots_left: 0,
         };
         let mut spider = SpiderView {
             at: Vec2::new(0.0, 0.47),
@@ -770,6 +774,8 @@ mod tests {
                 sword: 0,
                 wear: 1.0,
                 item: 0,
+                kind: sim::ItemKind::Sword,
+                shots_left: 0,
             };
             SpiderView {
                 at,
@@ -853,6 +859,8 @@ mod tests {
             sword: 0,
             wear: 1.0,
             item: 0,
+            kind: sim::ItemKind::Sword,
+            shots_left: 0,
         };
         let spider = SpiderView {
             at: Vec2::ZERO,
@@ -891,6 +899,8 @@ mod tests {
             sword: 0,
             wear: 1.0,
             item: 0,
+            kind: sim::ItemKind::Sword,
+            shots_left: 0,
         };
         let mut spider = SpiderView {
             at: Vec2::ZERO,

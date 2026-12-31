@@ -2,7 +2,7 @@
 //! and the sim can't tell them from one. They also play the fight behind the
 //! menu, so they shouldn't look too stupid.
 
-use sim::{AIM_STEPS, Buttons, Input, Phase, Pool, SolidView, SpiderView, Vec2, View};
+use sim::{AIM_STEPS, Buttons, Input, ItemKind, Phase, Pool, SolidView, SpiderView, Vec2, View};
 
 /// How far away somebody is who's worth a leap, in meters.
 const LEAP_FROM: f32 = 2.5;
@@ -70,7 +70,36 @@ impl Bot {
         if me.is_some_and(|me| !me.blade.armed && !me.limp) && view.frame.is_multiple_of(20) {
             input.buttons |= Buttons::GRAB;
         }
+        // A gun in reach is worth more than a sword.
+        let gun_near = |me: &SpiderView| {
+            view.items.iter().any(|item| {
+                item.holder.is_none()
+                    && !item.gone
+                    && item.blade.kind == ItemKind::Pistol
+                    && item.blade.handle.distance(me.at) < 1.5
+            })
+        };
+        if me.is_some_and(|me| !me.limp && me.blade.kind == ItemKind::Sword && gun_near(me))
+            && view.frame.is_multiple_of(10)
+        {
+            input.buttons |= Buttons::GRAB;
+        }
         input.aim = match (me, other) {
+            (Some(me), Some(other)) if me.blade.kind == ItemKind::Pistol => {
+                // Straight at the other one, and a shot when the gun points there.
+                let way = other.at - me.at;
+                let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
+                let on_target = pointing.dot(way.normalize_or_zero()) > 0.995;
+                let fights = view.phase == Phase::Fight;
+                if fights
+                    && on_target
+                    && view.frame.is_multiple_of(15)
+                    && sees(solids, me.at, other.at)
+                {
+                    input.buttons |= Buttons::USE;
+                }
+                Input::steps(way, self.plan.aim)
+            }
             (Some(me), Some(other)) => {
                 let fights = view.phase == Phase::Fight;
                 let holds = fights && self.charges(me, way, view.frame);

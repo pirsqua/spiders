@@ -98,6 +98,11 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
     };
     let items = view.items.iter().map(|item| {
         json!({
+            "kind": match item.blade.kind {
+                sim::ItemKind::Sword => "sword",
+                sim::ItemKind::Pistol => "pistol",
+            },
+            "shots_left": item.blade.shots_left,
             "sword_of": item.blade.sword,
             "held_by": owner(item.holder),
             "thrown_by": owner(item.thrown_by),
@@ -110,6 +115,10 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
         })
     });
     add("items", items.collect());
+    let shots = view.shots.iter().map(|shot| {
+        json!({ "at": pair(shot.at), "velocity": pair(shot.velocity), "by": owner(Some(shot.by)) })
+    });
+    add("shots", shots.collect());
     if !view.lava.is_empty() {
         let pool = |pool: &Pool| json!({ "at": pair(pool.at), "size": pair(pool.size) });
         add("lava", view.lava.iter().map(pool).collect());
@@ -239,6 +248,14 @@ fn event(event: &Event, view: &View) -> Value {
             ("recalled", json!({ "player": owner(spider), "item": item }))
         }
         EventKind::Broke { item, at } => ("broke", json!({ "item": item, "at": pair(at) })),
+        EventKind::Spawned { item, at } => ("spawned", json!({ "item": item, "at": pair(at) })),
+        EventKind::Shot { spider, at, towards } => {
+            ("shot", json!({ "player": owner(spider), "at": pair(at), "towards": pair(towards) }))
+        }
+        EventKind::ShotBounced { at, off_sword } => {
+            ("shot_bounced", json!({ "at": pair(at), "off_sword": off_sword }))
+        }
+        EventKind::ShotEnded { at } => ("shot_ended", json!({ "at": pair(at) })),
         EventKind::RoundOver { winner } => ("round_over", json!({ "winner": winner })),
         EventKind::MatchOver { winner } => ("match_over", json!({ "winner": winner })),
     };

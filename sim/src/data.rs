@@ -247,6 +247,8 @@ impl Default for LastKnockoutFeel {
 // Feel files from before there was lava don't have all of these.
 #[serde(deny_unknown_fields, default)]
 pub struct SoundFeel {
+    /// How loud everything is together.
+    pub all: f32,
     pub knockout: f32,
     pub fall: f32,
     pub hit: f32,
@@ -287,13 +289,14 @@ pub struct SoundFeel {
 impl Default for SoundFeel {
     fn default() -> Self {
         SoundFeel {
+            all: -9.0,
             knockout: 0.0,
             fall: -4.0,
             hit: -3.0,
             clash: -2.0,
             ring: -12.0,
             scrape: -13.0,
-            swing: -9.0,
+            swing: -14.0,
             leap: -7.0,
             charge: -16.0,
             charged: -14.0,
@@ -357,20 +360,20 @@ pub struct HumFeel {
 impl Default for HumFeel {
     fn default() -> Self {
         HumFeel {
-            rest: -23.0,
+            rest: -29.0,
             note: 82.4,
             short: 5.0,
             long: -7.0,
             second: 7.0,
             beat: 0.6,
-            rise: 2.5,
+            rise: 1.5,
             lean: 0.7,
-            closed: 330.0,
-            open: 1700.0,
-            vowel: 0.6,
-            growl: 0.15,
+            closed: 300.0,
+            open: 620.0,
+            vowel: 0.0,
+            growl: 0.1,
             flutter: 14.0,
-            air: 0.2,
+            air: 0.0,
         }
     }
 }
@@ -873,6 +876,7 @@ fn check_camera(file: &str, camera: &CameraFeel) -> Result<(), DataError> {
 
 fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {
     let checks = [
+        ("all", sound.all),
         ("knockout", sound.knockout),
         ("fall", sound.fall),
         ("hit", sound.hit),

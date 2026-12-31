@@ -638,7 +638,7 @@ mod tests {
 
     /// The loudest tenth of a second of this, with one value changed.
     fn loudness(sound: Sound, change: impl Fn(&mut SoundFeel), volume: f32) -> f32 {
-        let mut feel = SoundFeel { wind: -60.0, ..SoundFeel::default() };
+        let mut feel = SoundFeel { all: 0.0, wind: -60.0, ..SoundFeel::default() };
         change(&mut feel);
         let mut mixer = Mixer::new(Arc::new(Bank::new()));
         mixer.obey(Order::Tune(feel));
@@ -687,6 +687,7 @@ mod tests {
     #[test]
     fn the_wind_is_there_but_far_below_everything() {
         let mut mixer = Mixer::new(Arc::new(Bank::new()));
+        mixer.obey(Order::Tune(SoundFeel { all: 0.0, ..SoundFeel::default() }));
         let wind: Vec<f32> = (0..48_000 * 20).map(|_| mixer.both()[0]).collect();
         let wind = loudest(&wind);
         let softest = loudness(Sound::Bubble, |_| {}, 1.0);

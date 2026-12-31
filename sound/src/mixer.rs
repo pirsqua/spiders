@@ -490,7 +490,8 @@ impl Mixer {
         let calm = 0.4 + 0.6 * self.room;
         let volume = self.volume[0];
         // The volume comes last, so what's too loud together doesn't depend on it.
-        let whole = [0, 1].map(|ear| sum[ear] + answer[ear] + wind[ear] * calm);
+        let all = decibels(self.feel.all);
+        let whole = [0, 1].map(|ear| (sum[ear] + answer[ear] + wind[ear] * calm) * all);
         self.limiter.next(whole).map(|value| value * volume)
     }
 }

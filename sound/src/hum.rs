@@ -186,7 +186,7 @@ mod tests {
     /// nothing else.
     fn heard(blades: &[Motion]) -> Vec<f32> {
         let mut mixer = Mixer::new(Arc::new(Bank::new()));
-        mixer.obey(Order::Tune(SoundFeel { wind: -60.0, ..SoundFeel::default() }));
+        mixer.obey(Order::Tune(SoundFeel { all: 0.0, wind: -60.0, ..SoundFeel::default() }));
         for (i, motion) in blades.iter().enumerate() {
             mixer.obey(Order::Move(i, *motion));
         }
@@ -220,12 +220,15 @@ mod tests {
         }
     }
 
-    /// It's a deep hum, also with the short sword in its fastest swing.
+    /// It's a deep hum, also with the short sword in its fastest swing. A hiss that rises
+    /// with every swing is what the owner disliked most.
     #[test]
     fn nothing_whines() {
         for sword in Sword::ALL {
-            let high = share(&heard(&[blade(sword, 1.0)]), 1500.0, true);
-            assert!(high < -8.0, "{sword:?} has {high} decibels up there");
+            for swing in [0.0, 0.3, 1.0] {
+                let high = share(&heard(&[blade(sword, swing)]), 1500.0, true);
+                assert!(high < -20.0, "{sword:?} at {swing} has {high} decibels up there");
+            }
         }
     }
 

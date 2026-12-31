@@ -11,6 +11,9 @@ use std::f32::consts::{PI, TAU};
 /// More than this at once is only noise, and costs time on a small computer. The
 /// oldest ones go first, and those are the dimmest anyway.
 const MOST: usize = 480;
+/// How brightly each of them shines on what it flies past, and how far, in meters.
+const SHINES: f32 = 1.6;
+const REACH: f32 = 1.8;
 /// Hot steel. All sparks from blades have this one color, whoever they belong
 /// to: it's neither anybody's body nor a wall, and one color stays readable
 /// where a mix of four would be confetti.
@@ -152,11 +155,10 @@ impl Sparks {
     /// Each one lights up what it flies past, so the edge of a platform twinkles
     /// where they land. They're far too small for shadows, and that saves time.
     pub fn shine(&self, painter: &mut Painter) {
-        const REACH: f32 = 1.0;
         let rays: [Vec2; 6] = std::array::from_fn(|i| towards(i as f32 / 6.0 * TAU) * REACH);
         for spark in &self.all {
             let (power, _) = spark.look();
-            painter.lamp(spark.at, REACH, spark.glow.bright(0.7 * power), &rays);
+            painter.lamp(spark.at, REACH, spark.glow.bright(SHINES * power), &rays);
         }
     }
 

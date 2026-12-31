@@ -82,6 +82,13 @@ const SWING: [f32; 2] = [8.0, 32.0];
 const BREATH: f32 = 0.6;
 /// How many lights a blade is made of, on its way to the light picture.
 const BLADE_LAMPS: u32 = 5;
+/// How brightly a body and a web shine on what's around them, and how far, in meters.
+/// It takes this much until you see it on the background. A light that reaches further
+/// and is weaker right there only makes the whole room a little brighter.
+const BODY_SHINES: (f32, f32) = (2.5, 6.0);
+const WEB_SHINES: (f32, f32) = (1.4, 3.0);
+/// How far the lights along a web are apart, in meters.
+const WEB_LAMPS_APART: f32 = 1.6;
 
 /// Where the words after a win can stand, as shares of the screen, the better place
 /// first. And how long they stay about, in pictures.
@@ -301,7 +308,7 @@ impl Stage {
                     let (speed, width, life) = (10.0 + 18.0 * power, 0.05, 0.4);
                     let burst = Burst { at, ink, count, speed, towards: -way, width, life };
                     effects.sparks.burst(burst, METAL);
-                    effects.flash(at, blade.bright(1.0 + 2.0 * power), 6.0, 0.18);
+                    effects.flash(at, blade.bright(1.0 + 2.0 * power), 10.0, 0.18);
                     self.haze.drag(at, 2.0, -way * 20.0 * power, 0.9);
                 }
             }
@@ -323,7 +330,6 @@ impl Stage {
                 let ink = body.mix(WHITE, 0.4);
                 let burst = Burst { at, ink, count: 5, speed: 8.0, towards, width, life };
                 effects.sparks.burst(burst, METAL);
-                effects.flash(at, body.bright(0.8), 3.0, 0.15);
                 effects.ring(at, blade.bright(1.4), 0.55, 0.2);
                 self.haze.blast(at, 1.3, 5.0, body.bright(0.05));
             }
@@ -368,7 +374,7 @@ impl Stage {
                     let burst = Burst { at, ink, count, speed, towards, width: 0.06, life: 0.6 };
                     effects.sparks.burst(burst, METAL);
                 }
-                effects.flash(at + Vec2::Y * 0.3, GLOW.bright(2.6), 7.0, 0.3);
+                effects.flash(at + Vec2::Y * 0.3, GLOW.bright(2.6), 11.0, 0.3);
                 self.haze.blast(at + Vec2::Y * 0.4, 1.8, 7.0, Ink(0.0, 0.0, 0.0, 0.2));
                 if let Some(memory) = self.memories.get_mut(i) {
                     memory.body.landed(speed);
@@ -815,11 +821,11 @@ impl Stage {
                 );
                 continue;
             }
-            Light { at: spider.at, ink: body.deep().bright(0.52), reach: 4.0 }.paint(
-                painter,
-                &self.walls,
-                0.22,
-            );
+            let (strong, reach) = BODY_SHINES;
+            // Twice as deep, so that the body stands out from its own light, and twice as
+            // even, because lime and cyan need less of it than the others.
+            let ink = body.deep().deep().even().even().bright(strong);
+            Light { at: spider.at, ink, reach }.paint(painter, &self.walls, 0.22);
             // The blade is a lamp along its whole length, so many small lights
             // in a row, and brighter while it swings.
             let blade = &spider.blade;
@@ -836,14 +842,39 @@ impl Stage {
                 Light { at, ink, reach: 6.5 + 1.5 * power }.paint_point(painter, &self.walls);
             }
             if let (Some(anchor), Some(memory)) = (spider.web, self.memories.get(i)) {
-                let fresh = 1.0 + 2.0 * (1.0 - memory.web_age / TREMBLE).max(0.0);
-                let at = anchor + (spider.at - anchor).normalize_or_zero() * 0.2;
-                Light { at, ink: body.bright(0.45 * fresh), reach: 3.2 }.paint(
-                    painter,
-                    &self.walls,
-                    0.1,
-                );
+                self.shine_along_web(painter, spider.at, anchor, body, memory.web_age);
             }
+        }
+    }
+
+    /// A web shines along its whole length, strongest where it sticks, and all of it
+    /// flares up when it's fresh.
+    fn shine_along_web(
+        &self,
+        painter: &mut Painter,
+        from: Vec2,
+        anchor: Vec2,
+        body: Ink,
+        age: f32,
+    ) {
+        let fresh = 1.0 + (1.0 - age / TREMBLE).max(0.0);
+        let (strong, reach) = WEB_SHINES;
+        let ink = body.deep().even().bright(strong * fresh);
+        let back = from - anchor;
+        let long = back.length();
+        let way = back / long.max(1.0e-3);
+        Light { at: anchor + way * 0.2, ink: ink.bright(1.6), reach: reach * 1.3 }.paint(
+            painter,
+            &self.walls,
+            0.1,
+        );
+        // The same light on every meter, however many lamps it takes, or the web would
+        // flicker while it gets shorter.
+        let count = (long / WEB_LAMPS_APART).ceil();
+        let ink = ink.bright(long / (count.max(1.0) * WEB_LAMPS_APART));
+        for i in 1..count as u32 {
+            let at = anchor + back * i as f32 / count;
+            Light { at, ink, reach }.paint_point(painter, &self.walls);
         }
     }
 
@@ -926,7 +957,8 @@ impl Stage {
 /// them easy to see.
 fn paint_shade(painter: &mut Painter, spider: &SpiderView) {
     let dark = Ink(0.0, 0.0, 0.0, 0.66);
-    painter.shade(spider.at, spider.radius * 2.5, dark);
+    // Its own light is brightest right there, so there's more to take away.
+    painter.shade(spider.at, spider.radius * 3.0, Ink(0.0, 0.0, 0.0, 0.80));
     let (from, to) = (spider.blade.handle, spider.blade.tip);
     let wide = 0.95;
     painter.ribbon_shade(&[

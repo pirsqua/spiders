@@ -48,7 +48,11 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
     let wisps = 0.35 + 0.8 * cloud(at * 0.55 + bend * 2.0 + drift) + 0.45 * cloud(at * 1.6 + bend * 3.0 - drift);
     let place = (at - haze.center) / haze.size;
     let falling = textureSampleLevel(light, light_sampler, vec2(place.x + 0.5, 0.5 - place.y), 0.0).rgb;
+    // The air shows a weak light well and doesn't turn a strong one into fog. So the
+    // background glows around every spider, and an explosion hides nobody.
+    let most = max(falling.r, max(falling.g, falling.b));
+    let tamed = falling / (1.0 + 0.25 * most);
     // Light in the air is mostly even, and smoke only shows a little in it.
-    let lit = falling * thick * haze.strength * mix(1.0, wisps, 0.45);
+    let lit = tamed * thick * haze.strength * mix(1.0, wisps, 0.45);
     return vec4(lit + glow * wisps, 0.0);
 }

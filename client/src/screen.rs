@@ -194,7 +194,7 @@ pub fn show(
             size: shine.size,
             room: stage.haze.covers(),
             time: (clock.pictures % 216_000) as f32 / 60.0,
-            strength: 0.055,
+            strength: 0.16,
         };
     }
     stage.haze.picture(&mut screen.dots);

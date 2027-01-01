@@ -4,12 +4,15 @@
 
 use super::About;
 use crate::data::DataFiles;
-use crate::{MatchConfig, Mode, ModifierPick, PlayerSetup, hash};
+use crate::{MatchConfig, Mode, ModifierPick, PlayerSetup, WeaponPicks, hash};
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+// There's only ever one at a time, so it doesn't matter that the first one is big.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Part {
     Start(Start),
@@ -91,6 +94,18 @@ pub struct ThirdConfig {
     pub modifiers: Vec<ModifierPick>,
 }
 
+/// And in format 4, before anybody picked the weapons, and with one map for all rounds.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct FourthConfig {
+    pub seed: u64,
+    pub mode: Mode,
+    pub map: String,
+    pub players: Vec<PlayerSetup>,
+    pub modifiers: Vec<ModifierPick>,
+    pub wins_needed: Option<u32>,
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
 pub struct PlayerBefore {
@@ -112,7 +127,15 @@ impl From<SecondConfig> for MatchConfig {
 
 impl From<ThirdConfig> for MatchConfig {
     fn from(ThirdConfig { seed, mode, map, players, modifiers }: ThirdConfig) -> Self {
-        MatchConfig { seed, mode, map, players, modifiers, wins_needed: None }
+        FourthConfig { seed, mode, map, players, modifiers, wins_needed: None }.into()
+    }
+}
+
+impl From<FourthConfig> for MatchConfig {
+    fn from(before: FourthConfig) -> Self {
+        let FourthConfig { seed, mode, map, players, modifiers, wins_needed } = before;
+        let (maps, weapons) = (vec![map], WeaponPicks::default());
+        MatchConfig { seed, mode, maps, players, modifiers, wins_needed, weapons }
     }
 }
 

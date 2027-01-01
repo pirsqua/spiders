@@ -9,12 +9,14 @@
 
 extern crate alloc;
 
+mod appearing;
 mod data;
 mod event;
 mod hash;
 mod input;
 mod joints;
 mod lava;
+mod map_order;
 mod math;
 mod modes;
 mod modifiers;
@@ -29,6 +31,7 @@ mod view;
 mod weapons;
 mod world;
 
+pub use appearing::{Often, WeaponPicks};
 pub use data::{
     AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel, Floor,
     GameData, HandsFeel, HumFeel, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool, REGULAR_SWORD,

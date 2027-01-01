@@ -210,6 +210,17 @@ shotguns   = 1
 spears     = 1
 swords     = 1        # a sword like one that somebody in the match started with
 
+# People can also pick few or many weapons before a match.
+[spawns.few]
+first      = 7.0
+every      = 14.0
+most       = 1
+
+[spawns.many]
+first      = 0.5
+every      = 1.5
+most       = 8
+
 [round]
 wins_needed = 7       # rounds to win the match, if nobody picks another number in the menu
 start_delay = 1.0     # seconds before anyone can move

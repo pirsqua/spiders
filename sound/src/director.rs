@@ -377,7 +377,7 @@ pub fn ears_without_camera(spiders: &[SpiderView]) -> Ears {
 mod tests {
     use super::*;
     use harness::{bots::Bot, data};
-    use sim::{MatchConfig, Mode, PlayerSetup, Sim};
+    use sim::{MatchConfig, PlayerSetup, Sim};
     use std::path::Path;
 
     const EARS: Ears = Ears { middle: 0.0, half: 20.0 };
@@ -386,8 +386,7 @@ mod tests {
         let data = data::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data"))).unwrap();
         let player = |sword: &&str| PlayerSetup::new(data::spider_with(sword));
         let players = ["short", "regular", "long"].iter().map(player).collect();
-        let (mode, map, modifiers) = (Mode::Versus, data::MAP.into(), Vec::new());
-        let config = MatchConfig { seed: 7, mode, map, players, modifiers, wins_needed: None };
+        let config = MatchConfig::new(data::MAP, players, 7);
         let mut sim = Sim::new(&config, &data).unwrap();
         let mut bots: Vec<Bot> = (1..=3).map(Bot::new).collect();
         let solids = sim.solids();

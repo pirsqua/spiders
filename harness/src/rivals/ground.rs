@@ -32,6 +32,11 @@ impl Ground {
         ground
     }
 
+    /// Whether the match is still on this map. Another round can be on another one.
+    pub fn is_of(&self, sim: &Sim) -> bool {
+        self.room == sim.room() && self.solids == sim.solids()
+    }
+
     /// Distance to the nearest wall. Below 0 is inside of it.
     pub fn gap(&self, at: Vec2) -> f32 {
         let gaps = self.solids.iter().map(|solid| {

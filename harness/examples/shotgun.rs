@@ -11,7 +11,7 @@
 //! file. `players=3` puts two swords against it, to see blasts that take out two.
 
 use harness::bots::Bot;
-use sim::{EventKind, FRAMES_PER_SECOND, GameData, MatchConfig, Mode, Phase, PlayerSetup, Sim};
+use sim::{EventKind, FRAMES_PER_SECOND, GameData, MatchConfig, Phase, PlayerSetup, Sim};
 use std::path::Path;
 
 const MAP: &str = "bridge";
@@ -113,14 +113,8 @@ struct Sums {
 }
 
 fn config(players: &[&str], seed: u64) -> MatchConfig {
-    MatchConfig {
-        seed,
-        mode: Mode::Versus,
-        map: MAP.into(),
-        players: players.iter().map(|it| PlayerSetup::new(*it)).collect(),
-        modifiers: Vec::new(),
-        wins_needed: Some(10),
-    }
+    let players = players.iter().map(|it| PlayerSetup::new(*it)).collect();
+    MatchConfig { wins_needed: Some(10), ..MatchConfig::new(MAP, players, seed) }
 }
 
 /// Player 0 starts with the shotgun, the others with the sword.

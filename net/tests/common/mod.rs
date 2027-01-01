@@ -9,7 +9,10 @@ pub mod sim_tests;
 pub use net::Conditions;
 use net::{Arrival, Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
 use net::{Stage, Table, Ticket, Transport};
-use sim::{About, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay};
+use sim::{
+    About, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay,
+    WeaponPicks,
+};
 use sim_tests::Bot;
 use sound::director::{Director, Ears};
 use sound::mixer::{Order, Play};
@@ -39,8 +42,21 @@ pub const BAD: Conditions =
 pub const CLOSET: &str = "name = \"Closet\"\nroom = [13.0, 6.0]\n\
     spawns = [[-5.0, -2.2], [5.0, -2.2], [-1.7, -2.2], [1.7, -2.2]]";
 
+/// Two others like it, so that every round can have another map.
+pub const SHED: &str = "name = \"Shed\"\nroom = [15.0, 5.0]\n\
+    spawns = [[-6.0, -1.7], [6.0, -1.7], [-2.0, -1.7], [2.0, -1.7]]";
+pub const SHAFT: &str = "name = \"Shaft\"\nroom = [10.0, 9.0]\n\
+    spawns = [[-4.0, -3.7], [4.0, -3.7], [-1.4, -3.7], [1.4, -3.7]]\n\
+    [[solid]]\nat = [0.0, 0.5]\nsize = [3.0, 0.6]";
+
+/// All three, and all small.
+pub const SMALL_MAPS: [&str; 3] = ["test", "shed", "shaft"];
+
 pub fn data() -> GameData {
-    sim_tests::data(CLOSET, "")
+    let mut files = sim_tests::files(CLOSET, "");
+    files.push(("maps/shed.toml", SHED.to_string()));
+    files.push(("maps/shaft.toml", SHAFT.to_string()));
+    GameData::from_files(&files).unwrap()
 }
 
 pub fn address(machine: usize) -> SocketAddr {
@@ -82,9 +98,10 @@ pub fn table(seats: usize) -> Table {
     Table {
         seed: 5,
         mode: Mode::Versus,
-        map: "first".into(),
+        maps: vec!["first".into()],
         modifiers: Vec::new(),
         wins_needed: None,
+        weapons: WeaponPicks::default(),
         seats,
     }
 }
@@ -308,7 +325,7 @@ impl Party {
         Self::playing_to(None, players, seed, conditions, settings)
     }
 
-    /// The same, in short rounds, up to this many won ones.
+    /// The same, in short rounds, up to this many won ones, and each on another map.
     pub fn playing_to(
         wins_needed: Option<u32>,
         players: &[usize],
@@ -324,7 +341,7 @@ impl Party {
         party.run_until("everyone is in the lobby", |party| party.in_lobby() == players.len());
         if wins_needed.is_some() {
             party.machines[0].game.set_wins_needed(wins_needed);
-            party.machines[0].game.set_map("test".into());
+            party.machines[0].game.set_maps(SMALL_MAPS.map(String::from).into());
         }
         party.machines[0].game.start();
         party.run_until("the match has started", |party| {

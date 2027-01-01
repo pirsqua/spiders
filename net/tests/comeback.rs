@@ -448,3 +448,49 @@ fn replays_of_such_a_match_are_right() {
     assert!(replays[0].winner().is_some() && replays[1].winner().is_none());
     assert!(replays[1].frames() < 200, "{}", replays[1].frames());
 }
+
+/// Somebody comes back in the same moment in which the map changes, for every round has
+/// another one. They were on an older map themselves, and a closed game has never seen any.
+#[test]
+fn whoever_comes_back_is_on_the_next_map_with_everybody() {
+    let map_of = |party: &Party, machine: usize| {
+        party.machines[machine].session().sim().map_file().to_string()
+    };
+    for (seed, is_closed) in [(1, false), (2, true), (3, false), (4, true)] {
+        let mut party = party(&[1, 1, 1], seed, if is_closed { FAIR } else { BAD });
+        party.run(Duration::from_secs(3));
+        let mut arrived_on = Vec::new();
+        for time in 0..3 {
+            if is_closed {
+                party.machines[2].on = false;
+            } else {
+                (0..2).for_each(|other| party.connect(2, other, false));
+            }
+            party.run(Duration::from_secs(3));
+            if is_closed {
+                party.restart(2, address(9 + time), BUILD, data());
+            } else {
+                (0..2).for_each(|other| party.connect(2, other, true));
+            }
+            // Which map the first machine had in each frame.
+            let (mut maps, end) = (BTreeMap::new(), party.now + Duration::from_secs(40));
+            let arrivals = party.machines[0].arrivals.len();
+            while party.machines[0].arrivals.len() == arrivals || !all_are_here(&party) {
+                assert!(party.now < end, "{}", states(&party));
+                party.tick();
+                let frame = party.machines[0].session().sim().frame();
+                maps.insert(frame, map_of(&party, 0));
+            }
+            party.run(ms(200));
+            let now = [0, 1, 2].map(|machine| map_of(&party, machine));
+            assert!(now.iter().all(|map| *map == now[0]), "{now:?}");
+            let back = party.machines[0].arrivals[arrivals].frame;
+            let before = maps.range(..back).next_back().map(|(_, map)| map.clone());
+            arrived_on.push((before, now[0].clone()));
+            assert_goes_on(&mut party);
+        }
+        let changed =
+            arrived_on.iter().filter(|(before, after)| before.as_ref() != Some(after)).count();
+        assert!(changed >= 2, "{arrived_on:?}");
+    }
+}

@@ -4,7 +4,7 @@
 use harness::control::{Control, Kind, Pad, Table};
 use harness::headless::Headless;
 use serde_json::{Value, json};
-use sim::{About, Buttons, Event, GameData, Input, MatchConfig, Mode, Origin, PlayerSetup};
+use sim::{About, Buttons, Event, GameData, Input, MatchConfig, Origin, PlayerSetup};
 use sim::{Playback, Recorder, Replay, Sim, Snapshot};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -54,14 +54,7 @@ fn folder(name: &str) -> PathBuf {
 
 fn config(players: usize, seed: u64) -> MatchConfig {
     let player = PlayerSetup::new("basic");
-    MatchConfig {
-        seed,
-        mode: Mode::Versus,
-        map: harness::data::MAP.into(),
-        players: vec![player; players],
-        modifiers: Vec::new(),
-        wins_needed: None,
-    }
+    MatchConfig::new(harness::data::MAP, vec![player; players], seed)
 }
 
 fn data() -> GameData {

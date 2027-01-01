@@ -435,7 +435,7 @@ fn nearest(view: &View, player: usize) -> Option<&SpiderView> {
 mod tests {
     use super::*;
     use crate::data::MAP;
-    use sim::{EventKind, MatchConfig, Mode, PlayerSetup, Sim};
+    use sim::{EventKind, MatchConfig, PlayerSetup, Sim};
 
     /// Whoever hangs around forever isn't much of an opponent.
     #[test]
@@ -444,14 +444,7 @@ mod tests {
         let data = crate::data::read(data.as_ref()).unwrap();
         for (players, seed) in [(2, 1), (2, 6), (3, 7), (4, 5)] {
             let setup = vec![PlayerSetup::new("basic"); players];
-            let config = MatchConfig {
-                seed,
-                mode: Mode::Versus,
-                map: MAP.into(),
-                players: setup,
-                modifiers: Vec::new(),
-                wins_needed: None,
-            };
+            let config = MatchConfig::new(MAP, setup, seed);
             let mut sim = Sim::new(&config, &data).unwrap();
             let solids = sim.solids();
             let mut bots: Vec<_> = (1..=players as u64).map(Bot::new).collect();

@@ -6,7 +6,7 @@ use crate::packet::{
     Lobby, LobbyEntry, LobbyMessage, MatchPlan, Packet, PlannedMachine, Refusal, readable,
 };
 use crate::reason::EndReason;
-use sim::{Look, MatchConfig, Mode, ModifierPick, PlayerSetup};
+use sim::{Look, MatchConfig, Mode, ModifierPick, PlayerSetup, WeaponPicks};
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -36,10 +36,13 @@ pub struct Me {
 pub struct Table {
     pub seed: u64,
     pub mode: Mode,
-    pub map: String,
+    /// More than one means another one each round.
+    pub maps: Vec<String>,
     pub modifiers: Vec<ModifierPick>,
     /// Rounds that win. Nothing for the number in the feel file.
     pub wins_needed: Option<u32>,
+    /// Which weapons appear, and how often.
+    pub weapons: WeaponPicks,
     /// The most players that fit, including the ones on this machine.
     pub seats: usize,
 }
@@ -79,9 +82,9 @@ impl OpenLobby {
         }
     }
 
-    pub fn set_map(&mut self, map: String) {
-        if map != self.table.map {
-            self.table.map = map;
+    pub fn set_maps(&mut self, maps: Vec<String>) {
+        if maps != self.table.maps {
+            self.table.maps = maps;
             self.has_changed();
         }
     }
@@ -96,6 +99,13 @@ impl OpenLobby {
     pub fn set_wins_needed(&mut self, wins_needed: Option<u32>) {
         if wins_needed != self.table.wins_needed {
             self.table.wins_needed = wins_needed;
+            self.has_changed();
+        }
+    }
+
+    pub fn set_weapons(&mut self, weapons: WeaponPicks) {
+        if weapons != self.table.weapons {
+            self.table.weapons = weapons;
             self.has_changed();
         }
     }
@@ -195,8 +205,8 @@ impl OpenLobby {
         let me = LobbyEntry { name: self.me.name.clone(), players: self.me.players.clone() };
         let guest = |it: &Guest| LobbyEntry { name: it.name.clone(), players: it.players.clone() };
         let machines = std::iter::once(me).chain(self.guests.iter().map(guest)).collect();
-        let Table { map, modifiers, wins_needed, .. } = self.table.clone();
-        Lobby { machines, map, modifiers, wins_needed, you }
+        let Table { maps, modifiers, wins_needed, weapons, .. } = self.table.clone();
+        Lobby { machines, maps, modifiers, wins_needed, weapons, you }
     }
 
     /// Hands out the seats. The answer is the plan from our own point of view,
@@ -218,10 +228,11 @@ impl OpenLobby {
             config: MatchConfig {
                 seed: self.table.seed,
                 mode: self.table.mode,
-                map: self.table.map.clone(),
+                maps: self.table.maps.clone(),
                 players: self.me.players.iter().chain(players).cloned().collect(),
                 modifiers: self.table.modifiers.clone(),
                 wins_needed: self.table.wins_needed,
+                weapons: self.table.weapons.clone(),
             },
             machines: std::iter::once(me).chain(self.guests.iter().map(guest)).collect(),
             you: 0,

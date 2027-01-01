@@ -11,7 +11,7 @@
 //! `weapons=0` lets nothing appear, to compare with swords alone.
 
 use harness::bots::Bot;
-use sim::{EventKind, FRAMES_PER_SECOND, GameData, MatchConfig, Mode, Phase, PlayerSetup};
+use sim::{EventKind, FRAMES_PER_SECOND, GameData, MatchConfig, Phase, PlayerSetup};
 use sim::{Sim, Snapshot};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -38,12 +38,8 @@ fn main() -> Result<(), String> {
         let mut unfinished = 0;
         for seed in 1..=matches {
             let config = MatchConfig {
-                seed,
-                mode: Mode::Versus,
-                map: map.clone(),
-                players: vec![PlayerSetup::new("basic"); 4],
-                modifiers: Vec::new(),
                 wins_needed: Some(7),
+                ..MatchConfig::new(map.clone(), vec![PlayerSetup::new("basic"); 4], seed)
             };
             let mut sim = Sim::new(&config, &data).map_err(|error| format!("{error:?}"))?;
             let mut copy = Sim::new(&config, &data).map_err(|error| format!("{error:?}"))?;

@@ -7,13 +7,17 @@ use crate::lettering::Sketch;
 use crate::looks::from_names;
 use harness::data::{MAP, SEAT_SWORDS, spider_with};
 use harness::looks::BOT_HEAD;
-use sim::{GameData, Level, Look, MOST_WINS, MatchConfig, Mode, ModifierPick, PlayerSetup};
+use sim::{
+    GameData, Level, Look, MOST_WINS, MatchConfig, Mode, ModifierPick, Often, PlayerSetup,
+    WeaponKind, WeaponPicks,
+};
 
 /// What a match on this computer is played with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picks {
-    /// File name of the map, without `.toml`.
-    pub map: String,
+    /// File names of the maps, without `.toml`. Either one, or all of them, and then
+    /// every round is on another one.
+    pub maps: Vec<String>,
     /// By the names in the feel file, in seat order. If there are more players, it
     /// begins again from the start.
     pub swords: Vec<String>,
@@ -24,6 +28,8 @@ pub struct Picks {
     pub modifiers: Vec<ModifierPick>,
     /// Rounds that win a match, once somebody wants another number than the usual one.
     pub wins_needed: Option<u32>,
+    /// Which weapons appear, and how often.
+    pub weapons: WeaponPicks,
     /// Who else there is to fight against, on this computer.
     pub bots: BotPicks,
 }
@@ -70,8 +76,15 @@ impl BotPicks {
 impl Default for Picks {
     fn default() -> Self {
         let swords = SEAT_SWORDS.map(String::from).into();
-        let (map, looks, modifiers) = (MAP.into(), Vec::new(), Vec::new());
-        Picks { map, swords, looks, modifiers, wins_needed: None, bots: BotPicks::default() }
+        Picks {
+            maps: vec![MAP.into()],
+            swords,
+            looks: Vec::new(),
+            modifiers: Vec::new(),
+            wins_needed: None,
+            weapons: WeaponPicks::default(),
+            bots: BotPicks::default(),
+        }
     }
 }
 
@@ -112,15 +125,18 @@ impl Picks {
         let look = |seat: usize| self.looks.get(seat).cloned().unwrap_or_default();
         let player = |seat| PlayerSetup { spider: spider_with(self.sword(seat)), look: look(seat) };
         let players = (0..players).map(player).collect();
-        let Picks { map, modifiers, wins_needed, .. } = self.clone();
-        MatchConfig { seed, mode: Mode::Versus, map, players, modifiers, wins_needed }
+        let Picks { maps, modifiers, wins_needed, weapons, .. } = self.clone();
+        MatchConfig { seed, mode: Mode::Versus, maps, players, modifiers, wins_needed, weapons }
     }
 
     /// Replaces what isn't in the data files anymore. A match doesn't start with
     /// that, and it's no reason to keep somebody from playing.
     pub fn fit(mut self, data: &GameData) -> Self {
-        if !data.maps.contains_key(&self.map) {
-            self.map = Picks::default().map;
+        if self.maps.len() > 1 || self.maps == [ALL_MAPS] {
+            // There may be new ones since the last time.
+            self.maps = data.maps.keys().cloned().collect();
+        } else if self.maps.iter().all(|map| !data.maps.contains_key(map)) {
+            self.maps = Picks::default().maps;
         }
         for (seat, sword) in self.swords.iter_mut().enumerate() {
             if !data.spiders.contains_key(&spider_with(sword)) {
@@ -198,6 +214,58 @@ pub fn read_swords(text: &str) -> Vec<String> {
     names.map(String::from).collect()
 }
 
+/// What `read_maps` calls all of them, when every round is on another one.
+const ALL_MAPS: &str = "all";
+
+/// "switchback" or "all", as it's written after `--map` and in the file that remembers.
+/// Which ones these are is up to [`Picks::fit`].
+pub fn read_maps(text: &str) -> Vec<String> {
+    vec![text.trim().into()]
+}
+
+pub fn write_maps(maps: &[String]) -> String {
+    match maps {
+        [map] => map.clone(),
+        _ => ALL_MAPS.into(),
+    }
+}
+
+/// How many weapons can appear, from left to right.
+pub const OFTEN: [(Often, &str); 4] =
+    [(Often::Never, "none"), (Often::Few, "few"), (Often::Normal, "normal"), (Often::Many, "many")];
+
+/// A weapon's name for people, and the one for files.
+pub fn weapon_name(kind: WeaponKind) -> (&'static str, &'static str) {
+    match kind {
+        WeaponKind::Pistol => ("Pistol", "pistol"),
+        WeaponKind::Shotgun => ("Shotgun", "shotgun"),
+        WeaponKind::Spear => ("Spear", "spear"),
+        WeaponKind::Grenade => ("Grenade", "grenade"),
+        WeaponKind::Blade => ("Extra sword", "sword"),
+    }
+}
+
+/// "few,-pistol,-sword", as it's written after `--weapons` and in the file that
+/// remembers: how many there are, and which ones aren't.
+pub fn read_weapons(text: &str) -> WeaponPicks {
+    let mut picks = WeaponPicks::default();
+    for word in text.split(',').map(str::trim) {
+        if let Some((often, _)) = OFTEN.iter().find(|(_, name)| *name == word) {
+            picks.often = *often;
+        }
+        let is_off = |kind: &WeaponKind| word.strip_prefix('-') == Some(weapon_name(*kind).1);
+        picks.off.extend(WeaponKind::ALL.into_iter().find(is_off));
+    }
+    picks.off = WeaponKind::ALL.into_iter().filter(|kind| picks.off.contains(kind)).collect();
+    picks
+}
+
+pub fn write_weapons(picks: &WeaponPicks) -> String {
+    let often = OFTEN.iter().filter(|(often, _)| *often == picks.often);
+    let off = picks.off.iter().map(|kind| format!("-{}", weapon_name(*kind).1));
+    often.map(|(_, name)| name.to_string()).chain(off).collect::<Vec<_>>().join(",")
+}
+
 /// Everything there is to pick from.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Choices {
@@ -231,12 +299,13 @@ pub struct Sword {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Place {
-    /// Its file name, without `.toml`.
-    pub id: String,
+    /// Its file name, without `.toml`, or all of them on the one that stands for every map.
+    pub maps: Vec<String>,
     pub name: String,
     /// How many can start there.
     pub most_players: usize,
-    pub sketch: Sketch,
+    /// One for each of them.
+    pub sketches: Vec<Sketch>,
 }
 
 impl Choices {
@@ -253,10 +322,10 @@ impl Choices {
         let mut swords: Vec<Sword> = data.spiders.iter().filter_map(sword).collect();
         swords.sort_by(|a, b| a.length.total_cmp(&b.length));
         let map = |(file, map): (&String, &sim::Map)| Place {
-            id: file.clone(),
+            maps: vec![file.clone()],
             name: map.name.clone(),
             most_players: map.spawns.len(),
-            sketch: Sketch::of(map),
+            sketches: vec![Sketch::of(map)],
         };
         let twist = |(file, modifier): (&String, &sim::Modifier)| Twist {
             id: file.clone(),
@@ -264,7 +333,15 @@ impl Choices {
             does: modifier.does.clone(),
         };
         let modifiers = data.modifiers.iter().map(twist).collect();
-        let maps = data.maps.iter().map(map).collect();
+        let mut maps: Vec<Place> = data.maps.iter().map(map).collect();
+        if maps.len() > 1 {
+            maps.push(Place {
+                maps: data.maps.keys().cloned().collect(),
+                name: "All maps".into(),
+                most_players: maps.iter().map(|map| map.most_players).min().unwrap_or(0),
+                sketches: data.maps.values().map(Sketch::of).collect(),
+            });
+        }
         Choices { swords, maps, modifiers, usual_wins: data.round.wins_needed }
     }
 
@@ -293,8 +370,8 @@ impl Choices {
         (count > 0).then(|| &self.swords[(at as isize + by).rem_euclid(count) as usize])
     }
 
-    pub fn map_number(&self, id: &str) -> Option<usize> {
-        self.maps.iter().position(|map| map.id == id)
+    pub fn map_number(&self, maps: &[String]) -> Option<usize> {
+        self.maps.iter().position(|place| place.maps == maps)
     }
 }
 
@@ -314,9 +391,9 @@ mod tests {
         assert_eq!(swords, ["Short", "Regular", "Extra long"]);
         assert!(choices.swords.iter().all(|sword| !sword.good_at.is_empty()));
         assert!(choices.maps.iter().all(|map| map.most_players >= 4));
-        let maps: Vec<&str> = choices.maps.iter().map(|map| map.id.as_str()).collect();
-        assert_eq!(maps, ["bridge", "switchback"]);
-        assert_eq!(choices.map_number(MAP), Some(0));
+        let maps: Vec<_> = choices.maps.iter().map(|map| map.maps.join("+")).collect();
+        assert_eq!(maps, ["bridge", "switchback", "bridge+switchback"]);
+        assert_eq!(choices.map_number(&[MAP.into()]), Some(0));
         let next = |id, by| choices.next_sword(id, by).unwrap().id.as_str();
         assert_eq!(
             (next("short", 1), next("long", 1), next("short", -1)),
@@ -329,13 +406,13 @@ mod tests {
         let data = data();
         let swords = read_swords(" long , short,");
         let looks = from_names(&["violet".into()], &["".into(), "skull".into()]);
-        let picks = Picks { map: "switchback".into(), swords, looks, ..Picks::default() };
+        let picks = Picks { maps: vec!["switchback".into()], swords, looks, ..Picks::default() };
         let config = picks.config(3, 5);
         let looks = config.players.iter().map(|it| (it.look.color.as_str(), it.look.head.as_str()));
         assert_eq!(looks.collect::<Vec<_>>(), [("violet", ""), ("", "skull"), ("", "")]);
         let spiders: Vec<&str> = config.players.iter().map(|it| it.spider.as_str()).collect();
         assert_eq!(
-            (config.map.as_str(), &spiders[..]),
+            (config.maps[0].as_str(), &spiders[..]),
             ("switchback", &["long", "short", "long"][..])
         );
         assert_eq!(picks.clone().fit(&data), picks);
@@ -344,16 +421,39 @@ mod tests {
         assert_eq!(endless.fit(&data), picks);
         // This map was there once, and files still remember it.
         let swords = read_swords("spoon,spoon,long");
-        let mut gone = Picks { map: "first".into(), swords, ..Picks::default() };
+        let mut gone = Picks { maps: vec!["first".into()], swords, ..Picks::default() };
         turn_modifier(&mut gone.modifiers, "spoon", 1);
         gone.looks = vec![Look { color: "beige".into(), head: "alien".into() }];
         turn_modifier(&mut gone.modifiers, "dust", 5);
         let fits = gone.fit(&data);
-        assert_eq!((fits.map.as_str(), fits.sword(0), fits.sword(1)), (MAP, "regular", "long"));
+        assert_eq!((fits.maps[0].as_str(), fits.sword(0), fits.sword(1)), (MAP, "regular", "long"));
         let strong_dust = ModifierPick { modifier: "dust".into(), level: Level::Strong };
         assert_eq!(fits.modifiers, [strong_dust]);
         assert_eq!(fits.looks, [Look { color: "".into(), head: "alien".into() }]);
         assert_eq!(Picks { swords: Vec::new(), ..fits }.sword(2), "short");
+    }
+
+    #[test]
+    fn all_maps_are_the_ones_there_are_now() {
+        let data = data();
+        for maps in [read_maps("all"), vec!["bridge".into(), "gone".into()]] {
+            let picks = Picks { maps, ..Picks::default() }.fit(&data);
+            assert_eq!(picks.maps, ["bridge", "switchback"]);
+            assert_eq!(write_maps(&picks.maps), "all");
+            assert_eq!(Choices::new(&data).map_number(&picks.maps), Some(2));
+        }
+        assert_eq!(write_maps(&read_maps("bridge")), "bridge");
+    }
+
+    #[test]
+    fn weapons_are_written_as_one_word_each() {
+        assert_eq!(read_weapons(""), WeaponPicks::default());
+        assert_eq!(read_weapons("nonsense,-spoon,"), WeaponPicks::default());
+        let picks = read_weapons("-sword, many,-pistol");
+        assert_eq!(picks.often, Often::Many);
+        assert_eq!(picks.off, [WeaponKind::Pistol, WeaponKind::Blade]);
+        assert_eq!(write_weapons(&picks), "many,-pistol,-sword");
+        assert_eq!(write_weapons(&WeaponPicks::default()), "normal");
     }
 
     #[test]

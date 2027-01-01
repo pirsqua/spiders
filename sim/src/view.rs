@@ -229,19 +229,20 @@ impl Sim {
                 .iter()
                 .map(|shot| ShotView { at: shot.at, velocity: shot.velocity, by: shot.by })
                 .collect(),
-            lava: self.rules.lava.pools().to_vec(),
+            lava: self.rules.place(&state.maps).lava.pools().to_vec(),
         }
     }
 
-    /// Width and height of the open space, centered on 0, 0.
+    /// Width and height of the open space, centered on 0, 0. Like the next two, it can be
+    /// another one in the next round.
     pub fn room(&self) -> Vec2 {
-        self.rules.map.room
+        self.map().room
     }
 
-    /// The map as its file describes it, for what the drawing wants to know and the
+    /// The map of this round as its file describes it, for what the drawing wants to know and the
     /// match doesn't.
     pub fn map(&self) -> &Map {
-        &self.rules.map
+        &self.rules.place(&self.state.maps).map
     }
 
     /// The boxes of the map, outer walls included. They don't move.

@@ -3,7 +3,7 @@
 use crate::{HELP, time};
 use harness::bots::Bot;
 use harness::data;
-use sim::{About, EventKind, FRAMES_PER_SECOND, MatchConfig, Mode, Origin, PlayerSetup};
+use sim::{About, EventKind, FRAMES_PER_SECOND, MatchConfig, Origin, PlayerSetup};
 use sim::{Recorder, Sim};
 use std::path::Path;
 use std::time::SystemTime;
@@ -46,14 +46,7 @@ fn record(options: &Options) -> Result<(Vec<u8>, u32), String> {
     let data = data::read(Path::new(&options.data))?;
     let setup = PlayerSetup::new("basic");
     let players_setup = vec![setup; players];
-    let config = MatchConfig {
-        seed,
-        mode: Mode::Versus,
-        map: harness::data::MAP.into(),
-        players: players_setup,
-        modifiers: Vec::new(),
-        wins_needed: None,
-    };
+    let config = MatchConfig::new(harness::data::MAP, players_setup, seed);
     let mut sim = Sim::new(&config, &data).map_err(|error| error.to_string())?;
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let about = About {

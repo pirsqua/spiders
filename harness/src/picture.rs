@@ -247,7 +247,7 @@ fn dots(letter: char) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::{MatchConfig, Mode, PlayerSetup};
+    use sim::{MatchConfig, PlayerSetup};
 
     fn sim() -> Sim {
         let data = crate::data::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../data").as_ref());
@@ -257,8 +257,7 @@ mod tests {
         let data = sim::GameData::from_files(&files);
         let mut players = vec![PlayerSetup::new("basic"); 3];
         players[1].look.color = "violet".into();
-        let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
-        let config = MatchConfig { seed: 1, mode, map, players, modifiers, wins_needed: None };
+        let config = MatchConfig::new("first", players, 1);
         Sim::new(&config, &data.unwrap()).unwrap()
     }
 

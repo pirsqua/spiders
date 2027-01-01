@@ -3,25 +3,8 @@
 
 mod common;
 
-use common::{bots, config, next_inputs};
-use sim::{Buttons, GameData, Input, Sim, Snapshot};
-use std::path::Path;
-
-/// The real files, as the game reads them.
-fn real_data() -> GameData {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
-    let mut files = Vec::new();
-    for folder in ["", "maps/", "modifiers/", "spiders/", "weapons/"] {
-        for entry in std::fs::read_dir(root.join(folder)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_file() {
-                let name = path.file_name().unwrap().to_str().unwrap().to_string();
-                files.push((format!("{folder}{name}"), std::fs::read_to_string(&path).unwrap()));
-            }
-        }
-    }
-    GameData::from_files(&files).unwrap()
-}
+use common::{bots, config, next_inputs, real_data};
+use sim::{Buttons, Input, Sim, Snapshot};
 
 /// Throws and grabs now and then, so that weapons fly, lie around and come back.
 fn with_hands(mut inputs: Vec<Input>, frame: u32) -> Vec<Input> {

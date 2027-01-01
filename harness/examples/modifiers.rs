@@ -13,8 +13,8 @@
 use harness::bots::Bot;
 use harness::data::{self, spider_with};
 use sim::{
-    EventKind, FRAMES_PER_SECOND, GameData, Level, MatchConfig, Mode, ModifierPick, Phase,
-    PlayerSetup, Sim, SpiderView, Vec2,
+    EventKind, FRAMES_PER_SECOND, GameData, Level, MatchConfig, ModifierPick, Phase, PlayerSetup,
+    Sim, SpiderView, Vec2,
 };
 use std::path::Path;
 
@@ -107,12 +107,12 @@ fn play_all(matches: usize, picks: &[ModifierPick], data: &GameData) -> Result<S
                 let sword = |seat| SWORDS[(seat + number) % SWORDS.len()];
                 let player = |seat| PlayerSetup::new(spider_with(sword(seat)));
                 let config = MatchConfig {
-                    seed: number as u64 + 1,
-                    mode: Mode::Versus,
-                    map: map.clone(),
-                    players: (0..players).map(player).collect(),
                     modifiers: picks.to_vec(),
-                    wins_needed: None,
+                    ..MatchConfig::new(
+                        map.clone(),
+                        (0..players).map(player).collect(),
+                        number as u64 + 1,
+                    )
                 };
                 play(&config, data, &mut sums)?;
             }

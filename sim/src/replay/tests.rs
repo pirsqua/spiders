@@ -3,7 +3,7 @@
 
 use super::parts::{self, Part};
 use super::{About, FORMAT, MARK, Origin, Playback, Recorder, Replay, inputs};
-use crate::{GameData, Input, MatchConfig, Mode, PlayerSetup, Sim};
+use crate::{GameData, Input, MatchConfig, PlayerSetup, Sim};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -25,8 +25,7 @@ fn data() -> GameData {
 /// The parts of a short match, with one reload.
 fn parts() -> Vec<Part> {
     let players = vec![PlayerSetup::new("basic"); 2];
-    let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
-    let config = MatchConfig { seed: 3, mode, map, players, modifiers, wins_needed: None };
+    let config = MatchConfig::new("first", players, 3);
     let names = vec!["Ann".into(), "Bo".into()];
     let about = About { origin: Origin::here(), began: 0, names };
     let mut sim = Sim::new(&config, &data()).unwrap();

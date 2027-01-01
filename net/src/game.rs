@@ -13,7 +13,7 @@ use crate::returning::{self, Returning, Ticket};
 use crate::session::{Session, Update};
 use crate::settings::Settings;
 use crate::{MatchMessage, Transport};
-use sim::{EventKind, GameData, Input, ModifierPick, PlayerSetup};
+use sim::{EventKind, GameData, Input, ModifierPick, PlayerSetup, WeaponPicks};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -334,10 +334,10 @@ impl OnlineGame {
         }
     }
 
-    /// Another map, in the lobby. Only for the one who opened it.
-    pub fn set_map(&mut self, map: String) {
+    /// Another map, or several, in the lobby. Only for the one who opened it.
+    pub fn set_maps(&mut self, maps: Vec<String>) {
         if let State::Open(lobby) = &mut self.state {
-            lobby.set_map(map);
+            lobby.set_maps(maps);
         }
     }
 
@@ -352,6 +352,13 @@ impl OnlineGame {
     pub fn set_wins_needed(&mut self, wins_needed: Option<u32>) {
         if let State::Open(lobby) = &mut self.state {
             lobby.set_wins_needed(wins_needed);
+        }
+    }
+
+    /// And for the weapons that appear.
+    pub fn set_weapons(&mut self, weapons: WeaponPicks) {
+        if let State::Open(lobby) = &mut self.state {
+            lobby.set_weapons(weapons);
         }
     }
 

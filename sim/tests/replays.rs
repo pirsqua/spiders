@@ -236,7 +236,7 @@ fn from_before_weapons(bytes: &[u8]) -> Replay {
 #[test]
 fn a_replay_from_before_the_small_map_changed_is_still_read() {
     let replay = from_before_weapons(include_bytes!("fixtures/before_places_moved.replay"));
-    assert_eq!(replay.config().map, "first");
+    assert_eq!(replay.config().maps, ["first"]);
     assert_eq!(replay.frames(), 2315);
 }
 
@@ -262,6 +262,18 @@ fn a_replay_from_before_anybody_picked_the_rounds_is_still_read() {
     let looks = looks.map(|(color, head)| Look { color: color.into(), head: head.into() });
     assert_eq!([0, 1].map(|player| config.players[player].look.clone()), looks);
     assert_eq!(replay.frames(), 400);
+}
+
+/// Format 4 is from before anybody could pick which weapons appear, and every round was on
+/// the same map. Its rules are still today's, so all of its hashes have to be right.
+#[test]
+fn a_replay_from_before_maps_took_turns_still_plays() {
+    let replay = Replay::from_bytes(include_bytes!("fixtures/before_maps.replay")).unwrap();
+    let config = replay.config();
+    assert_eq!((&config.maps[..], &config.weapons), (&["bridge".into()][..], &Default::default()));
+    assert_eq!(replay.frames(), 45 * 60);
+    let mut playback = Playback::new(replay).unwrap();
+    playback.verify().unwrap();
 }
 
 /// What people look like is in the replay, and changes nothing else.

@@ -59,7 +59,7 @@ impl Computer {
         session.folder = DataFolder::at(home.join("data"));
         session.remembered = None;
         session.picks = Picks::default();
-        session.menu.pick_map(&Picks::default().map);
+        session.menu.pick_maps(&Picks::default().maps);
         // Alone, one would fight a bot, and that ends some matches early. Who wants to see
         // one asks for it.
         session.menu.bots = BotPicks { wanted: Some(0), ..BotPicks::default() };
@@ -579,7 +579,7 @@ fn a_round_that_is_not_the_last_one_does_not_come_again() {
 /// The sword in everybody's hands, and the map, in the match on the screen.
 fn played_with(computer: &Computer) -> (Vec<String>, String) {
     let sim = computer.session().shown().sim();
-    (sim.swords().to_vec(), sim.config().map.clone())
+    (sim.swords().to_vec(), sim.map_file().into())
 }
 
 #[test]
@@ -645,7 +645,7 @@ fn everybody_picks_a_sword_and_the_next_match_has_the_same() {
     // And the next evening.
     let picks = Remembered::read(file).picks;
     assert_eq!(
-        (picks.map.as_str(), &picks.swords[..2]),
+        (picks.maps[0].as_str(), &picks.swords[..2]),
         ("switchback", &["regular", "short"].map(String::from)[..])
     );
     // The first one took their look along when they left. The second one never picked.
@@ -791,7 +791,7 @@ fn seen_in_lobby(computer: &Computer) -> (Vec<String>, String) {
     let choices = &computer.session().menu.choices;
     let players = lobby.machines.iter().flat_map(|machine| &machine.players);
     let sword = |player: &sim::PlayerSetup| choices.held_by(&player.spider).unwrap().id.clone();
-    (players.map(sword).collect(), lobby.map)
+    (players.map(sword).collect(), lobby.maps[0].clone())
 }
 
 fn is_playing(computer: &Computer) -> bool {

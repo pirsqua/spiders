@@ -11,7 +11,7 @@
 //! away, and grab or call it back afterwards.
 
 use harness::bots::Bot;
-use sim::{Buttons, EventKind, FRAMES_PER_SECOND, GameData, MatchConfig, Mode, Phase, PlayerSetup};
+use sim::{Buttons, EventKind, FRAMES_PER_SECOND, GameData, MatchConfig, Phase, PlayerSetup};
 use sim::{ItemKind, Sim};
 use std::path::Path;
 
@@ -106,14 +106,8 @@ struct Sums {
 }
 
 fn config(players: &[&str], seed: u64) -> MatchConfig {
-    MatchConfig {
-        seed,
-        mode: Mode::Versus,
-        map: MAP.into(),
-        players: players.iter().map(|it| PlayerSetup::new(*it)).collect(),
-        modifiers: Vec::new(),
-        wins_needed: Some(10),
-    }
+    let players = players.iter().map(|it| PlayerSetup::new(*it)).collect();
+    MatchConfig { wins_needed: Some(10), ..MatchConfig::new(MAP, players, seed) }
 }
 
 /// Player 0 starts with the spear, player 1 with the sword.

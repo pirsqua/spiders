@@ -324,15 +324,19 @@ impl Menu {
     /// What there is to pick from, after the data files were read. The same map
     /// stays picked, whatever its number is now.
     pub fn offer(&mut self, choices: Choices) {
-        let picked = self.choices.maps.get(self.map).map(|map| map.id.clone());
+        let picked = self.choices.maps.get(self.map).map(|place| place.maps.clone());
+        let was_all = picked.as_ref().is_some_and(|maps| maps.len() > 1);
         self.modifiers.retain(|pick| choices.modifiers.iter().any(|it| it.id == pick.modifier));
         self.choices = choices;
-        self.pick_map(&picked.unwrap_or_default());
+        match self.choices.maps.last() {
+            Some(all) if was_all => self.pick_maps(&all.maps.clone()),
+            _ => self.pick_maps(&picked.unwrap_or_default()),
+        }
     }
 
-    /// Picks this one, if it's there.
-    pub fn pick_map(&mut self, id: &str) {
-        self.map = self.choices.map_number(id).unwrap_or(0);
+    /// Picks this one, or all of them, if they're there.
+    pub fn pick_maps(&mut self, maps: &[String]) {
+        self.map = self.choices.map_number(maps).unwrap_or(0);
         if matches!(self.screen, Screen::Map(_)) {
             self.at = self.map;
         }
@@ -841,7 +845,7 @@ mod tests {
     }
 
     fn maps(ids: &[&str]) -> Choices {
-        let place = |id: &&str| Place { id: (*id).into(), ..Place::default() };
+        let place = |id: &&str| Place { maps: vec![id.to_string()], ..Place::default() };
         Choices { maps: ids.iter().map(place).collect(), ..Choices::default() }
     }
 
@@ -849,7 +853,7 @@ mod tests {
     fn the_map_from_last_time_is_lit_and_the_others_are_next_to_it() {
         let mut menu = menu();
         menu.offer(maps(&["a", "b", "c"]));
-        menu.pick_map("b");
+        menu.pick_maps(&["b".into()]);
         menu.show(Screen::Map(Ahead::Match));
         assert_eq!(menu.lit(), Some(Item::Map(1)));
         assert_eq!(menu.press(A), Some(Order::PlayHere));
@@ -931,7 +935,7 @@ mod tests {
         let twist = |id: &str| Twist { id: id.into(), ..Twist::default() };
         let modifiers = vec![twist("dust"), twist("giant")];
         menu.offer(Choices { modifiers: modifiers.clone(), ..maps(&["a", "b"]) });
-        menu.pick_map("b");
+        menu.pick_maps(&["b".into()]);
         menu.show(Screen::Map(Ahead::Match));
         menu.press(Press::Up);
         assert_eq!(menu.lit(), Some(Item::Back));

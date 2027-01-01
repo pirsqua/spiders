@@ -1308,7 +1308,7 @@ mod tests {
     fn picture_times() {
         let data = DataFolder::find().unwrap().read().unwrap();
         for map in data.maps.keys() {
-            let config = MatchConfig { map: map.clone(), ..Picks::default().config(4, 3) };
+            let config = MatchConfig { maps: vec![map.clone()], ..Picks::default().config(4, 3) };
             let mut sim = Sim::new(&config, &data).unwrap();
             let (room, solids) = (sim.room(), sim.solids());
             let mut bots: Vec<Bot> = (0..4).map(Bot::new).collect();
@@ -1510,7 +1510,8 @@ mod tests {
         seconds: u32,
     ) -> [u32; 4] {
         let data = data_with_small_map();
-        let config = MatchConfig { map: map.into(), ..Picks::default().config(players, seed) };
+        let config =
+            MatchConfig { maps: vec![map.into()], ..Picks::default().config(players, seed) };
         let mut sim = Sim::new(&config, &data).unwrap();
         let (room, solids) = (sim.room(), sim.solids());
         let mut bots: Vec<Bot> = (0..players as u64).map(|i| Bot::new(seed * 10 + i)).collect();
@@ -1674,7 +1675,7 @@ mod tests {
             let sword =
                 |seat: usize| ["short", "regular", "long"][(seat + seed as usize) % 3].into();
             let picks = Picks {
-                map: map.into(),
+                maps: vec![map.into()],
                 swords: (0..players).map(sword).collect(),
                 modifiers: mods.iter().map(pick).collect(),
                 ..Picks::default()

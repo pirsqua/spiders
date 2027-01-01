@@ -119,11 +119,14 @@ impl Rival {
         &self.skill.name
     }
 
-    /// What it presses in the next frame. `now` is the match as it is, and has to come
-    /// for every frame.
-    pub fn next(&mut self, now: &View, player: usize) -> Input {
+    /// What it presses in the next frame. `now` is what `sim` shows, and has to come for
+    /// every frame.
+    pub fn next(&mut self, sim: &Sim, now: &View, player: usize) -> Input {
         let late = (self.skill.reaction * FRAMES_PER_SECOND as f32) as usize;
         if self.seen.back().is_some_and(|last| last.round != now.round) {
+            if !self.ground.is_of(sim) {
+                self.ground = Ground::new(sim);
+            }
             self.seen.clear();
             self.began = None;
             self.legs = Legs::new(now.frame);
@@ -348,7 +351,7 @@ impl Rival {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::{EventKind, MatchConfig, Mode, PlayerSetup};
+    use sim::{EventKind, MatchConfig, PlayerSetup};
     use std::path::Path;
 
     fn skills() -> Skills {
@@ -357,15 +360,16 @@ mod tests {
     }
 
     /// A match between these, in seat order. Returns who won each round.
-    fn fight(names: &[&str], seed: u64, seconds: u32) -> (Vec<Option<usize>>, u64) {
+    fn fight(names: &[&str], maps: &[&str], seed: u64, seconds: u32) -> (Vec<Option<usize>>, u64) {
         let data = crate::data::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data")));
         let config = MatchConfig {
-            seed,
-            mode: Mode::Versus,
-            map: crate::data::MAP.into(),
-            players: names.iter().map(|_| PlayerSetup::new("basic")).collect(),
-            modifiers: Vec::new(),
             wins_needed: Some(10),
+            maps: maps.iter().map(|map| map.to_string()).collect(),
+            ..MatchConfig::new(
+                crate::data::MAP,
+                names.iter().map(|_| PlayerSetup::new("basic")).collect(),
+                seed,
+            )
         };
         let mut sim = Sim::new(&config, &data.unwrap()).unwrap();
         let skills = skills();
@@ -379,9 +383,12 @@ mod tests {
             let inputs: Vec<Input> = rivals
                 .iter_mut()
                 .enumerate()
-                .map(|(player, rival)| rival.next(&view, player))
+                .map(|(player, rival)| rival.next(&sim, &view, player))
                 .collect();
             sim.step(&inputs);
+            if sim.view().round == view.round {
+                assert!(rivals.iter().all(|rival| rival.ground.is_of(&sim)));
+            }
             rounds.extend(sim.events().iter().filter_map(|event| match event.kind {
                 EventKind::RoundOver { winner } => Some(winner),
                 _ => None,
@@ -393,9 +400,15 @@ mod tests {
     #[test]
     fn they_finish_rounds_and_the_same_seed_gives_the_same_match() {
         for names in [&["Easy", "Easy"][..], &["Hard", "Normal", "Easy", "Hard"]] {
-            let (rounds, hash) = fight(names, 3, 90);
+            let (rounds, hash) = fight(names, &[crate::data::MAP], 3, 90);
             assert!(!rounds.is_empty(), "{names:?}");
-            assert_eq!(fight(names, 3, 90), (rounds, hash));
+            assert_eq!(fight(names, &[crate::data::MAP], 3, 90), (rounds, hash));
         }
+    }
+
+    #[test]
+    fn they_find_their_way_when_the_map_changes() {
+        let (rounds, _) = fight(&["Hard", "Hard", "Normal"], &["bridge", "switchback"], 5, 120);
+        assert!(rounds.len() >= 4, "only {rounds:?}");
     }
 }

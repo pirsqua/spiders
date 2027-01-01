@@ -121,7 +121,7 @@ fn garbage_around_somebody_who_comes_back_never_crashes() {
             party.join_through(transport, me(name, 1), data(), Settings::default());
         }
         party.run(ms(500));
-        party.machines[0].game.set_map("test".into());
+        party.machines[0].game.set_maps(vec!["test".into()]);
         party.machines[0].game.start();
         party.run(ms(1500));
         let ticket = party.machines[1].game.ticket().unwrap();

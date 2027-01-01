@@ -169,7 +169,7 @@ fn follow_presses(
             }
             // The light begins on the one that everybody sees.
             Screen::Map(Ahead::Lobby) if matches!(before, Screen::Lobby(_)) => {
-                session.menu.pick_map(&session.picks.map);
+                session.menu.pick_maps(&session.picks.maps);
             }
             _ => {}
         }
@@ -326,7 +326,7 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
         Order::PlayHere | Order::Restart => play_here(session, seats),
         Order::TakeMap => {
             if let Some(map) = session.menu.choices.maps.get(session.menu.map) {
-                session.picks.map = map.id.clone();
+                session.picks.maps.clone_from(&map.maps);
                 keep_picks(session, seats);
             }
             session.menu.back_to_lobby();
@@ -374,7 +374,7 @@ fn play_here(session: &mut Session, seats: &mut Seats) {
             session.menu.note = Some(note);
             return;
         }
-        session.picks.map = map.id.clone();
+        session.picks.maps.clone_from(&map.maps);
         session.picks.modifiers.clone_from(&session.menu.modifiers);
         session.picks.wins_needed = session.menu.wins_needed;
         session.picks.bots = session.menu.bots.clone();

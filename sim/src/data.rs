@@ -246,11 +246,26 @@ pub struct SpawnRules {
     pub first: f32,
     pub every: f32,
     pub most: u8,
+    /// The same three for a match with few or many of them. Feel files from before
+    /// anybody could pick that have neither, and without them their hash stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub few: Option<Pace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub many: Option<Pace>,
     pub pistols: u8,
     pub shotguns: u8,
     pub grenades: u8,
     pub spears: u8,
     pub swords: u8,
+}
+
+/// How quickly weapons appear.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pace {
+    pub first: f32,
+    pub every: f32,
+    pub most: u8,
 }
 
 /// The rules of a match, from `[round]` in the feel file.
@@ -535,6 +550,17 @@ pub enum WeaponKind {
     Grenade,
 }
 
+impl WeaponKind {
+    /// All there are, in the order in which a menu shows them.
+    pub const ALL: [WeaponKind; 5] = [
+        WeaponKind::Pistol,
+        WeaponKind::Shotgun,
+        WeaponKind::Spear,
+        WeaponKind::Grenade,
+        WeaponKind::Blade,
+    ];
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WeaponType {
@@ -805,10 +831,16 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     check_gun(FILE, "pistol", &pistol)?;
     check_gun(FILE, "shotgun", &shotgun)?;
     check_grenade(FILE, &grenade)?;
-    let SpawnRules { first, every, most, pistols, shotguns, grenades, spears, swords } = &spawns;
-    check_range(FILE, "spawns", "first", *first, 0.0, 600.0)?;
-    check_range(FILE, "spawns", "every", *every, 0.1, 600.0)?;
-    check_range(FILE, "spawns", "most", f32::from(*most), 0.0, 20.0)?;
+    let SpawnRules { first, every, most, pistols, shotguns, grenades, spears, swords, .. } =
+        &spawns;
+    let normal = Pace { first: *first, every: *every, most: *most };
+    let paces = [("spawns.few", &spawns.few), ("spawns.many", &spawns.many)];
+    let paces = paces.into_iter().filter_map(|(name, pace)| Some((name, pace.as_ref()?)));
+    for (section, Pace { first, every, most }) in paces.chain([("spawns", &normal)]) {
+        check_range(FILE, section, "first", *first, 0.0, 600.0)?;
+        check_range(FILE, section, "every", *every, 0.1, 600.0)?;
+        check_range(FILE, section, "most", f32::from(*most), 0.0, 20.0)?;
+    }
     let kinds = [*pistols, *shotguns, *grenades, *spears, *swords];
     if *most > 0 && kinds.iter().all(|it| *it == 0) {
         let message = "[spawns] needs pistols, shotguns, grenades, spears or swords above 0";

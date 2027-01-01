@@ -1,9 +1,8 @@
 //! Helpers for the tests: small scenes, simple inputs, and bots.
 #![allow(dead_code)] // every test file uses a different part of this
 
-use sim::{
-    Buttons, EventKind, GameData, Input, MatchConfig, Mode, PlayerSetup, Sim, SpiderView, Vec2,
-};
+use sim::{Buttons, EventKind, GameData, Input, MatchConfig, PlayerSetup, Sim, SpiderView, Vec2};
+use std::path::Path;
 
 const FEEL: &str = include_str!("../fixtures/feel.toml");
 const MAP: &str = include_str!("../fixtures/map.toml");
@@ -37,11 +36,26 @@ pub fn files(map: &str, changes: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The real files, as the game reads them.
+pub fn real_data() -> GameData {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+    let mut files = Vec::new();
+    for folder in ["", "maps/", "modifiers/", "spiders/", "weapons/"] {
+        for entry in std::fs::read_dir(root.join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                let name = path.file_name().unwrap().to_str().unwrap().to_string();
+                files.push((format!("{folder}{name}"), std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    GameData::from_files(&files).unwrap()
+}
+
 pub fn config(map: &str, players: usize, seed: u64) -> MatchConfig {
     let player = PlayerSetup::new("basic");
     let players = vec![player; players];
-    let (mode, map, modifiers) = (Mode::Versus, map.into(), Vec::new());
-    MatchConfig { seed, mode, map, players, modifiers, wins_needed: None }
+    MatchConfig::new(map, players, seed)
 }
 
 /// A match on a map written in the test itself. `spawns` decides how many play.

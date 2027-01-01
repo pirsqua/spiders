@@ -5,7 +5,7 @@
 
 use crate::comfort::{Amount, Comfort};
 use crate::looks::{from_names, read_names};
-use crate::picks::{Picks, read_swords};
+use crate::picks::{Picks, read_maps, read_swords, read_weapons, write_maps, write_weapons};
 use crate::speaker::{LOUDEST, TO_START_WITH};
 use crate::way_back::WayBack;
 use std::path::PathBuf;
@@ -41,13 +41,14 @@ impl Remembered {
         let comfort = Comfort { shake, flashes };
         let mut picks = Picks::default();
         if !value("map").is_empty() {
-            picks.map = value("map").into();
+            picks.maps = read_maps(value("map"));
         }
         // Whoever sat further back last time isn't in the file.
         for (sword, last) in picks.swords.iter_mut().zip(read_swords(value("swords"))) {
             *sword = last;
         }
         picks.wins_needed = value("wins").parse().ok();
+        picks.weapons = read_weapons(value("weapons"));
         picks.bots.skill = clean(value("bots"));
         picks.looks = from_names(&read_names(value("colors")), &read_names(value("heads")));
         let name = name.unwrap_or_else(default_name);
@@ -79,7 +80,7 @@ impl Remembered {
         }
     }
 
-    /// The same for the map, how long a match takes, and everybody's sword and look.
+    /// The same for the map, how long a match takes, the weapons, and everybody's sword and look.
     pub fn keep_picks(&mut self, picks: &Picks) {
         if self.picks != *picks {
             self.picks = picks.clone();
@@ -102,14 +103,15 @@ impl Remembered {
     fn write(&self) {
         let Remembered { path, name, address, volume, comfort, picks, way_back } = self;
         let [shake, flashes] = [comfort.shake, comfort.flashes].map(Amount::name);
-        let Picks { map, swords, wins_needed, bots, .. } = picks;
+        let Picks { maps, swords, wins_needed, weapons, bots, .. } = picks;
+        let (map, weapons) = (write_maps(maps), write_weapons(weapons));
         let skill = &bots.skill;
         let wins = wins_needed.map_or(String::new(), |wins| wins.to_string());
         let [swords, colors, heads] =
             [swords, &picks.colors(), &picks.heads()].map(|names| names.join(","));
         let text = format!(
             "name={name}\naddress={address}\nvolume={volume}\nmap={map}\nswords={swords}\n\
-             colors={colors}\nheads={heads}\nwins={wins}\nbots={skill}\nshake={shake}\n\
+             colors={colors}\nheads={heads}\nwins={wins}\nweapons={weapons}\nbots={skill}\nshake={shake}\n\
              flashes={flashes}\n"
         );
         let back = way_back.as_ref().map_or(String::new(), |way| format!("back={way}\n"));
@@ -174,8 +176,10 @@ mod tests {
         let swords = read_swords("long,long,short,regular");
         let names = |text| read_names(text);
         let looks = from_names(&names("violet,,mint,"), &names(",skull,,"));
-        let map = "switchback".into();
-        let picks = Picks { map, swords, looks, wins_needed: Some(3), ..Picks::default() };
+        let maps = vec!["switchback".into()];
+        let weapons = read_weapons("few,-pistol,-sword");
+        let picks =
+            Picks { maps, swords, looks, wins_needed: Some(3), weapons, ..Picks::default() };
         first.keep_picks(&picks);
         let next = Remembered::read(path.clone());
         assert_eq!((next.picks, next.volume), (picks, 0));

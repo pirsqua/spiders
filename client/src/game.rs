@@ -164,7 +164,7 @@ impl Game {
         for (player, bot) in self.bots.iter_mut().enumerate() {
             if let Some(bot) = bot {
                 inputs.resize(inputs.len().max(player + 1), Input::default());
-                inputs[player] = bot.next(&self.now, player);
+                inputs[player] = bot.next(&self.sim, &self.now, player);
             }
         }
         self.tail.add(&self.sim, &inputs);

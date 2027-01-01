@@ -82,6 +82,8 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
     };
     add("paused", json!(table.is_paused()));
     add("seed", json!(sim.config().seed));
+    add("map", json!(sim.map_file()));
+    add("weapons", json!(sim.config().weapons));
     let modifiers = sim.config().modifiers.iter();
     let modifiers = modifiers.map(|it| (it.modifier.clone(), json!(level_name(it.level))));
     add("modifiers", Value::Object(modifiers.collect()));

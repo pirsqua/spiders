@@ -348,7 +348,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                     (Item::OneMore, Some(players)) => format!("New match for {players}"),
                     (Item::PickMap, _) => match online.map(Online::now) {
                         Some(Now::Lobby(lobby)) => {
-                            format!("{}, {}", map_name(menu, &lobby.map), first_to(menu.wins()))
+                            format!("{}, {}", map_name(menu, &lobby.maps), first_to(menu.wins()))
                         }
                         _ => "Map".into(),
                     },
@@ -557,6 +557,9 @@ fn row_of_colors(looks: &Looks, player: usize) -> Motif {
 /// How many maps fit next to each other.
 const MAPS_SHOWN: usize = 3;
 
+/// How many of them the card for all maps shows.
+const MOST_IN_A_PICTURE: usize = 3;
+
 /// The picked one and the ones around it.
 fn maps(menu: &Menu, players: usize) -> Vec<Card> {
     let all = &menu.choices.maps;
@@ -636,9 +639,9 @@ fn free(name: &str) -> Place {
 }
 
 /// What people call this map.
-fn map_name<'a>(menu: &'a Menu, id: &'a str) -> &'a str {
-    let map = menu.choices.map_number(id).and_then(|number| menu.choices.maps.get(number));
-    map.map_or(id, |map| &map.name)
+fn map_name<'a>(menu: &'a Menu, maps: &'a [String]) -> &'a str {
+    let map = menu.choices.map_number(maps).and_then(|number| menu.choices.maps.get(number));
+    map.map_or(maps.first().map_or("", String::as_str), |map| &map.name)
 }
 
 /// How long a match takes, in the words that people use for it.
@@ -711,7 +714,7 @@ fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online, seats: &Seats, menu: 
         }
         How::Join(_) => {
             let opener = entries.first().map_or("The opener", |entry| &entry.name);
-            let map = map_name(menu, &lobby.map);
+            let map = map_name(menu, &lobby.maps);
             let wins = first_to(lobby.wins_needed.unwrap_or(menu.choices.usual_wins));
             rows.push(line(format!("{opener} starts the match on {map}, {wins}"), READ, WORDS));
             rows.extend(with_modifiers(menu, &lobby.modifiers));
@@ -1111,7 +1114,8 @@ fn readable(ink: Ink) -> Color {
 /// is bigger.
 fn spawn_maps(panel: &mut ChildSpawnerCommands, cards: &[Card]) {
     const PICTURE: Vec2 = Vec2::new(286.0, 163.0);
-    let biggest = cards.iter().map(|card| card.map.sketch.size()).fold(Vec2::ONE, Vec2::max);
+    let sketches = cards.iter().flat_map(|card| &card.map.sketches);
+    let biggest = sketches.map(|sketch| sketch.size()).fold(Vec2::ONE, Vec2::max);
     let scale = (PICTURE / biggest).min_element();
     panel.spawn(in_a_row(10.0)).with_children(|row| {
         for card in cards {
@@ -1140,14 +1144,23 @@ fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: 
             ..default()
         };
         slab.spawn(column).with_children(|column| {
-            let sketch = &card.map.sketch;
-            let around = sketch.size() * scale;
-            let room =
-                Node { height: px(picture.y), margin: on_slab(-15.0).margin, ..in_a_row(0.0) };
+            // The card for all maps has each of them, smaller and below each other.
+            let shown = &card.map.sketches[..card.map.sketches.len().min(MOST_IN_A_PICTURE)];
+            let scale = scale / (shown.len() as f32).max(1.0);
+            let room = Node {
+                height: px(picture.y),
+                margin: on_slab(-15.0).margin,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            };
             column.spawn(room).with_children(|room| {
-                let motif = Motif::Map(sketch.clone());
-                let shown = ImageNode { color: loud, ..default() };
-                room.spawn((Painted::new(motif, around.x, around.y), shown));
+                for sketch in shown {
+                    let (motif, around) = (Motif::Map(sketch.clone()), sketch.size() * scale);
+                    let shown = ImageNode { color: loud, ..default() };
+                    room.spawn((Painted::new(motif, around.x, around.y), shown));
+                }
             });
             let wide = size.x - 90.0;
             let name = match card.works {
@@ -1333,7 +1346,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 8 + 3 + 4 + 15 + 2 + 5 + 6 + 6 + 40 + 8 + 2 + 1 + 1 + 1 + 4 + 3 + 2);
+        assert_eq!(items, 8 + 3 + 4 + 15 + 2 + 6 + 6 + 6 + 40 + 8 + 2 + 1 + 1 + 1 + 4 + 3 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of
@@ -1373,8 +1386,14 @@ mod tests {
         };
         let machines = NAMES.iter().enumerate().map(machine).collect();
         let modifiers = all_strong();
-        let everyone =
-            net::Lobby { machines, map: "bridge".into(), modifiers, wins_needed: Some(10), you: 1 };
+        let everyone = net::Lobby {
+            machines,
+            maps: vec!["bridge".into(), "switchback".into()],
+            modifiers,
+            wins_needed: Some(10),
+            weapons: Default::default(),
+            you: 1,
+        };
         let choices = Choices::new(&DataFolder::find().unwrap().read().unwrap());
         let places = places_in_lobby(&everyone, &seats(4, 0), &choices, Goal::Open);
         assert_eq!(places.iter().filter(|place| place.picking.is_some()).count(), 1);

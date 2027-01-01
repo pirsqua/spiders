@@ -19,7 +19,7 @@ use harness::data;
 use harness::looks::BOT_HEAD;
 use harness::rivals::{Rival, Skills};
 use sim::{AIM_STEPS, About, Buttons, EventKind, FRAMES_PER_SECOND, GameData, Input, ItemKind};
-use sim::{MatchConfig, Mode, Origin, PlayerSetup, Recorder, Sim, Vec2, View};
+use sim::{MatchConfig, Often, Origin, PlayerSetup, Recorder, Sim, Vec2, View, WeaponPicks};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -112,9 +112,9 @@ impl Mind {
         }
     }
 
-    fn next(&mut self, view: &View, player: usize) -> Input {
+    fn next(&mut self, sim: &Sim, view: &View, player: usize) -> Input {
         match self {
-            Mind::Rival(rival) => rival.next(view, player),
+            Mind::Rival(rival) => rival.next(sim, view, player),
             Mind::Beginner(beginner) => beginner.next(view, player),
             Mind::Still => Input { aim: AIM_STEPS / 4, ..Input::default() },
         }
@@ -143,7 +143,7 @@ struct Notes {
 fn round(
     data: &GameData,
     skills: &Skills,
-    map: &str,
+    (map, weapons): (&str, &WeaponPicks),
     names: &[&str],
     seed: u64,
     all: &mut [Notes],
@@ -153,12 +153,13 @@ fn round(
     let swords = ["basic", "long", "short"];
     let sword = |seat: usize| swords[(seed as usize / count + seat * (seed as usize % 3)) % 3];
     let config = MatchConfig {
-        seed,
-        mode: Mode::Versus,
-        map: map.into(),
-        players: (0..count).map(|seat| PlayerSetup::new(sword(seat))).collect(),
-        modifiers: Vec::new(),
         wins_needed: Some(1),
+        weapons: weapons.clone(),
+        ..MatchConfig::new(
+            map,
+            (0..count).map(|seat| PlayerSetup::new(sword(seat))).collect(),
+            seed,
+        )
     };
     let mut sim = Sim::new(&config, data).expect("a match that can't start");
     let mind = |seat| Mind::new(names[who(seat)], skills, &sim, seed * 10 + seat as u64);
@@ -167,7 +168,7 @@ fn round(
     for frame in 0..LONGEST * FRAMES_PER_SECOND {
         let view = sim.view();
         let inputs: Vec<Input> =
-            minds.iter_mut().enumerate().map(|(seat, mind)| mind.next(&view, seat)).collect();
+            minds.iter_mut().enumerate().map(|(seat, mind)| mind.next(&sim, &view, seat)).collect();
         sim.step(&inputs);
         let view = sim.view();
         for (seat, spider) in view.spiders.iter().enumerate().filter(|(_, it)| !it.limp) {
@@ -222,14 +223,7 @@ fn record(data: &GameData, skills: &Skills, map: &str, names: &[&str], seed: u64
         }
         setup
     };
-    let config = MatchConfig {
-        seed,
-        mode: Mode::Versus,
-        map: map.into(),
-        players: names.iter().map(setup).collect(),
-        modifiers: Vec::new(),
-        wins_needed: None,
-    };
+    let config = MatchConfig::new(map, names.iter().map(setup).collect(), seed);
     let mut sim = Sim::new(&config, data).expect("a match that can't start");
     let about = About {
         origin: Origin::here(),
@@ -245,7 +239,7 @@ fn record(data: &GameData, skills: &Skills, map: &str, names: &[&str], seed: u64
     while sim.frame() < 15 * 60 * FRAMES_PER_SECOND && !recorder.is_finished() {
         let view = sim.view();
         let inputs: Vec<Input> =
-            minds.iter_mut().enumerate().map(|(seat, mind)| mind.next(&view, seat)).collect();
+            minds.iter_mut().enumerate().map(|(seat, mind)| mind.next(&sim, &view, seat)).collect();
         sim.step(&inputs);
         recorder.add(&inputs, sim.hash());
         let seconds = sim.frame() as f32 / FRAMES_PER_SECOND as f32;
@@ -285,7 +279,13 @@ fn record(data: &GameData, skills: &Skills, map: &str, names: &[&str], seed: u64
 }
 
 /// Plays so many rounds on all cores.
-fn play(data: &GameData, skills: &Skills, map: &str, names: &[&str], rounds: u64) -> Vec<Notes> {
+fn play(
+    data: &GameData,
+    skills: &Skills,
+    place: (&str, &WeaponPicks),
+    names: &[&str],
+    rounds: u64,
+) -> Vec<Notes> {
     let (next, cores) =
         (AtomicU64::new(0), std::thread::available_parallelism().map_or(4, usize::from));
     let work = || {
@@ -295,7 +295,7 @@ fn play(data: &GameData, skills: &Skills, map: &str, names: &[&str], rounds: u64
             if seed >= rounds {
                 return all;
             }
-            round(data, skills, map, names, seed + 1, &mut all);
+            round(data, skills, place, names, seed + 1, &mut all);
         }
     };
     let mut total = vec![Notes::default(); names.len()];
@@ -340,6 +340,14 @@ fn main() {
         skills.and_then(|text| Skills::read(&text)).unwrap_or_else(|error| panic!("{error}"));
     let rounds = option("rounds").map_or(100, |text| text.parse().expect("a number"));
     let (map, known) = (option("map").unwrap_or(data::MAP), skills.names());
+    let often = match option("weapons").unwrap_or("normal") {
+        "never" => Often::Never,
+        "few" => Often::Few,
+        "normal" => Often::Normal,
+        "many" => Often::Many,
+        other => panic!("weapons is never, few, normal or many, not {other}"),
+    };
+    let weapons = WeaponPicks { often, off: Vec::new() };
     let mut pairs: Vec<Vec<&str>> = Vec::new();
     if let Some(names) = option("only") {
         pairs.push(names.split(',').collect());
@@ -357,7 +365,7 @@ fn main() {
         return;
     }
     for names in &pairs {
-        let mut all = play(&data, &skills, map, names, rounds);
+        let mut all = play(&data, &skills, (map, &weapons), names, rounds);
         let seconds = &mut all[0].seconds;
         let long = [0.5, 0.9, 0.999].map(|share| at(seconds, share).unwrap_or(0.0));
         println!(

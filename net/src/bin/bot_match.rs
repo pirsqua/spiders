@@ -14,7 +14,7 @@
 mod sim_tests;
 
 use net::{EndReason, Me, OnlineGame, Session, Settings, Stage, Table, UdpTransport};
-use sim::{Input, Mode, PlayerSetup};
+use sim::{Input, Mode, PlayerSetup, WeaponPicks};
 use sim_tests::Bot;
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -71,8 +71,9 @@ fn run(arguments: &[String]) -> Result<(), String> {
             let transport = bind(address)?;
             let address = transport.local_address().map_err(|error| error.to_string())?;
             println!("open at {address}");
-            let (mode, map, modifiers) = (Mode::Versus, "first".into(), Vec::new());
-            let table = Table { seed: 1, mode, map, modifiers, wins_needed: None, seats: 8 };
+            let (mode, maps, modifiers) = (Mode::Versus, vec!["first".into()], Vec::new());
+            let (wins_needed, weapons) = (None, WeaponPicks::default());
+            let table = Table { seed: 1, mode, maps, modifiers, wins_needed, weapons, seats: 8 };
             OnlineGame::open(Box::new(transport), data, me, table, settings)
         }
         "join" => {

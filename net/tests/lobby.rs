@@ -5,7 +5,9 @@ mod common;
 use common::{BAD, GOOD, Party, address, data, holding, me, me_with, ms, sim_tests, sword_data};
 use net::packet::{LobbyMessage, MatchPlan, Packet};
 use net::{Conditions, FakeTransport, Me, OnlineGame, Settings, Stage, Transport};
-use sim::{GameData, Input, Level, Look, ModifierPick, PlayerSetup};
+use sim::{
+    GameData, Input, Level, Look, ModifierPick, Often, PlayerSetup, WeaponKind, WeaponPicks,
+};
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -74,13 +76,13 @@ fn seen_by(party: &Party, machine: usize) -> (String, Vec<String>) {
         panic!("{machine} isn't in the lobby");
     };
     let players = lobby.machines.iter().flat_map(|it| &it.players);
-    (lobby.map, players.map(|it| it.spider.clone()).collect())
+    (lobby.maps[0].clone(), players.map(|it| it.spider.clone()).collect())
 }
 
 /// What this machine plays with.
 fn played_by(party: &Party, machine: usize) -> (String, Vec<String>) {
     let config = party.machines[machine].session().sim().config();
-    (config.map.clone(), config.players.iter().map(|it| it.spider.clone()).collect())
+    (config.maps[0].clone(), config.players.iter().map(|it| it.spider.clone()).collect())
 }
 
 fn picks(map: &str, spiders: &[&str]) -> (String, Vec<String>) {
@@ -102,9 +104,9 @@ fn everyone_sees_what_the_others_pick() {
         party.run(ms(30));
     }
     party.machines[0].game.set_players(holding(&["short"]));
-    party.machines[0].game.set_map("bridge".into());
+    party.machines[0].game.set_maps(vec!["bridge".into()]);
     // The map belongs to the one who opened the match.
-    party.machines[1].game.set_map("first".into());
+    party.machines[1].game.set_maps(vec!["first".into()]);
     party.run(Duration::from_secs(2));
     // Someone who comes late sees it as well.
     party.join(me_with("Late", &["long"]), sword_data(), Settings::default());
@@ -173,6 +175,31 @@ fn everyone_plays_to_the_same_number_of_wins() {
     assert!(party.assert_in_sync(&[0, 1, 2]) > 60);
 }
 
+/// The same for the maps that take turns and the weapons that appear.
+#[test]
+fn everyone_gets_the_same_maps_and_weapons() {
+    let mut party = picking(BAD, 5, &[&["basic"], &["long"], &["short"]]);
+    let both = vec!["bridge".to_string(), "switchback".into()];
+    let few = WeaponPicks { often: Often::Few, off: vec![WeaponKind::Pistol, WeaponKind::Blade] };
+    party.machines[0].game.set_maps(both.clone());
+    party.machines[0].game.set_weapons(few.clone());
+    party.machines[1].game.set_maps(vec!["first".into()]);
+    party.machines[1].game.set_weapons(WeaponPicks::default());
+    party.run(Duration::from_secs(2));
+    for machine in &party.machines {
+        let Stage::Lobby(lobby) = machine.game.stage() else { panic!("not in the lobby") };
+        assert_eq!((&lobby.maps, &lobby.weapons), (&both, &few));
+    }
+    party.machines[0].game.start();
+    party.machines[0].game.set_weapons(WeaponPicks::default());
+    party.run(Duration::from_secs(6));
+    for machine in &party.machines {
+        let config = machine.session().sim().config();
+        assert_eq!((&config.maps, &config.weapons), (&both, &few));
+    }
+    assert!(party.assert_in_sync(&[0, 1, 2]) > 60);
+}
+
 /// The opener's word counts, whatever is still on its way.
 #[test]
 fn a_change_at_the_last_moment_is_the_same_for_everyone() {
@@ -185,11 +212,11 @@ fn a_change_at_the_last_moment_is_the_same_for_everyone() {
         party.run(ms(seed * 20));
         party.machines[2].game.set_players(holding(&["short"]));
         party.machines[0].game.set_players(holding(&["short"]));
-        party.machines[0].game.set_map("bridge".into());
+        party.machines[0].game.set_maps(vec!["bridge".into()]);
         party.machines[0].game.start();
         // Too late, for all of them.
         party.machines[0].game.set_players(holding(&["long"]));
-        party.machines[0].game.set_map("first".into());
+        party.machines[0].game.set_maps(vec!["first".into()]);
         party.run(ms(20));
         party.machines[1].game.set_players(holding(&["short"]));
         party.run(Duration::from_secs(4));
@@ -447,7 +474,7 @@ fn a_different_setup_is_refused() {
 fn a_map_that_does_not_exist_is_an_error() {
     let mut party = Party::new(1, GOOD);
     let transport = Box::new(party.network.connect(address(0)));
-    let table = net::Table { map: "nowhere".into(), ..common::table(4) };
+    let table = net::Table { maps: vec!["nowhere".into()], ..common::table(4) };
     let game = OnlineGame::open(transport, data(), me("Opener", 1), table, Settings::default());
     party.machines.push(common::Machine::new(game, 0, 1));
     party.machines[0].game.start();

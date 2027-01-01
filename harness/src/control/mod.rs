@@ -250,10 +250,11 @@ impl Control {
         let config = MatchConfig {
             seed: start.seed,
             mode: Mode::Versus,
-            map: start.map.clone(),
+            maps: start.maps.clone(),
             players,
             modifiers: start.modifiers.clone(),
             wins_needed: start.wins_needed,
+            weapons: start.weapons.clone(),
         };
         let mut seats = vec![Seat::Held(command::still()); start.players];
         for number in &start.bots {

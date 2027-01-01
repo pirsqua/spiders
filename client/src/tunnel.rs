@@ -139,14 +139,13 @@ mod tests {
     use super::*;
     use crate::files::DataFolder;
     use crate::scenery::scenery;
-    use sim::{MatchConfig, Mode, PlayerSetup, Sim};
+    use sim::{MatchConfig, PlayerSetup, Sim};
 
     #[test]
     fn a_tunnel_is_open_space_with_rock_on_both_sides_and_light() {
         let data = DataFolder::find().unwrap().read().unwrap();
         let players = vec![PlayerSetup::new("basic"); 2];
-        let (mode, map, modifiers) = (Mode::Versus, "switchback".into(), Vec::new());
-        let config = MatchConfig { seed: 1, mode, map, players, modifiers, wins_needed: None };
+        let config = MatchConfig::new("switchback", players, 1);
         let sim = Sim::new(&config, &data).unwrap();
         let walls = Walls::new(&sim.solids(), sim.room());
         let tunnels = Tunnels::new(&sim.map().tunnels, &walls);

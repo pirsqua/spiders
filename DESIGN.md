@@ -145,9 +145,11 @@ Sim::resume(&MatchConfig, &GameData, &Standing)    // goes on from there, for wh
 Recorder, Replay, Playback    // section 8
 ```
 
-`MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the map, how many rounds win, the modifiers and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice. When everybody else has left, nobody wins the round, because a lost connection isn't a knockout.
+`MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the maps, how many rounds win, which weapons appear, the modifiers and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice. When everybody else has left, nobody wins the round, because a lost connection isn't a knockout.
 
-A round begins with a new map, new spiders and new weapons. So what a match hands over to its next round is tiny: the frame, the number of rounds, the score and the random numbers, in `sim/src/standing.rs`. `sim/tests/coming_back.rs` lets somebody in between any two rounds and compares every frame after that.
+**Maps take turns** when there's more than one in the setup (`sim/src/map_order.rs`). Each round is on another one, and none comes again before all of them had their turn. The state holds the order, and its own random numbers shuffle it, so rollback, replays and every computer agree. Nobody knows the next map before the round begins, also not the client: it asks for `sim.map()`, `room()` and `solids()` again in every picture. A match on one map doesn't touch the random numbers for this, and plays and hashes as before.
+
+A round begins with an untouched map, new spiders and new weapons. So what a match hands over to its next round is tiny: the frame, the number of rounds, the score, which maps are next and the random numbers, in `sim/src/standing.rs`. `sim/tests/coming_back.rs` lets somebody in between any two rounds and compares every frame after that.
 
 Internally there are three parts. **State** is copied and hashed. **Scratch** is Rapier's memory, which can be thrown away at any time. **Rules** are the data files, which don't change during a round.
 
@@ -195,6 +197,7 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 ### The pistol, and weapons that appear
 
 - **Weapons appear around the map** during a fight: the first after `[spawns] first` seconds, then one every `every` seconds, 2.5 m above a random place where spiders start, while fewer than `most` lie around. `pistols`, `shotguns`, `grenades`, `spears` and `swords` say how often each kind comes. A sword that appears is a copy of one that somebody in the match began with.
+- **People can pick that** for a match (`sim/src/appearing.rs`): every kind can be off, and there can be none, few, as usual, or many. What few and many mean is in `[spawns.few]` and `[spawns.many]`. Without any weapons it's a fight with swords only, and then those don't wear out, or a round might never end.
 - **The pistol** (`[pistol]` in the feel file, the same for everybody) is held, turned, thrown and grabbed like a sword, but never cuts and touches nothing but the map. The attack button shoots where it points, at most every `wait` seconds, `shots` times, and then it's gone. Each shot throws the shooter back at `kick`.
 - **A shot** (`sim/src/weapons/gun.rs`) is a point that flies straight at `speed` for up to `range` meters. It knocks out everybody in its way, bounces off walls `bounces` times, and off a held sword always. From then on it belongs to that sword's spider, so it can hit whoever shot it. It never hurts the spider it belongs to.
 - **Not measured:** no clip showed a SpiderHeck pistol firing. Its speed, kick and wait are guesses from the shotgun's numbers and from a guide that calls its shot slow (`spiders/notes/weapons` in the project files).
@@ -489,9 +492,9 @@ The crate `net` does all of this, and the client uses it (section 10). Three cop
 
 ### Starting a match
 
-One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the map, how many rounds win, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one directly.
+One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the maps, how many rounds win, the weapons, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one directly.
 
-Until the start, everybody can still pick another sword, color or head, and the opener another map, other modifiers and another number of rounds. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
+Until the start, everybody can still pick another sword, color or head, and the opener another map or all of them, other weapons, other modifiers and another number of rounds. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
 
 Before the first frame, everyone sends everyone these five things: build version, data hash, match setup, the result of a short trial match, and who they've heard so far. That finds:
 
@@ -549,7 +552,7 @@ Two, three and eight machines and a couch with two friends online stay in sync a
 
 Whoever dropped out is in the same match again when the next round begins, with their seat, their look and their wins. That works after a lost connection and after the game was closed, for several at once and as often as it takes. Joining in the middle of a round isn't something GGRS does.
 
-**Almost nothing has to be handed over.** A round begins with a new map, new spiders and new weapons, so `Standing` (section 4) is all there is, in one packet. Nobody sends a snapshot.
+**Almost nothing has to be handed over.** A round begins with an untouched map, new spiders and new weapons, so `Standing` (section 4) is all there is, in one packet. It also says which map is next, so somebody can come back in the same moment in which the map changes. All tests for coming back play on three maps that take turns. Nobody sends a snapshot.
 
 **A match has legs.** GGRS can't let anybody in, so a new session begins whenever somebody is back. It starts in the frame before the round, and the others play the few frames since then again, like after any wrong guess. Our own logs of inputs go on with the same frame numbers. Players who are missing keep pressing "has left" in the new session. Every packet says which leg it's from, so late news about somebody who was gone doesn't throw them out again.
 
@@ -618,7 +621,7 @@ end        number of frames, and who won
 - **A changed byte is caught**, wherever it is, because the hashes of its part don't fit anymore. An input that was changed together with these hashes is caught when it's played, by the hash of the state.
 - **Files get sent around**, so a broken one, or one that was made to do harm, has to give a sentence and never a crash. At most 64 MB, 4 hours and 256 players get read, and nothing is reserved because a file claims to be big. Tests change every byte, cut off the file everywhere, and put nonsense into parts with the right hashes.
 - **Inputs are small.** For each frame there's one byte per player that says which of their eight input bytes are new, and then those. Frames in which nobody changes anything are only counted. Five minutes with four bots take about 200 KB. If all four turn both sticks in every frame, it's 480 KB.
-- **Older formats** still open, as long as their rules still work. Format 4 is today's, format 3 is from before anybody could pick how many rounds win, format 2 from before there were colors and heads to pick, and format 1 from before there were modifiers. `parts.rs` knows how their match setup looked.
+- **Older formats** still open, as long as their rules still work. Format 5 is today's, format 4 is from before maps took turns and anybody could pick the weapons, format 3 from before anybody could pick how many rounds win, format 2 from before there were colors and heads to pick, and format 1 from before there were modifiers. `parts.rs` knows how their match setup looked.
 - **What isn't in it:** network addresses. What is: the players' names and the data files. The menu says so where people pick the files.
 
 ### Playing it
@@ -656,7 +659,7 @@ One command in JSON per line goes in, and one line with the answer comes out. Th
 
 | Command | Does |
 |---|---|
-| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"colors":["violet","mint"],"heads":["skull"],"modifiers":{"dust":"strong"},"wins_needed":3,"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword, the colors and heads of the seats, no modifiers, and the rounds to win and all other values from the files |
+| `{"do":"start","players":4,"seed":7,"bots":[0,1],"map":"switchback","swords":["short","long"],"colors":["violet","mint"],"heads":["skull"],"modifiers":{"dust":"strong"},"weapons":{"often":"few","off":["pistol"]},"wins_needed":3,"feel":{"web":{"pull":60}}}` | Begins a match. Everything but `do` can be left out: 2 players, seed 1, no bots, the bridge, the regular sword, the colors and heads of the seats, no modifiers, and the rounds to win, the weapons and all other values from the files. `"map":["bridge","switchback"]` changes the map each round, and `often` is never, few, normal or many |
 | `{"do":"step","frames":10}` | Plays exactly that many frames, 1 if it doesn't say |
 | `{"do":"step","until":"knocked_out","frames":3600}` | Plays until something happens, but not longer than this. With `"player":2` it has to happen to that player. `event` in the answer says what it was, or `null` |
 | `{"do":"input","player":0,"input":{"move":[1,0],"aim":[0,1],"web":[1,1],"hold":["jump","web","use"]}}` | Holds this until the next one. What's left out is at rest |
@@ -729,6 +732,7 @@ On one screen, bots can take any seat that no person has, up to four spiders in 
 - **A late friend takes a bot's seat** with Start or Enter, in the middle of the fight, and gets their own head in the same color. Then there's one bot less from that match on. A or Space only shows a hint, because a stray press mustn't end a bot's fight.
 - **To the sim they're people.** A bot gives the same eight bytes of input in every frame, so the match, its hash and its replay don't know the difference. `Game::one_frame` asks them, once for every frame of the match and not for every picture, so a match goes the same way on every screen.
 - **They don't cheat.** They press the same buttons with the same limits, see the others as they were a moment ago, and aim with a thumb that's a bit off. How much of that is in `data/bots.toml`, and saving the file changes the bots in the running match. The code is in `harness/src/rivals`.
+- **Every map is new to them** when a round begins on another one, so they look at it again (`Ground::is_of`).
 - **How they move** comes from clips of SpiderHeck: a web is held for about half a second, then they run or fly on for a moment and look for the next one. `legs.rs` goes around to where the other sword isn't, above, or away for a moment, and finds the way through walls and tunnels (`ground.rs`).
 - **How they fight** is about where the swords point, because whoever flies into a blade is out, also when it stands still. Somebody who points at a bot is guarded: it stays out of reach and bats the sword aside. Once that points elsewhere it's an opening, and the bot goes straight in (`sword.rs`). A careful one also reckons half a second ahead what each web, jump and step would lead to, and who would hit whom first (`ahead.rs`).
 - **Reaction, aim and hesitating** decide how strong one is. The other numbers in the file are more about its style, and changing them moved the result by less than 3 rounds in 100.
@@ -772,7 +776,7 @@ How it behaves, and why:
 - **Whoever joins gets a place with a big head** in their color, and all four places stand side by side. A free one says what to press. In the lobby it's the same picture with everyone's name.
 - **Everybody picks at the same time**, each with their own stick or arrows, on their own place: a head, a color or a sword with left and right, and up and down go from one to the next. The light begins on the sword, because that one changes the fight. It's drawn in its color and as long as it is next to the others. So on this screen no stick moves the light, and A always means "go on".
 - **It's the same before an online match**, so nobody has to do all of it in the lobby.
-- **The map is a screen of its own** after that, because it's for all of them, and anybody may pick it. The drawings all have the same scale, so a small map looks small. For 0.4 seconds nothing there begins a match, because two people often say "go on" at once.
+- **The map is a screen of its own** after that, because it's for all of them, and anybody may pick it. The drawings all have the same scale, so a small map looks small. The last one is "All maps", and with that every round is on another one. It's remembered as `all`, so a map that's added later takes part by itself. `client --map all` picks it too. For 0.4 seconds nothing there begins a match, because two people often say "go on" at once.
 - **How long a match takes** is right below the maps: 1 to 10 won rounds, 7 if nobody says anything else. Left and right change it, for everybody, and whoever opened an online match does it in the same place. The game remembers it for the next evening, like the map. Ten is the most because the marks that count wins still fit next to each other then, for four players on any screen.
 - **Modifiers have a screen of their own**, one button below the maps and one in the lobby of whoever opened the match. Each has its name, what it does, and off, on and strong next to each other, which left and right change. Whoever plays here may turn them, and that counts at once.
 - **Shake and flashes** are one button below the volume, in the menu, in a pause and while an online match goes on. Each can be full, less or off, and that's only for this screen (see "Less shaking, less flashes" below). The game remembers it.
@@ -978,7 +982,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 - **Movement:** crawling, jumping and swinging as they are, plus the charged leap. For the leap you hold attack and the blade shrinks, then let go and it snaps out and launches you.
 - **Weapons:** the blade, a spear, a piercing pistol, a shotgun and a grenade. Everyone starts with a blade.
 - **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. A grenade sticks to a blade, and blasts set off other explosives.
-- **Maps:** the one we have, a pit with bounce pads, a room of loose crates, platforms hanging on chains, and one without gravity. Each round picks another one, with no repeats until all were played. Webs stick to things that move.
+- **Maps:** the one we have, a pit with bounce pads, a room of loose crates, platforms hanging on chains, and one without gravity. Each round picks another one, with no repeats until all were played: that's built, as "All maps". Webs stick to things that move.
 - **Colors:** you choose yours. That's in, and heads as well (section 10).
 
 ### Right after it

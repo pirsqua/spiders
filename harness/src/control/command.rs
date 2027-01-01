@@ -6,7 +6,7 @@ use super::pad::{Pad, PadButton};
 use crate::data::MAP;
 use crate::looks;
 use serde_json::{Map, Value};
-use sim::{AIM_STEPS, Buttons, Input, Level, MOST_WINS, ModifierPick, Vec2};
+use sim::{AIM_STEPS, Buttons, Input, Level, MOST_WINS, ModifierPick, Vec2, WeaponPicks};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
@@ -68,7 +68,8 @@ pub enum Command {
 pub struct Start {
     pub players: usize,
     pub seed: u64,
-    pub map: String,
+    /// More than one means another one each round.
+    pub maps: Vec<String>,
     /// The seats that bots get.
     pub bots: Vec<usize>,
     /// Other values than in the feel file, for this match only.
@@ -84,6 +85,8 @@ pub struct Start {
     pub modifiers: Vec<ModifierPick>,
     /// Rounds that win the match, if it isn't the number in the feel file.
     pub wins_needed: Option<u32>,
+    /// Which weapons appear, and how often.
+    pub weapons: WeaponPicks,
 }
 
 /// Something to wait for.
@@ -144,7 +147,7 @@ pub fn read(line: &str) -> Result<Command, String> {
 fn read_start(fields: &mut Fields) -> Result<Start, String> {
     let players = fields.whole("players", 1..=MOST_PLAYERS, Some(2))? as usize;
     let seed = fields.whole("seed", 0..=u64::MAX, Some(1))?;
-    let map = if fields.has("map") { fields.text("map")? } else { MAP.into() };
+    let maps = read_maps(fields)?;
     let mut bots = Vec::new();
     for number in fields.list("bots")? {
         let number = number.as_u64().filter(|number| *number < players as u64);
@@ -191,7 +194,47 @@ fn read_start(fields: &mut Fields) -> Result<Start, String> {
     if fields.has("wins_needed") {
         wins_needed = Some(fields.whole("wins_needed", 1..=u64::from(MOST_WINS), None)? as u32);
     }
-    Ok(Start { players, seed, map, bots, feel, swords, colors, heads, modifiers, wins_needed })
+    let weapons = read_weapons(fields)?;
+    Ok(Start {
+        players,
+        seed,
+        maps,
+        bots,
+        feel,
+        swords,
+        colors,
+        heads,
+        modifiers,
+        wins_needed,
+        weapons,
+    })
+}
+
+/// "bridge" for all rounds, or `["bridge", "switchback"]` for another one each round.
+fn read_maps(fields: &mut Fields) -> Result<Vec<String>, String> {
+    let help = "\"map\" has to be the name of a map, or a list of them";
+    match fields.take("map") {
+        None => Ok(vec![MAP.into()]),
+        Some(Value::String(map)) => Ok(vec![map]),
+        Some(maps) => serde_json::from_value(maps).map_err(|_| help.to_string()),
+    }
+}
+
+/// `{"often": "few", "off": ["pistol"]}`. Both can be left out.
+fn read_weapons(fields: &mut Fields) -> Result<WeaponPicks, String> {
+    let mut weapons = WeaponPicks::default();
+    let Some(value) = fields.take("weapons") else { return Ok(weapons) };
+    let mut fields = Fields::of(value, "\"weapons\"")?;
+    if let Some(often) = fields.take("often") {
+        let help = "\"often\" has to be never, few, normal or many";
+        weapons.often = serde_json::from_value(often).map_err(|_| help.to_string())?;
+    }
+    if let Some(off) = fields.take("off") {
+        let help = "\"off\" has to be a list with pistol, shotgun, spear, grenade or blade";
+        weapons.off = serde_json::from_value(off).map_err(|_| help.to_string())?;
+    }
+    fields.finish()?;
+    Ok(weapons)
 }
 
 /// A list with a name for every seat, or for the first few of them.
@@ -387,7 +430,7 @@ mod tests {
         let start = Start {
             players: 2,
             seed: 1,
-            map: MAP.into(),
+            maps: vec![MAP.into()],
             bots: vec![],
             feel: Vec::new(),
             swords: Vec::new(),
@@ -395,6 +438,7 @@ mod tests {
             heads: vec![],
             modifiers: Vec::new(),
             wins_needed: None,
+            weapons: WeaponPicks::default(),
         };
         assert_eq!(read(r#"{"do":"start"}"#), Ok(Command::Start(start)));
         assert_eq!(read(r#"{"do":"step"}"#), Ok(Command::Step { frames: 1, until: None }));

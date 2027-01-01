@@ -250,6 +250,8 @@ struct Options {
     modifiers: Vec<ModifierPick>,
     /// Rounds that win.
     wins: Option<u32>,
+    /// Which weapons appear, and how often.
+    weapons: Option<sim::WeaponPicks>,
     comfort: Option<Comfort>,
     film: Option<Film>,
     control: bool,
@@ -416,7 +418,7 @@ fn start(options: &Options) -> Result<Session, String> {
     let remembered = Remembered::read(folder.beside("online.txt"));
     let mut picks = remembered.picks.clone();
     if let Some(map) = &options.map {
-        picks.map = map.clone();
+        picks.maps = picks::read_maps(map);
     }
     if let Some(swords) = &options.swords {
         picks.swords = swords.clone();
@@ -427,10 +429,14 @@ fn start(options: &Options) -> Result<Session, String> {
     }
     picks.modifiers.clone_from(&options.modifiers);
     picks.wins_needed = options.wins.or(picks.wins_needed);
+    if let Some(weapons) = &options.weapons {
+        picks.weapons = weapons.clone();
+    }
     // Last time, or in somebody's shortcut, there may have been a map that's gone.
     let picks = picks.fit(&data);
-    if options.map.as_ref().is_some_and(|map| *map != picks.map) {
-        eprintln!("--map: there's no such map, so this is {}", picks.map);
+    let now = picks::write_maps(&picks.maps);
+    if options.map.as_ref().is_some_and(|map| *map != now) {
+        eprintln!("--map: there's no such map, so this is {now}");
     }
     let choices = Choices::new(&data);
     let game = Game::new(data, &picks.config(players, seed)).map_err(|error| error.to_string())?;
@@ -441,7 +447,7 @@ fn start(options: &Options) -> Result<Session, String> {
     menu.volume = remembered.volume;
     menu.comfort = options.comfort.unwrap_or(remembered.comfort);
     menu.offer(choices);
-    menu.pick_map(&picks.map);
+    menu.pick_maps(&picks.maps);
     menu.modifiers.clone_from(&picks.modifiers);
     menu.wins_needed = picks.wins_needed;
     menu.bots.clone_from(&picks.bots);
@@ -528,6 +534,9 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
             "--heads" => options.heads = words.next().map(|names| looks::read_names(&names)),
             "--modifiers" => {
                 options.modifiers = picks::read_modifiers(&words.next().unwrap_or_default());
+            }
+            "--weapons" => {
+                options.weapons = words.next().map(|text| picks::read_weapons(&text));
             }
             "--wins" => options.wins = words.next().and_then(|text| text.parse().ok()),
             "--shake" | "--flashes" => {

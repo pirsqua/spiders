@@ -611,7 +611,7 @@ mod tests {
         data.round.end_delay = 0.5;
         let map = data.maps.get_mut("first").unwrap();
         map.spawns = vec![Vec2::new(-1.5, -9.25), Vec2::new(1.5, -9.25)];
-        let setup = MatchConfig { map: "first".into(), ..Picks::default().config(2, 1) };
+        let setup = MatchConfig { maps: vec!["first".into()], ..Picks::default().config(2, 1) };
         let mut game = Game::new(data, &setup).unwrap();
         let (mut over, mut round_began) = (None, 0);
         // Only one of them has a chance.
@@ -689,7 +689,8 @@ mod tests {
                 map.floor = sim::Floor::Open;
             }
             let setup = Picks::default().config(2, 1);
-            let mut game = Game::new(data, &MatchConfig { map: "first".into(), ..setup }).unwrap();
+            let mut game =
+                Game::new(data, &MatchConfig { maps: vec!["first".into()], ..setup }).unwrap();
             // One stays on the shelf, and the other one jumps off it.
             let inwards = -127 * game.sim().view().spiders[1].at.x.signum() as i8;
             let jump = |frame: u32| Input {

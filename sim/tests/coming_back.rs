@@ -4,25 +4,8 @@
 
 mod common;
 
-use common::{bots, config, data, next_inputs, scene};
-use sim::{Buttons, EventKind, GameData, Input, Sim, Standing};
-use std::path::Path;
-
-/// The real files, as the game reads them, with shorter breaks.
-fn real_data() -> GameData {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
-    let mut files = Vec::new();
-    for folder in ["", "maps/", "modifiers/", "spiders/", "weapons/"] {
-        for entry in std::fs::read_dir(root.join(folder)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_file() {
-                let name = path.file_name().unwrap().to_str().unwrap().to_string();
-                files.push((format!("{folder}{name}"), std::fs::read_to_string(&path).unwrap()));
-            }
-        }
-    }
-    GameData::from_files(&files).unwrap()
-}
+use common::{bots, config, data, next_inputs, real_data, scene};
+use sim::{Buttons, EventKind, Input, Sim, Standing};
 
 /// Plays up to the frame before a round begins.
 fn up_to_a_round(sim: &mut Sim, mut inputs: impl FnMut() -> Vec<Input>) {
@@ -40,8 +23,15 @@ fn up_to_a_round(sim: &mut Sim, mut inputs: impl FnMut() -> Vec<Input>) {
 #[test]
 fn whoever_comes_back_has_the_same_game() {
     let data = real_data();
-    for (map, players, seed) in [("bridge", 4, 2), ("switchback", 3, 3), ("bridge", 2, 5)] {
-        let config = sim::MatchConfig { wins_needed: Some(10), ..config(map, players, seed) };
+    let both = ["bridge", "switchback"];
+    for (maps, players, seed) in
+        [(&both[..1], 4, 2), (&both[1..], 3, 3), (&both[..1], 2, 5), (&both, 3, 4), (&both, 2, 6)]
+    {
+        let config = sim::MatchConfig {
+            wins_needed: Some(10),
+            maps: maps.iter().map(|map| map.to_string()).collect(),
+            ..config("", players, seed)
+        };
         let mut real = Sim::new(&config, &data).unwrap();
         let mut bots = bots(players, seed);
         for _ in 0..3 {
@@ -55,7 +45,7 @@ fn whoever_comes_back_has_the_same_game() {
                 let inputs = next_inputs(&mut bots);
                 real.step(&inputs);
                 back.step(&inputs);
-                assert_eq!(real.hash(), back.hash(), "{map}, frame {}", real.frame());
+                assert_eq!(real.hash(), back.hash(), "{maps:?}, frame {}", real.frame());
                 assert_eq!(real.events(), back.events());
                 frames += 1;
             }
@@ -92,11 +82,13 @@ fn a_standing_that_makes_no_sense_is_refused() {
         config("first", 2, 1),
         data("name = \"E\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]", ""),
     );
-    // Frame, round, number of players, their wins, random numbers.
-    let standing = |frame: u32, round: u32, wins: &[u32]| -> Standing {
-        let bytes = postcard::to_allocvec(&(frame, round, wins, 77u64)).unwrap();
+    // Frame, round, number of players, their wins, the map, the maps that are left, random
+    // numbers.
+    let on_map = |frame: u32, round: u32, wins: &[u32], map: usize, left: &[usize]| -> Standing {
+        let bytes = postcard::to_allocvec(&(frame, round, wins, (map, left), 77u64)).unwrap();
         postcard::from_bytes(&bytes).unwrap()
     };
+    let standing = |frame, round, wins: &[u32]| on_map(frame, round, wins, 0, &[]);
     let resume = |standing| Sim::resume(&setup, &data, &standing).err().map(|it| it.to_string());
     assert_eq!(resume(standing(900, 2, &[1, 1])), None);
     for (standing, problem) in [
@@ -104,6 +96,8 @@ fn a_standing_that_makes_no_sense_is_refused() {
         (standing(900, 3, &[3, 0]), "won it already"),
         (standing(u32::MAX, 2, &[1, 1]), "2 rounds in 4294967295 frames"),
         (standing(900, 901, &[1, 1]), "901 rounds in 900 frames"),
+        (on_map(900, 2, &[1, 1], 1, &[]), "a map that isn't one of the 1"),
+        (on_map(900, 2, &[1, 1], 0, &[7]), "a map that isn't one of the 1"),
     ] {
         let error = resume(standing).expect(problem);
         assert!(error.contains(problem), "{error}");

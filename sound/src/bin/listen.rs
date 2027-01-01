@@ -18,7 +18,7 @@
 
 use harness::bots::Bot;
 use harness::data;
-use sim::{MatchConfig, Mode, Playback, PlayerSetup, Replay, Sim, SoundFeel};
+use sim::{MatchConfig, Playback, PlayerSetup, Replay, Sim, SoundFeel};
 use sound::bank::{Bank, SEATS, Sound, Sword};
 use sound::director::{Director, ears_without_camera};
 use sound::mixer::{Mixer, Motion, Order, Play};
@@ -79,14 +79,7 @@ fn listen_to(seed: &str, seconds: &str, swords: &str) -> Result<Score, String> {
     let swords: Vec<String> = swords.split(',').map(String::from).collect();
     let data = data::read(Path::new("data"))?;
     let player = |name: &String| PlayerSetup::new(data::spider_with(name));
-    let config = MatchConfig {
-        seed,
-        mode: Mode::Versus,
-        map: data::MAP.into(),
-        players: swords.iter().map(player).collect(),
-        modifiers: Vec::new(),
-        wins_needed: None,
-    };
+    let config = MatchConfig::new(data::MAP, swords.iter().map(player).collect(), seed);
     let mut sim = Sim::new(&config, &data).map_err(|error| error.to_string())?;
     let mut bots: Vec<Bot> = (1..=swords.len() as u64).map(|i| Bot::new(seed * 1000 + i)).collect();
     let solids = sim.solids();

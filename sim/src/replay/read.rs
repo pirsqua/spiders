@@ -51,6 +51,7 @@ impl Replay {
             1 => parts::read_start::<parts::FirstConfig>(&mut rest),
             2 => parts::read_start::<parts::SecondConfig>(&mut rest),
             3 => parts::read_start::<parts::ThirdConfig>(&mut rest),
+            4 => parts::read_start::<parts::FourthConfig>(&mut rest),
             _ => {
                 return Err(ReplayError(format!(
                     "The replay is written in format {format}, and this version of the game \

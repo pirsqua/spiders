@@ -47,9 +47,9 @@ const MARK: [u8; 8] = *b"SPREPLAY";
 /// Goes up by one whenever the parts below look different, or something in them
 /// like the match setup. Then older replays can't be read anymore, unless somebody
 /// writes the code for it, like for format 1, which has no modifiers, format 2,
-/// where nobody could pick a color or a head, and format 3, where nobody could pick how
-/// many rounds win.
-const FORMAT: u32 = 4;
+/// where nobody could pick a color or a head, format 3, where nobody could pick how
+/// many rounds win, and format 4, with one map for a whole match and no pick of weapons.
+const FORMAT: u32 = 5;
 const OLDEST_FORMAT: u32 = 1;
 
 /// After this many frames there's a hash, and a part is complete.

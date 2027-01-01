@@ -1,9 +1,11 @@
 //! The match as a whole: one call moves it forward by one frame.
 
-use crate::data::{Arsenal, Feel, GameData, Map, RoundRules, SpawnRules};
+use crate::appearing::{Appearing, WeaponPicks};
+use crate::data::{Arsenal, Feel, GameData, Map, RoundRules};
 use crate::event::{Event, EventKind};
 use crate::input::{Buttons, Input};
 use crate::lava::{Burn, Lava};
+use crate::map_order::MapOrder;
 use crate::modes::{Mode, Outcome};
 use crate::modifiers::{Level, ModifierPick, modified};
 use crate::rng::Rng;
@@ -24,8 +26,9 @@ use serde::{Deserialize, Serialize};
 pub struct MatchConfig {
     pub seed: u64,
     pub mode: Mode,
-    /// File name of the map, without `.toml`.
-    pub map: String,
+    /// File names of the maps, without `.toml`, and none of them twice. With more than
+    /// one, every round is on another one (`map_order.rs`).
+    pub maps: Vec<String>,
     /// One entry per player, in the order of the inputs. Any number works.
     pub players: Vec<PlayerSetup>,
     /// What's switched on, for everybody. They count in this order, and none may be
@@ -34,6 +37,23 @@ pub struct MatchConfig {
     /// Rounds that win this match, up to `MOST_WINS`. If nobody picked a number, it's
     /// the one in the feel file.
     pub wins_needed: Option<u32>,
+    /// What appears around the map, and how often.
+    pub weapons: WeaponPicks,
+}
+
+impl MatchConfig {
+    /// A versus match on one map where nobody has picked anything special.
+    pub fn new(map: impl Into<String>, players: Vec<PlayerSetup>, seed: u64) -> Self {
+        MatchConfig {
+            seed,
+            mode: Mode::Versus,
+            maps: alloc::vec![map.into()],
+            players,
+            modifiers: Vec::new(),
+            wins_needed: None,
+            weapons: WeaponPicks::default(),
+        }
+    }
 }
 
 /// The longest match that people can pick. The marks that count wins still fit next to
@@ -100,13 +120,18 @@ pub(crate) struct State {
     /// apart from the rest (`State::hash`).
     #[serde(skip)]
     pub burns: Vec<Burn>,
+    /// Which map this round is on, and which ones are next. Saved and hashed apart, too.
+    #[serde(skip)]
+    pub maps: MapOrder,
 }
 
 impl State {
-    /// Without lava it's the same number as before there was any, so old replays
-    /// still match.
+    /// Without lava it's the same number as before there was any, and the same goes for
+    /// more than one map. So old replays still match.
     fn hash(&self) -> u64 {
-        if self.burns.is_empty() {
+        if self.maps != MapOrder::default() {
+            hash::hash_of(&(self, &self.burns, &self.maps))
+        } else if self.burns.is_empty() {
             hash::hash_of(self)
         } else {
             hash::hash_of(&(self, &self.burns))
@@ -124,14 +149,15 @@ impl Snapshot {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        postcard::to_allocvec(&(&self.0, &self.0.burns)).expect("writing to memory never fails")
+        postcard::to_allocvec(&(&self.0, &self.0.burns, &self.0.maps))
+            .expect("writing to memory never fails")
     }
 
     /// Only for bytes from the same version of the game.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SetupError> {
-        let (state, burns): (State, Vec<Burn>) = postcard::from_bytes(bytes)
+        let (state, burns, maps): (State, Vec<Burn>, MapOrder) = postcard::from_bytes(bytes)
             .map_err(|error| SetupError(format!("not a usable snapshot: {error}")))?;
-        Ok(Snapshot(State { burns, ..state }))
+        Ok(Snapshot(State { burns, maps, ..state }))
     }
 }
 
@@ -139,11 +165,11 @@ impl Snapshot {
 /// match, except when a feel file is reloaded offline.
 #[derive(Clone)]
 pub(crate) struct Rules {
-    pub map: Map,
-    pub lava: Lava,
+    /// The maps of this match, in the order of the setup.
+    places: Vec<Place>,
     round: RoundRules,
     pub arsenal: Arsenal,
-    spawns: SpawnRules,
+    appearing: Appearing,
     /// One per player.
     spiders: Vec<(Feel, WeaponKind)>,
     /// The name of each player's sword, only for the drawing.
@@ -152,23 +178,47 @@ pub(crate) struct Rules {
     modifiers: Vec<(String, Level)>,
 }
 
+/// A map, with its lava as the rules need it.
+#[derive(Clone)]
+pub(crate) struct Place {
+    pub map: Map,
+    pub lava: Lava,
+}
+
 impl Rules {
+    /// Where this round is.
+    pub fn place(&self, maps: &MapOrder) -> &Place {
+        &self.places[maps.now()]
+    }
+
     pub fn new(config: &MatchConfig, data: &GameData) -> Result<Self, SetupError> {
-        let map = data
-            .maps
-            .get(&config.map)
-            .ok_or_else(|| SetupError(format!("there's no map called \"{}\"", config.map)))?;
         if config.players.is_empty() {
             return Err(SetupError("a match needs at least one player".into()));
         }
-        if config.players.len() > map.spawns.len() {
-            return Err(SetupError(format!(
-                "the map \"{}\" has {} places to start, but there are {} players",
-                config.map,
-                map.spawns.len(),
-                config.players.len()
-            )));
+        if config.maps.is_empty() {
+            return Err(SetupError("a match needs at least one map".into()));
         }
+        let mut places = Vec::new();
+        for (i, name) in config.maps.iter().enumerate() {
+            let map = data
+                .maps
+                .get(name)
+                .ok_or_else(|| SetupError(format!("there's no map called \"{name}\"")))?;
+            if config.maps[..i].contains(name) {
+                return Err(SetupError(format!("the map \"{name}\" is in the match twice")));
+            }
+            let (spawns, players) = (map.spawns.len(), config.players.len());
+            if players > spawns {
+                return Err(SetupError(format!(
+                    "the map \"{name}\" has {spawns} places to start, but there are {players} players"
+                )));
+            }
+            places.push(Place { map: map.clone(), lava: Lava::new(map, data) });
+        }
+        let appearing = Appearing::new(&data.spawns, &config.weapons);
+        // When nothing new ever comes, a sword that wears out would leave somebody with
+        // nothing, and a round that can't end.
+        let keeps_swords = appearing.most == 0 && config.weapons != WeaponPicks::default();
         let mut round = data.round.clone();
         if let Some(wins) = config.wins_needed {
             if !(1..=MOST_WINS).contains(&wins) {
@@ -184,11 +234,14 @@ impl Rules {
             let weapon = data.weapons.get(&spider.weapon).ok_or_else(|| {
                 SetupError(format!("there's no weapon called \"{}\"", spider.weapon))
             })?;
-            let feel = if config.modifiers.is_empty() {
+            let mut feel = if config.modifiers.is_empty() {
                 spider.feel.clone()
             } else {
                 modified(&spider.feel, &config.modifiers, &data.modifiers).map_err(SetupError)?
             };
+            if keeps_swords {
+                (feel.blade.wear_clash, feel.blade.wear_hit) = (0.0, 0.0);
+            }
             Ok((feel, weapon.kind))
         };
         let swords = config.players.iter().map(|player| {
@@ -198,15 +251,14 @@ impl Rules {
             Some((data.modifiers.get(modifier)?.name.clone(), *level))
         });
         Ok(Rules {
-            map: map.clone(),
-            lava: Lava::new(map, data),
+            places,
             arsenal: Arsenal {
                 pistol: data.pistol.clone(),
                 shotgun: data.shotgun.clone(),
                 spear: data.spear.clone(),
                 grenade: data.grenade.clone(),
             },
-            spawns: data.spawns.clone(),
+            appearing,
             round,
             spiders: config.players.iter().map(spider).collect::<Result<_, _>>()?,
             swords: swords.collect(),
@@ -233,13 +285,14 @@ impl Sim {
             rng: Rng::new(config.seed),
             phase: Phase::Fight,
             round: 0,
-            world: World::new(&rules.map),
+            world: World::new(&rules.place(&MapOrder::default()).map),
             players: alloc::vec![player; config.players.len()],
             spiders: Vec::new(),
             items: Vec::new(),
             shots: Vec::new(),
             next_spawn: 0,
             burns: Vec::new(),
+            maps: MapOrder::default(),
         };
         let mut sim = Sim {
             config: config.clone(),
@@ -313,6 +366,11 @@ impl Sim {
         &self.rules.swords
     }
 
+    /// The file name of the map that this round is on, without `.toml`.
+    pub fn map_file(&self) -> &str {
+        &self.config.maps[self.state.maps.now()]
+    }
+
     /// What's switched on in this match, by the names for people.
     pub fn modifiers(&self) -> &[(String, Level)] {
         &self.rules.modifiers
@@ -377,16 +435,18 @@ impl Sim {
         let state = &mut self.state;
         state.round += 1;
         state.phase = Phase::GetReady { frames_left: math::frames(self.rules.round.start_delay) };
-        state.world = World::new(&self.rules.map);
+        state.maps.next(self.rules.places.len(), state.round == 1, &mut state.rng);
+        let Place { map, lava } = self.rules.place(&state.maps);
+        state.world = World::new(map);
         state.spiders.clear();
         state.items.clear();
         state.shots.clear();
         state.next_spawn = state.frame
             + u32::from(math::frames(self.rules.round.start_delay))
-            + u32::from(math::frames(self.rules.spawns.first));
+            + u32::from(math::frames(self.rules.appearing.first));
         self.scratch = Scratch::new();
 
-        let mut places = self.rules.map.spawns.clone();
+        let mut places = map.spawns.clone();
         state.rng.shuffle(&mut places);
         for (i, player) in state.players.iter_mut().enumerate() {
             player.spider = None;
@@ -407,7 +467,7 @@ impl Sim {
             player.spider = Some(me);
             state.spiders.push(spider);
         }
-        let burning = if self.rules.lava.is_empty() { 0 } else { state.spiders.len() };
+        let burning = if lava.is_empty() { 0 } else { state.spiders.len() };
         state.burns = alloc::vec![Burn::cold(); burning];
         events.push(EventKind::RoundStarted { round: state.round });
     }
@@ -427,7 +487,7 @@ impl Sim {
     /// Now and then a weapon appears above a place where spiders start, as long as
     /// not too many lie around.
     fn spawn(&mut self, events: &mut Vec<EventKind>) {
-        let rules = &self.rules.spawns;
+        let rules = &self.rules.appearing;
         let state = &mut self.state;
         if state.phase != Phase::Fight || state.frame < state.next_spawn || rules.most == 0 {
             return;
@@ -437,25 +497,11 @@ impl Sim {
         if lying >= usize::from(rules.most) || state.spiders.is_empty() {
             return;
         }
-        let weights = [
-            (WeaponKind::Pistol, usize::from(rules.pistols)),
-            (WeaponKind::Shotgun, usize::from(rules.shotguns)),
-            (WeaponKind::Grenade, usize::from(rules.grenades)),
-            (WeaponKind::Spear, usize::from(rules.spears)),
-            (WeaponKind::Blade, usize::from(rules.swords)),
-        ];
-        let mut roll = state.rng.below(weights.iter().map(|(_, weight)| weight).sum());
-        let mut kind = WeaponKind::Blade;
-        for (this, weight) in weights {
-            if roll < weight {
-                kind = this;
-                break;
-            }
-            roll -= weight;
-        }
+        let kind = rules.kind(state.rng.below(rules.sum()));
         // A sword like one that somebody in this match began with.
         let origin = state.rng.below(self.rules.spiders.len());
-        let place = self.rules.map.spawns[state.rng.below(self.rules.map.spawns.len())];
+        let places = &self.rules.place(&state.maps).map.spawns;
+        let place = places[state.rng.below(places.len())];
         let at = place + Vec2::Y * 2.5;
         let feel = &self.rules.spiders[origin].0;
         let make = Make { kind, origin, feel, arsenal: &self.rules.arsenal };
@@ -490,9 +536,10 @@ impl Sim {
     }
 
     fn step_physics(&mut self, events: &mut Vec<EventKind>) {
-        let State { spiders, world, phase, items, shots, .. } = &mut self.state;
+        let State { spiders, world, phase, items, shots, maps, .. } = &mut self.state;
+        let lava = &self.rules.place(maps).lava;
         for (i, spider) in spiders.iter_mut().enumerate() {
-            spider.push(i, world, items, &self.rules.lava, events);
+            spider.push(i, world, items, lava, events);
         }
         weapons::move_loose(spiders, items, world, events);
         let before = Before::new(world, spiders, items);
@@ -519,10 +566,10 @@ impl Sim {
                 self.knock_out(target, Some(by), false, events);
             }
         }
-        let State { spiders, world, items, .. } = &mut self.state;
-        let rules = &self.rules.arsenal.grenade;
+        let State { spiders, world, items, maps, .. } = &mut self.state;
+        let (rules, lava) = (&self.rules.arsenal.grenade, &self.rules.place(maps).lava);
         weapons::grenade::stick(world, items, events);
-        weapons::grenade::sink(world, spiders, items, &self.rules.lava, events);
+        weapons::grenade::sink(world, spiders, items, lava, events);
         let blasted = weapons::grenade::blasts(world, spiders, items, rules, events);
         // A blast knocks out everybody it reaches at once, whatever the spider's hits.
         for (target, by) in blasted {
@@ -562,14 +609,15 @@ impl Sim {
     /// same frame are out together.
     fn burn(&mut self, events: &mut Vec<EventKind>) {
         for i in 0..self.state.burns.len() {
-            let State { spiders, world, burns, .. } = &mut self.state;
+            let State { spiders, world, burns, maps, .. } = &mut self.state;
+            let lava = &self.rules.place(maps).lava;
             let spider = &spiders[i];
             if spider.limp {
                 continue;
             }
             let (at, radius) = (spider.position(world), spider.feel.body.radius);
-            let depth = self.rules.lava.depth(at, radius);
-            if self.rules.lava.burn(&mut burns[i], depth) {
+            let depth = lava.depth(at, radius);
+            if lava.burn(&mut burns[i], depth) {
                 let speed = math::length(spider.velocity(world));
                 let at = at + Vec2::Y * (depth - radius);
                 events.push(EventKind::TouchedLava { spider: i, at, speed });

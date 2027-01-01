@@ -2,9 +2,8 @@
 
 mod common;
 
-use common::{config, data, input, run, spider};
+use common::{config, data, input, real_data, run, spider};
 use sim::{GameData, Level, MatchConfig, ModifierPick, Sim};
-use std::path::Path;
 
 const FALL: &str = "name = \"T\"\nroom = [40.0, 60.0]\nspawns = [[0.0, 20.0]]";
 
@@ -122,21 +121,6 @@ fn mistakes_are_a_sentence() {
     assert!(refused(&[pick("spoon", Level::Normal)]).contains("spoon"));
     let long = pick("long", Level::Normal);
     assert!(refused(&[long.clone(), long]).contains("twice"));
-}
-
-fn real_data() -> GameData {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
-    let mut files = Vec::new();
-    for folder in ["", "maps/", "modifiers/", "spiders/", "weapons/"] {
-        for entry in std::fs::read_dir(root.join(folder)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_file() {
-                let name = path.file_name().unwrap().to_str().unwrap();
-                files.push((format!("{folder}{name}"), std::fs::read_to_string(&path).unwrap()));
-            }
-        }
-    }
-    GameData::from_files(&files).unwrap()
 }
 
 /// Two that work alone could be too much together. That would only show up once

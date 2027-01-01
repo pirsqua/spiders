@@ -211,6 +211,13 @@ impl Returning {
             && players.clone().all(|players| players > 0)
     }
 
+    /// Somebody in the match is at this address, and hasn't heard us yet.
+    pub(crate) fn learn_address(&mut self, machine: usize, address: SocketAddr) {
+        if machine < self.hosts.len() && machine != self.ticket.you && !self.hears(machine) {
+            self.ticket.addresses[machine] = Some(address);
+        }
+    }
+
     /// Where the others are, if they haven't told us themselves.
     fn learn_addresses(&mut self, plan: &MatchPlan, from: usize) {
         for (machine, planned) in plan.machines.iter().enumerate() {

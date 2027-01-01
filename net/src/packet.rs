@@ -13,7 +13,7 @@ pub const MAX_PACKET: usize = 1200;
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
 /// that they can't talk, instead of misreading each other.
-const FORMAT: u8 = 7;
+const FORMAT: u8 = 8;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;
@@ -248,7 +248,9 @@ pub enum MatchMessage {
         for_good: bool,
     },
     /// "We lost you and play on without you." With one entry per machine: who that is.
+    /// `from` is the sender, because whoever was away may not know this address yet.
     Dropped {
+        from: usize,
         here: Vec<bool>,
     },
     /// Somebody wants back in. For those who can't be found by them on their own.

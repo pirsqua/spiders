@@ -73,6 +73,12 @@ impl Session {
         }
     }
 
+    /// They're gone, and nothing has come from them since they were in the match last.
+    pub fn never_began(&self, machine: usize) -> bool {
+        let peer = self.peers.get(machine).and_then(Option::as_ref);
+        peer.is_some_and(|peer| peer.presence == Presence::Gone && !peer.has_spoken)
+    }
+
     /// They've closed the game and want back in, so they can't be in the match anymore.
     pub fn has_restarted(&mut self, machine: usize) {
         self.mark_leaving(machine);
@@ -263,7 +269,7 @@ impl Session {
     /// Something came from a machine that isn't in the match, as far as we know.
     pub(super) fn hear_from_outside(&mut self, from: usize, leg: u32, message: &MatchMessage) {
         match message {
-            MatchMessage::Dropped { here } if self.gives_way_to(here) => {
+            MatchMessage::Dropped { here, .. } if self.gives_way_to(here) => {
                 self.end = Some(EndReason::Dropped);
             }
             MatchMessage::Dropped { .. } => {}
@@ -271,7 +277,10 @@ impl Session {
             MatchMessage::Bye { .. } => {}
             // The others have let them in already, and we'll do it in a moment.
             _ if leg > self.leg => {}
-            _ => self.outgoing.push((from, MatchMessage::Dropped { here: self.who_is_here() })),
+            _ => {
+                let dropped = MatchMessage::Dropped { from: self.me, here: self.who_is_here() };
+                self.outgoing.push((from, dropped));
+            }
         }
     }
 
@@ -303,7 +312,8 @@ impl Session {
                 && self.now.saturating_sub(peer.last_sent) >= TELL_THE_LOST
             {
                 peer.last_sent = self.now;
-                self.outgoing.push((machine, MatchMessage::Dropped { here: here.clone() }));
+                let dropped = MatchMessage::Dropped { from: self.me, here: here.clone() };
+                self.outgoing.push((machine, dropped));
             }
         }
     }

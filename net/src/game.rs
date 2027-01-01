@@ -162,6 +162,14 @@ impl OnlineGame {
                 let next = returning.hear((who, visit, from), message, &self.data, now);
                 self.go_back_in(next);
             }
+            // Everybody else may have moved while we were away. Then this is the first thing
+            // that we hear from where they are now.
+            (
+                State::Returning(returning),
+                Packet::Match {
+                    match_id, message: MatchMessage::Dropped { from: who, .. }, ..
+                },
+            ) if match_id == returning.ticket().match_id => returning.learn_address(who, from),
             (State::Playing(playing), packet) => playing.hear(from, packet, now, out),
             (_, Packet::Back { match_id, from: who, visit, message }) => {
                 answer_that_its_over(from, (match_id, who, visit), &message, out);
@@ -451,7 +459,19 @@ impl Playing {
             }
             packet => packet,
         };
-        let sender = self.addresses.iter().position(|address| *address == Some(from));
+        let mut sender = self.addresses.iter().position(|address| *address == Some(from));
+        if sender.is_none()
+            && let Packet::Match {
+                match_id, message: MatchMessage::Dropped { from: who, .. }, ..
+            } = &packet
+            && *match_id == self.match_id
+            && *who < self.addresses.len()
+            && !self.session.is_here(*who)
+        {
+            // Somebody we've lost is at another address now, and has lost us as well.
+            self.addresses[*who] = Some(from);
+            sender = Some(*who);
+        }
         let Some(sender) = sender else { return };
         match packet {
             Packet::Match { match_id, leg, message } if match_id == self.match_id => {

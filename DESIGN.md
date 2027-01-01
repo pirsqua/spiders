@@ -569,6 +569,10 @@ How it goes, in `net/src/returning.rs`, `door.rs` and `session/comeback.rs`:
 
 Whoever opened the match comes back on the same port if it's free, since the others and the router know that one. When the match has ended meanwhile, a game that wants back in joins the same lobby as everybody else. How it looks on the screen is in section 10.
 
+**Two ways to stay locked out** turned up in `net/tests/chaos.rs` and are closed. Somebody who was let in but never heard of it, because too many packets got lost, still knocks with the same number, and that one counts again once the others have given up on them. And when everybody else has moved to other addresses meanwhile, "We lost you" says who sends it, so whoever was away learns where they are now.
+
+**When everybody has closed their game**, nobody has the match anymore. All of them knock, and are told that it's over.
+
 **Two groups that lose each other** both play on. When they meet again, the one with more players keeps the match. Between two equal ones it's the one with the first machine, so usually the opener's. The others come back into it one by one, and what they played alone is gone.
 
 **Replays:** whoever stayed has the whole match, and it verifies. Whoever was away has it up to where they dropped out, because nobody can write down what they've missed, and nothing after that.
@@ -579,7 +583,7 @@ Whoever opened the match comes back on the same port if it's free, since the oth
 | 175 ms, 8% | 0.22 seconds | 9 |
 | 270 ms, 10% | 0.35 seconds | 25 |
 
-That's in the second before the fight, when nobody can move yet. `net/tests/comeback.rs` lets machines drop out at the worst moments: two at once, right before, while and after somebody else comes back, and the returning one itself in the moment when it's let in.
+That's in the second before the fight, when nobody can move yet. `net/tests/chaos.rs` plays whole matches in which everything goes wrong at random, with every weapon, modifier and map, and can play hundreds of them (`CHAOS=0..500`). `net/tests/comeback.rs` lets machines drop out at the worst moments: two at once, right before, while and after somebody else comes back, and the returning one itself in the moment when it's let in.
 
 ### Connecting
 

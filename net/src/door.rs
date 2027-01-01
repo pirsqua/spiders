@@ -59,6 +59,7 @@ impl Door {
         if from == self.plan.you || from >= self.plan.machines.len() {
             return None;
         }
+        self.forget_if_it_failed((from, visit), session);
         if self.let_in.contains(&visit) {
             session.hear_newcomer(from, now);
             return None;
@@ -109,9 +110,19 @@ impl Door {
         addresses: &[Option<SocketAddr>],
         now: Duration,
     ) -> Option<BackMessage> {
+        self.forget_if_it_failed((machine, visit), session);
         let is_known = self.is_fresh(machine, now) || self.let_in.contains(&visit);
         let is_possible = machine < self.plan.machines.len() && machine != self.plan.you;
         (is_possible && !is_known).then(|| self.answer(machine, session, addresses))
+    }
+
+    /// Somebody we've let in never began, because one of us dropped out in that moment or
+    /// too many packets got lost. They still knock with the same number, and now it counts
+    /// again.
+    fn forget_if_it_failed(&mut self, (machine, visit): (usize, u64), session: &Session) {
+        if session.never_began(machine) {
+            self.let_in.retain(|it| *it != visit);
+        }
     }
 
     fn is_fresh(&self, machine: usize, now: Duration) -> bool {

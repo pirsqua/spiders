@@ -5,12 +5,13 @@
 /// The frozen data and the bots of the sim's own tests.
 #[path = "../../../sim/tests/common/mod.rs"]
 pub mod sim_tests;
+pub mod together;
 
 pub use net::Conditions;
 use net::{Arrival, Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
 use net::{Stage, Table, Ticket, Transport};
 use sim::{
-    About, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay,
+    About, Buttons, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay,
     WeaponPicks,
 };
 use sim_tests::Bot;
@@ -112,6 +113,8 @@ pub struct Machine {
     bots: Vec<Bot>,
     /// A person instead of the bots: what they press right now.
     pub hands: Option<Input>,
+    /// The bots also throw, grab, and call weapons back.
+    pub throws: bool,
     /// How fast its clock runs. Real ones differ a little.
     pub clock: f64,
     /// Stands still when this is off, like someone who pulled the plug.
@@ -144,6 +147,7 @@ impl Machine {
             game,
             bots: (0..players).map(|i| Bot::new((number * 100 + i + 1) as u64)).collect(),
             hands: None,
+            throws: false,
             clock: 1.0,
             on: true,
             picture_every: Duration::from_secs_f64(1.0 / pictures),
@@ -166,7 +170,19 @@ impl Machine {
     fn picture(&mut self, now: Duration) {
         self.next_picture += self.picture_every;
         // The bots turn their aim all the time, so every guess is wrong.
-        let bots = self.bots.iter_mut().map(Bot::next);
+        let throws = self.throws;
+        let bots = self.bots.iter_mut().map(|bot| {
+            let input = bot.next();
+            if !throws {
+                return input;
+            }
+            let hands = match bot.number() % 24 {
+                0 => Buttons::THROW,
+                1 | 2 => Buttons::GRAB,
+                _ => 0,
+            };
+            Input { buttons: input.buttons | hands, ..input }
+        });
         let inputs: Vec<Input> = bots.map(|bot| self.hands.unwrap_or(bot)).collect();
         let elapsed = (now - self.last_picture).mul_f64(self.clock);
         let update = self.game.update(elapsed, &inputs);

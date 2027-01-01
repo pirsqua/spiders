@@ -4,8 +4,9 @@
 
 mod common;
 
+use common::together::{all_are_here, assert_same_game, states, until_all_are_here};
 use common::{BAD, BUILD, Conditions, FAIR, GOOD, Party, address, data, ms};
-use net::{Settings, Stage};
+use net::{Session, Settings, Stage};
 use sim::{Phase, Playback};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -19,77 +20,8 @@ fn is_playing(party: &Party, machine: usize) -> bool {
     matches!(party.machines[machine].game.stage(), Stage::Playing(_))
 }
 
-/// Everybody plays, nobody is missing anywhere, and nobody has wandered off alone.
-fn all_are_here(party: &Party) -> bool {
-    party.machines.iter().all(|machine| match machine.game.stage() {
-        Stage::Playing(session) => {
-            session.who_is_here().iter().all(|here| *here)
-                && session.newcomers().is_none()
-                && session.sim().view().players.iter().all(|player| !player.gone)
-        }
-        _ => false,
-    })
-}
-
-fn states(party: &Party) -> String {
-    let state = |machine: &common::Machine| match machine.game.stage() {
-        Stage::Playing(it) => format!(
-            "plays in leg {} at {} (final {}) with {:?}, {:?}",
-            it.leg(),
-            it.sim().frame(),
-            it.final_frame(),
-            it.who_is_here(),
-            it.sim().phase(),
-        ),
-        Stage::Returning(it) => format!("wants back in, in line: {}", it.is_in_line()),
-        Stage::Ended(why) => format!("ended: {why}"),
-        _ => "is in the lobby".into(),
-    };
-    party.machines.iter().map(|it| state(it) + "\n").collect()
-}
-
-fn until_all_are_here(party: &mut Party, limit: Duration) {
-    let end = party.now + limit;
-    while !all_are_here(party) {
-        assert!(party.now < end, "not everybody is back after {limit:?}:\n{}", states(party));
-        party.tick();
-    }
-}
-
-/// Where this machine was away, from its first missing frame up to the one before it was
-/// back. What it played by itself in between doesn't count.
-fn away(party: &Party, machine: usize) -> Vec<(u32, u32)> {
-    let Stage::Playing(session) = party.machines[machine].game.stage() else { return vec![] };
-    let seat = session.my_players().start;
-    let mut away = Vec::new();
-    for other in &party.machines {
-        for back in other.arrivals.iter().filter(|it| it.players.start == seat) {
-            let left = other.departures.iter().filter(|it| it.players.start == seat);
-            let left = left.map(|it| it.frame).filter(|frame| *frame < back.frame).max();
-            away.extend(left.map(|left| (left, back.frame)));
-        }
-    }
-    away
-}
-
-/// Every frame that two machines both have must be the same.
-fn assert_same_game(party: &Party) {
-    let away: Vec<_> = (0..party.machines.len()).map(|it| away(party, it)).collect();
-    let was_here = |machine: usize, frame: u32| {
-        !away[machine].iter().any(|(from, until)| (*from..=*until).contains(&frame))
-    };
-    let mut all = BTreeMap::new();
-    for (i, machine) in party.machines.iter().enumerate() {
-        for (frame, hash) in machine.hashes.iter().filter(|(frame, _)| was_here(i, **frame)) {
-            let (first, known) = *all.entry(*frame).or_insert((i, *hash));
-            assert_eq!(known, *hash, "frame {frame}: {first} and {i} differ\n{}", states(party));
-        }
-    }
-    // And they really have been playing together until the end.
-    let last = |machine: &common::Machine| *machine.hashes.last_key_value().unwrap().0;
-    let latest = party.machines.iter().map(last);
-    let (min, max) = (latest.clone().min().unwrap(), latest.max().unwrap());
-    assert!(max - min < 120, "one is at {min} and another one at {max}\n{}", states(party));
+fn how_many_are_here(session: &Session) -> usize {
+    session.who_is_here().iter().filter(|here| **here).count()
 }
 
 /// Plays on together for a while, and then everybody has to have the same score too.
@@ -308,6 +240,54 @@ fn whoever_comes_back_drops_out_in_that_moment() {
         party.machines[2].on = true;
         party.run(ms(500));
         until_all_are_here(&mut party, Duration::from_secs(60));
+        assert_goes_on(&mut party);
+    }
+}
+
+/// They're let in, but nothing reaches them until the others have given up on them again.
+/// They still knock, so the next round is theirs.
+#[test]
+fn whoever_was_let_in_and_never_heard_of_it_gets_another_try() {
+    for seed in 0..3 {
+        let mut party = party(&[1; 3], 50 + seed, GOOD);
+        let connect = |party: &Party, on| (0..2).for_each(|other| party.connect(2, other, on));
+        party.run(Duration::from_secs(2));
+        connect(&party, false);
+        party.run(Duration::from_secs(3));
+        connect(&party, true);
+        party.run_until("they're let in", |party| party.machines[0].session().leg() == 1);
+        connect(&party, false);
+        party.run(Duration::from_secs(8));
+        assert_eq!(how_many_are_here(party.machines[0].session()), 2, "{}", states(&party));
+        connect(&party, true);
+        until_all_are_here(&mut party, Duration::from_secs(20));
+        assert_goes_on(&mut party);
+    }
+}
+
+/// While somebody is away, both of the others close their game and come back from another
+/// address. The one who was away only knows the old ones.
+#[test]
+fn everybody_else_has_moved_while_somebody_was_away() {
+    for seed in 0..3 {
+        let mut party = party(&[1; 3], 60 + seed, GOOD);
+        party.run(Duration::from_secs(2));
+        party.machines[2].on = false;
+        party.run(Duration::from_secs(3));
+        for (moves, stays) in [(1, 0), (0, 1)] {
+            party.restart(moves, address(9 + moves), BUILD, data());
+            party.run_until("they're back", |party| {
+                let is_back = |it: usize| match party.machines[it].game.stage() {
+                    Stage::Playing(session) => how_many_are_here(session) == 2,
+                    _ => false,
+                };
+                is_back(moves) && is_back(stays)
+            });
+            party.run(Duration::from_secs(1));
+        }
+        party.machines[2].on = true;
+        party.run(Duration::from_secs(3));
+        until_all_are_here(&mut party, Duration::from_secs(20));
         assert_goes_on(&mut party);
     }
 }

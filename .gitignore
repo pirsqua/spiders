@@ -1,5 +1,6 @@
 /target
 *.replay
+!/sim/tests/fixtures/*.replay
 *.log
 
 # What the game writes next to the data folder: your name and the last address,

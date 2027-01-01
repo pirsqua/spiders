@@ -56,6 +56,9 @@ cargo run -p client --release -- --control    the same commands for the real gam
 python3 harness/examples/knockout.py          finds a knockout and takes its picture, a script to copy from [5]
 cargo run -p harness --release --example modifiers     bots try every match modifier
 cargo run -p harness --release --example rivals        who wins how often, of the bots that people fight (data/bots.toml)
+cargo run -p harness --release --example mixed_matches -- seeds=100     random matches with everything mixed, looks for what must never happen
+cargo run -p harness --release --example speed         how long a frame and the worst rollback take
+CHAOS=0..200 cargo test -p net --release --test chaos  online matches in which everything goes wrong at random
 cargo run -p client --release                 the game [6]
 cargo run -p sound --release --bin listen -- tour tour.wav     every sound, one after another
 cargo test -p client evening                  whole evenings with pretend gamepads, without a window [6]

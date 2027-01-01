@@ -5,9 +5,11 @@
 
 mod blade;
 mod gun;
+mod lost;
 
 pub use blade::Blade;
 pub use gun::{Shot, ShotHit};
+pub use lost::bring_back;
 pub mod grenade;
 
 use crate::data::{Arsenal, BladeFeel, Feel, GrenadeRules, GunRules};

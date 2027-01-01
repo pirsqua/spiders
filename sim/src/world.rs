@@ -3,6 +3,7 @@
 use crate::data::{Floor, Map};
 use crate::{STEP, Vec2, math};
 use alloc::vec::Vec;
+use core::f32::consts::TAU;
 use rapier2d::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -132,6 +133,37 @@ impl World {
             let normal = math::unit_or(away, Vec2::Y);
             (distance < reach).then_some(Surface { point: nearest.point, normal, distance })
         })
+    }
+
+    /// How far inside the rock a point is, and 0 in the open.
+    pub fn depth(&self, at: Vec2) -> f32 {
+        self.surfaces_near(at, 0.0).fold(0.0, |deepest, it| deepest.max(-it.distance))
+    }
+
+    /// The nearest open place to a point inside the rock, at least `gap` away from every
+    /// surface, and which way the closest surface faces there. `half` is half the room,
+    /// and it's never outside of it. None if everything around is rock.
+    pub fn way_out(&self, from: Vec2, half: Vec2, gap: f32) -> Option<(Vec2, Vec2)> {
+        // The rock is made of boxes that overlap, so the nearest side of one is often
+        // inside the next. That's why this looks around in rings that get wider.
+        const WAYS: u8 = 16;
+        const RINGS: u8 = 60;
+        let inside = half - Vec2::splat(gap);
+        let from = from.clamp(-inside, inside);
+        for ring in 0..RINGS {
+            for way in 0..WAYS {
+                let way = f32::from(way) / f32::from(WAYS) * TAU;
+                let at = from + math::direction(way) * (f32::from(ring) * 0.2);
+                let in_room = at.x.abs() <= inside.x && at.y.abs() <= inside.y;
+                if in_room && self.surfaces_near(at, gap).next().is_none() {
+                    let nearer =
+                        |a: Surface, b: Surface| if b.distance < a.distance { b } else { a };
+                    let wall = self.surfaces_near(at, 2.0).reduce(nearer);
+                    return Some((at, wall.map_or(Vec2::Y, |wall| wall.normal)));
+                }
+            }
+        }
+        None
     }
 
     /// The first point of the map in this direction, up to `range` away.

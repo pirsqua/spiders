@@ -537,11 +537,12 @@ impl Sim {
 
     fn step_physics(&mut self, events: &mut Vec<EventKind>) {
         let State { spiders, world, phase, items, shots, maps, .. } = &mut self.state;
-        let lava = &self.rules.place(maps).lava;
+        let Place { map, lava } = self.rules.place(maps);
         for (i, spider) in spiders.iter_mut().enumerate() {
             spider.push(i, world, items, lava, events);
         }
         weapons::move_loose(spiders, items, world, events);
+        weapons::bring_back(world, items, map);
         let before = Before::new(world, spiders, items);
         world.step(&mut self.scratch);
         weapons::grenade::follow(world, items);

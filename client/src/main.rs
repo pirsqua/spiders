@@ -73,6 +73,7 @@ use draw::Stage;
 use files::DataFolder;
 use game::Game;
 use harness::bots::Bot;
+use harness::rivals::Skills;
 use hints::Tool;
 use lettering::Album;
 use look::{READ, SMALL, plain, spawn_letters};
@@ -125,6 +126,8 @@ struct Session {
     /// The stage hasn't had its first picture yet.
     stage_is_new: bool,
     folder: DataFolder,
+    /// How good the bots are that people can fight against.
+    skills: Skills,
     /// What's wrong with a data file, until it's fixed.
     problem: Option<String>,
     /// Something else that went wrong, and for how many seconds it still shows.
@@ -403,6 +406,7 @@ fn add_rules(app: &mut App, session: Session, options: Options) {
 fn start(options: &Options) -> Result<Session, String> {
     let mut folder = DataFolder::find()?;
     let data = folder.read()?;
+    let skills = folder.read_skills()?;
     let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let seed = options.seed.unwrap_or(clock.map_or(1, |time| time.as_secs()));
     let players = options.players.unwrap_or(2);
@@ -437,6 +441,8 @@ fn start(options: &Options) -> Result<Session, String> {
     menu.pick_map(&picks.map);
     menu.modifiers.clone_from(&picks.modifiers);
     menu.wins_needed = picks.wins_needed;
+    menu.bots.clone_from(&picks.bots);
+    menu.offer_skills(skills.names());
     match options.goal() {
         Some(goal) => menu.show(Screen::Players(goal)),
         None if options.skip_menu() => menu.show(Screen::Closed),
@@ -461,6 +467,7 @@ fn start(options: &Options) -> Result<Session, String> {
         stage_is_online: false,
         stage_is_new: true,
         folder,
+        skills,
         problem: None,
         news: None,
         hint: None,
@@ -619,7 +626,8 @@ fn shortcuts(
             session.game.slow_motion = !session.game.slow_motion;
         }
         if keys.just_pressed(KeyCode::KeyR) {
-            restart(session, session.game.players());
+            let bots = (0..session.game.players()).filter(|it| session.game.has_bot(*it)).count();
+            restart(session, session.game.players() - bots, bots);
         }
     } else if keys.just_pressed(KeyCode::KeyP) && again::showing(session).is_none() {
         if session.is_local_match() {
@@ -642,7 +650,8 @@ fn shortcuts(
     }
 }
 
-fn restart(session: &mut Session, players: usize) {
+/// A new match for so many people, and bots in the seats after them.
+fn restart(session: &mut Session, people: usize, bots: usize) {
     if session.game.by_script {
         // People get it back. The feel values may have been the script's own.
         reload_files(session);
@@ -650,8 +659,13 @@ fn restart(session: &mut Session, players: usize) {
     }
     session.seed += 1;
     session.over_for = 0.0;
-    if let Err(error) = session.game.restart(&session.picks.config(players, session.seed)) {
+    let swords = &session.menu.choices.swords;
+    let config = session.picks.with_bots(people, bots, session.seed, swords);
+    if let Err(error) = session.game.restart(&config) {
         session.problem = Some(error.to_string());
+    }
+    if bots > 0 {
+        session.game.add_bots(people, &session.picks.bots.skill, &session.skills);
     }
     session.clear_stage();
 }
@@ -710,6 +724,12 @@ fn reload_files(session: &mut Session) {
     let loaded = session.folder.read();
     let applied =
         loaded.and_then(|data| session.game.reload(data).map_err(|error| error.to_string()));
+    let applied = applied.and_then(|()| {
+        session.skills = session.folder.read_skills()?;
+        session.game.teach_bots(&session.skills);
+        session.menu.offer_skills(session.skills.names());
+        Ok(())
+    });
     // After a mistake the old values stay.
     session.problem = applied.err();
     if session.problem.is_none() {
@@ -799,7 +819,7 @@ fn play(
     session.over_for = if is_over { session.over_for + clock.seconds } else { 0.0 };
     // There's always a fight behind the menu.
     if nobody_plays && session.over_for > 4.0 {
-        restart(session, session.game.players());
+        restart(session, session.game.players(), 0);
     }
     session.inputs = inputs;
 

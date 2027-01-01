@@ -34,10 +34,11 @@ impl Tool {
     /// What this gamepad calls the button that has this name on an Xbox one.
     /// It's about the place: the lower one of four is A, a cross, or a B.
     pub fn button(self, xbox: &'static str) -> &'static str {
-        const NAMES: [(&str, &str, &str); 9] = [
+        const NAMES: [(&str, &str, &str); 10] = [
             ("A", "Cross", "B"),
             ("B", "Circle", "A"),
             ("X", "Square", "Y"),
+            ("Y", "Triangle", "X"),
             ("Start", "Options", "+"),
             ("Select", "Share", "-"),
             ("LB", "L1", "L"),
@@ -136,6 +137,10 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
         };
         return vec![hint(turn, steps), back("done")];
     }
+    if matches!(menu.lit(), Some(Item::Bots | Item::Skill)) {
+        let all = hint([tool.either("Enter", "A")], "change");
+        return vec![choose, all, back("leave")];
+    }
     if menu.lit() == Some(Item::Wins) {
         let turn = match tool.is_gamepad() {
             true => vec![Button::Stick("L")],
@@ -170,7 +175,12 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
         Screen::Map(Ahead::Match) => vec![choose, ok("fight here"), back("back")],
         Screen::Map(Ahead::Lobby) => vec![choose, ok("take this one"), back("back")],
         Screen::JoinHere | Screen::Players(_) => {
-            vec![hint([tool.either("Space", "A")], "go on"), back("leave")]
+            let mut hints = vec![hint([tool.either("Space", "A")], "go on")];
+            let can = |item| menu.items().contains(&item);
+            hints.extend(can(Item::Bots).then(|| hint([tool.either("X", "X")], "bots")));
+            hints.extend(can(Item::Skill).then(|| hint([tool.either("Y", "Y")], "how good")));
+            hints.push(back("leave"));
+            hints
         }
         Screen::Paused => {
             vec![choose, ok("go"), hint([tool.either("Esc", "Start")], "play on")]
@@ -264,13 +274,14 @@ pub fn in_match(
     tools: &[Tool],
     players: usize,
     is_first_round: bool,
+    has_bots: bool,
     looks: &Looks,
 ) -> Vec<Hint> {
     let mut hints = if is_first_round { controls(tools) } else { Vec::new() };
     // Everybody finds that one, and there's more room without it.
     hints.retain(|hint| hint.does != "pause");
     let playing = seats.devices.len();
-    if playing < players {
+    if playing < players && !has_bots {
         let color = looks.name(playing);
         hints.push(join(Tool::Xbox, seats, format!("join as {color}")));
     }
@@ -348,7 +359,9 @@ mod tests {
         seats.take(Device::Gamepad(Entity::PLACEHOLDER));
         let first = |tool| (Button::Round(Tool::button(tool, "A")), [tool]);
         for (a, tools) in [Tool::Xbox, Tool::PlayStation, Tool::Nintendo].map(first) {
-            for hints in [controls(&tools), in_match(&seats, &tools, 2, true, &Looks::default())] {
+            for hints in
+                [controls(&tools), in_match(&seats, &tools, 2, true, false, &Looks::default())]
+            {
                 assert_eq!((hints[1].does.as_str(), hints[1].buttons[0]), ("jump", a));
             }
         }

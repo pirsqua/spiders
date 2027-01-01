@@ -24,6 +24,10 @@ pub const COLORS: [(&str, Color); 9] = [
 /// The heads by their names, in the order of the client's `HEADS`.
 pub const HEADS: [&str; 3] = ["alien", "angry", "skull"];
 
+/// Only bots have this one, so that nobody takes them for a person. It comes after the
+/// others in the client's `HEADS`.
+pub const BOT_HEAD: &str = "bot";
+
 /// How different two colors have to be to fight each other, in steps of the OKLab color
 /// space, where black and white are 1 apart. Pink and orange, the closest two of the
 /// first four, have 0.23. Red and orange have 0.16, and in a fight that's a coin toss.
@@ -114,9 +118,17 @@ pub fn next_color(now: usize, by: isize, others: &[usize]) -> usize {
 }
 
 /// The head of a player, as a place in `HEADS`. Two can have the same one, because the
-/// color says who somebody is.
+/// color says who somebody is. A bot's is the one after the last.
 pub fn head(seat: usize, wish: &str) -> usize {
+    if wish == BOT_HEAD {
+        return HEADS.len();
+    }
     HEADS.iter().position(|head| *head == wish).unwrap_or(seat % HEADS.len())
+}
+
+/// What a head from `head` is called.
+pub fn head_name(head: usize) -> &'static str {
+    HEADS.get(head).copied().unwrap_or(BOT_HEAD)
 }
 
 #[cfg(test)]
@@ -211,5 +223,6 @@ mod tests {
     fn heads_go_by_name_or_by_seat() {
         assert_eq!([0, 1, 2, 3].map(|seat| head(seat, "")), [0, 1, 2, 0]);
         assert_eq!((head(0, "skull"), head(1, "helmet")), (2, 1));
+        assert_eq!([head(0, "skull"), head(0, "bot")].map(head_name), ["skull", "bot"]);
     }
 }

@@ -5,7 +5,7 @@
 //! program or an agent reads and acts on.
 
 use super::{Answer, Kind, Table};
-use crate::looks::{COLORS, HEADS, colors_in, head};
+use crate::looks::{COLORS, colors_in, head, head_name};
 use serde_json::{Map, Value, json};
 use sim::{Event, EventKind, Level, Phase, Pool, SpiderView, Vec2, View};
 use std::collections::VecDeque;
@@ -96,7 +96,7 @@ pub fn state(table: &impl Table) -> Map<String, Value> {
         json!({
             "player": number,
             "color": COLORS[colors[number]].0,
-            "head": HEADS[head(number, &setups[number].look.head)],
+            "head": head_name(head(number, &setups[number].look.head)),
             "wins": player.wins,
             "gone": player.gone,
             "spider": spider.map(state_of),

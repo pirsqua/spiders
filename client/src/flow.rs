@@ -57,6 +57,7 @@ struct Answer {
     /// What's lit, written, picked or turned up.
     small: (Option<Item>, String, String, u8),
     picks: (Vec<Look>, Vec<String>, Vec<Pick>),
+    bots: (usize, String),
     modifiers: Vec<ModifierPick>,
     wins: u32,
     comfort: Comfort,
@@ -67,10 +68,11 @@ impl Answer {
         let texts = (menu.name.clone(), menu.address.clone());
         let small = (menu.lit(), texts.0, texts.1, menu.volume);
         let picks = (seats.wishes(), seats.swords(), seats.picking());
+        let bots = (menu.bot_count(), menu.bots.skill.clone());
         let modifiers = menu.modifiers.clone();
         let (screen, seats) = (menu.screen().clone(), seats.devices.len());
         let (wins, comfort) = (menu.wins(), menu.comfort);
-        Answer { screen, seats, small, picks, modifiers, wins, comfort }
+        Answer { screen, seats, small, picks, bots, modifiers, wins, comfort }
     }
 
     /// Only for what somebody did. When a screen comes up by itself, it's silent.
@@ -130,6 +132,7 @@ fn follow_presses(
     }
     let pressed = presses.iter().map(|(_, press)| press.clone()).collect();
     for (device, press) in presses {
+        session.menu.people = seats.devices.len();
         let goes_on = matches!(press, Press::Confirm { .. } | Press::Start);
         if goes_on && session.screen_for < TIME_TO_LOOK {
             continue;
@@ -177,6 +180,7 @@ fn follow_presses(
             break;
         }
     }
+    session.menu.people = seats.devices.len();
     pressed
 }
 
@@ -215,6 +219,15 @@ fn joins_or_leaves(
         Press::Down => seats.push(device, Push::Down, choices),
         Press::Left => seats.push(device, Push::Sideways(-1), choices),
         Press::Right => seats.push(device, Push::Sideways(1), choices),
+        // Anybody may, so everybody's own stick stays for their own picks.
+        Press::Erase | Press::Type('x' | 'X') if *session.menu.screen() == Screen::JoinHere => {
+            session.menu.turn_bots(1);
+            true
+        }
+        Press::Upper | Press::Type('y' | 'Y') if *session.menu.screen() == Screen::JoinHere => {
+            session.menu.turn_skill(1);
+            true
+        }
         _ => false,
     }
 }
@@ -349,9 +362,11 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
 
 /// Begins a match on this screen, with everyone who has a seat.
 fn play_here(session: &mut Session, seats: &mut Seats) {
-    let players = seats.devices.len();
+    let people = seats.devices.len();
+    session.menu.people = people;
+    let bots = session.menu.bot_count();
     if let Some(map) = session.menu.choices.maps.get(session.menu.map) {
-        if players > map.most_players {
+        if people + bots > map.most_players {
             let note = format!("Only {} can start there.", map.most_players);
             session.menu.note = Some(note);
             return;
@@ -359,11 +374,12 @@ fn play_here(session: &mut Session, seats: &mut Seats) {
         session.picks.map = map.id.clone();
         session.picks.modifiers.clone_from(&session.menu.modifiers);
         session.picks.wins_needed = session.menu.wins_needed;
+        session.picks.bots = session.menu.bots.clone();
         keep_picks(session, seats);
     }
     session.game.paused = false;
-    // Someone who plays alone gets a second spider to practice on.
-    restart(session, players.max(TO_START_WITH));
+    // Someone who plays alone and wants no bots gets a second spider to practice on.
+    restart(session, people.max(TO_START_WITH - bots.min(1)), bots);
     session.menu.show(Screen::Closed);
     // Buttons that are still down belong to the last match, or to the menu.
     seats.let_go();
@@ -408,7 +424,7 @@ fn leave(session: &mut Session, seats: &mut Seats) {
 fn show_a_fight(session: &mut Session) {
     session.game.paused = false;
     session.game.slow_motion = false;
-    restart(session, TO_START_WITH);
+    restart(session, TO_START_WITH, 0);
 }
 
 /// Opens or joins a match with what's in the menu.

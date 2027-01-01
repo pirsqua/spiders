@@ -2,7 +2,9 @@
 //! the screen does. An online one is in `online.rs`.
 
 use crate::again::Tail;
+use crate::looks::Looks;
 use crate::recording::Recording;
+use harness::rivals::{Rival, Skills};
 use sim::{BladeView, SpiderView};
 use sim::{Event, GameData, Input, MatchConfig, Phase, SetupError, Sim, Snapshot, View};
 
@@ -26,6 +28,9 @@ pub struct Game {
     pub tail: Tail,
     /// A script began this match and plays all of it (see `script.rs`).
     pub by_script: bool,
+    /// The bots that people fight against, each in their seat.
+    bots: Vec<Option<Rival>>,
+    looks: Looks,
 }
 
 impl Game {
@@ -35,6 +40,8 @@ impl Game {
         Ok(Game {
             sim,
             data,
+            bots: Vec::new(),
+            looks: Looks::of(&config.players),
             before: now.clone(),
             now,
             waiting: 0.0,
@@ -57,6 +64,42 @@ impl Game {
         let (paused, slow_motion) = (self.paused, self.slow_motion);
         *self = Game { paused, slow_motion, ..Game::new(self.data.clone(), config)? };
         Ok(())
+    }
+
+    /// Every seat from this one on gets a bot that's as good as `skill` says.
+    pub fn add_bots(&mut self, first: usize, skill: &str, skills: &Skills) {
+        let Some(skill) = skills.nearest(skill) else { return };
+        let seed = self.sim.config().seed.wrapping_mul(1000);
+        let bot = |seat: usize| {
+            let seed = seed.wrapping_add(seat as u64 + 1);
+            (seat >= first).then(|| Rival::new(skill, &self.sim, seed))
+        };
+        self.bots = (0..self.players()).map(bot).collect();
+    }
+
+    /// The file that says how good they are has changed.
+    pub fn teach_bots(&mut self, skills: &Skills) {
+        for bot in self.bots.iter_mut().flatten() {
+            if let Some(skill) = skills.called(bot.skill()) {
+                bot.learn(skill);
+            }
+        }
+    }
+
+    pub fn has_bot(&self, player: usize) -> bool {
+        self.bots.get(player).is_some_and(Option::is_some)
+    }
+
+    /// Somebody goes on for this bot, with their own head.
+    pub fn take_seat_of_bot(&mut self, player: usize, head: usize) {
+        self.bots[player] = None;
+        self.looks.change_head(player, head);
+    }
+
+    /// What everybody looks like. That's in the setup of the match, but people can take a
+    /// bot's seat in the middle of it.
+    pub fn looks(&self) -> &Looks {
+        &self.looks
     }
 
     /// New feel values, right in the middle of the match.
@@ -115,6 +158,14 @@ impl Game {
         let mut inputs = inputs.to_vec();
         for (input, tap) in inputs.iter_mut().zip(&mut self.taps) {
             input.buttons |= std::mem::take(tap);
+        }
+        // They see every frame, whatever the screen shows, so a match with them goes the
+        // same way on every screen. To the sim and the replay they're like people.
+        for (player, bot) in self.bots.iter_mut().enumerate() {
+            if let Some(bot) = bot {
+                inputs.resize(inputs.len().max(player + 1), Input::default());
+                inputs[player] = bot.next(&self.now, player);
+            }
         }
         self.tail.add(&self.sim, &inputs);
         self.sim.step(&inputs);

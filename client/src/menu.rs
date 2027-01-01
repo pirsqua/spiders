@@ -3,7 +3,8 @@
 
 use crate::address::{Address, PORT};
 use crate::comfort::{Amount, Comfort};
-use crate::picks::{self, Choices, LEVELS, turn_wins};
+use crate::controls::MOST_PLAYERS;
+use crate::picks::{self, BotPicks, Choices, LEVELS, turn_wins};
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
 use crate::replays::Entry;
 use crate::speaker::{LOUDEST, TO_START_WITH};
@@ -84,6 +85,9 @@ pub enum Item {
     Quit,
     /// Everyone on this screen has what they want.
     StartHere,
+    /// How many bots play along, and how good they are. Left and right change them.
+    Bots,
+    Skill,
     /// One of the maps.
     Map(usize),
     /// Leads to them from the lobby.
@@ -139,6 +143,8 @@ pub enum Press {
     Back,
     Type(char),
     Erase,
+    /// The upper one of the four buttons on a gamepad.
+    Upper,
     Paste(String),
     /// The mouse moved onto this item.
     Point(usize),
@@ -223,6 +229,12 @@ pub struct Menu {
     pub modifiers: Vec<ModifierPick>,
     /// Rounds that win, if somebody picked another number than the usual one.
     pub wins_needed: Option<u32>,
+    /// Who else there is to fight against on this screen.
+    pub bots: BotPicks,
+    /// The names of what they can be, from the weakest to the strongest.
+    pub skills: Vec<String>,
+    /// How many people have a seat here.
+    pub people: usize,
     pub replays: Vec<Entry>,
     /// Where they are.
     pub replay_folder: PathBuf,
@@ -249,6 +261,9 @@ impl Menu {
             map: 0,
             modifiers: Vec::new(),
             wins_needed: None,
+            bots: BotPicks::default(),
+            skills: Vec::new(),
+            people: 0,
             replays: Vec::new(),
             replay_folder: PathBuf::new(),
             page: 0,
@@ -325,7 +340,15 @@ impl Menu {
                 let play = [Item::PlayHere, Item::Open, Item::Join, Item::Replays];
                 play.into_iter().chain([Item::Volume, Item::Comfort, Item::Quit]).collect()
             }
-            Screen::JoinHere => vec![Item::StartHere, Item::Back],
+            Screen::JoinHere => {
+                let mut items = vec![Item::StartHere];
+                if self.people < MOST_PLAYERS && !self.skills.is_empty() {
+                    items.push(Item::Bots);
+                    items.extend((self.bot_count() > 0).then_some(Item::Skill));
+                }
+                items.push(Item::Back);
+                items
+            }
             Screen::Map(_) => {
                 let maps = (0..self.choices.maps.len()).map(Item::Map);
                 // The lobby has its own way to the modifiers.
@@ -424,6 +447,7 @@ impl Menu {
             Press::Back => return self.go_back(),
             Press::Type(c) => self.write(c),
             Press::Erase => self.erase(),
+            Press::Upper => {}
             Press::Paste(text) => self.paste(&text),
         }
         None
@@ -476,6 +500,8 @@ impl Menu {
                     *amount = amount.turned(by);
                 }
             }
+            _ if self.lit() == Some(Item::Bots) => self.turn_bots(by),
+            _ if self.lit() == Some(Item::Skill) => self.turn_skill(by),
             _ if self.lit() == Some(Item::Volume) => {
                 self.volume = self.volume.saturating_add_signed(by as i8).min(LOUDEST);
             }
@@ -490,6 +516,29 @@ impl Menu {
             Some(Item::Flashes) => Some(&mut self.comfort.flashes),
             _ => None,
         }
+    }
+
+    /// How many bots there will be next to the people who have a seat.
+    pub fn bot_count(&self) -> usize {
+        if self.skills.is_empty() { 0 } else { self.bots.count(self.people) }
+    }
+
+    /// So many more or less.
+    pub fn turn_bots(&mut self, by: isize) {
+        self.bots.turn(self.people, by);
+    }
+
+    pub fn turn_skill(&mut self, by: isize) {
+        self.bots.turn_skill(&self.skills, by);
+    }
+
+    /// What the bots can be, after the file was read. If theirs is gone, they're in the
+    /// middle.
+    pub fn offer_skills(&mut self, skills: Vec<String>) {
+        if !skills.contains(&self.bots.skill) {
+            self.bots.skill = skills.get(skills.len() / 2).cloned().unwrap_or_default();
+        }
+        self.skills = skills;
     }
 
     /// Rounds that win the next match.
@@ -525,6 +574,9 @@ impl Menu {
         match item {
             Item::PlayHere => self.show(Screen::JoinHere),
             Item::StartHere => self.show(Screen::Map(Ahead::Match)),
+            // For people with only a mouse. They go around.
+            Item::Bots => self.turn_bots(1),
+            Item::Skill => self.turn_skill(1),
             Item::PickMap => self.show(Screen::Map(Ahead::Lobby)),
             Item::Modifiers => match self.screen {
                 Screen::Lobby(_) => self.show(Screen::Modifiers(Ahead::Lobby)),

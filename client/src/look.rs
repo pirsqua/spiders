@@ -282,6 +282,17 @@ fn spawn_sign(button: &mut ChildSpawnerCommands, words: &str) {
         "Square" => {
             button.spawn((node(15.0, 15.0, 2.5, px(0)), BorderColor::all(Color::WHITE)));
         }
+        "Triangle" => {
+            // Where the middle of each side is, and which way it goes.
+            for (x, y, turn) in [(0.0, 5.5, 0.0f32), (-4.6, -1.6, -60.0), (4.6, -1.6, 60.0)] {
+                let place = UiTransform {
+                    translation: Val2::px(x, y),
+                    rotation: Rot2::degrees(turn),
+                    ..default()
+                };
+                button.spawn((node(18.0, 2.5, 0.0, px(0)), place, BackgroundColor(Color::WHITE)));
+            }
+        }
         _ => {
             spawn_letters(button, words, SMALL, Color::WHITE);
         }

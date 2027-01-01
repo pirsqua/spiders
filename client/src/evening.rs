@@ -9,7 +9,7 @@ use crate::hints::Tool;
 use crate::menu::{Ahead, Behind, Goal, Item, Screen};
 use crate::neon::Eye;
 use crate::online::Now;
-use crate::picks::Picks;
+use crate::picks::{BotPicks, Picks};
 use crate::pretend::{Driver, PretendPads};
 use crate::remembered::Remembered;
 use crate::speaker::Speaker;
@@ -22,6 +22,7 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::CursorMoved;
 use harness::bots::Bot;
 use harness::control::{Pad, PadButton};
+use harness::looks::{HEADS, head_name};
 use sim::{Buttons, Level, ModifierPick, Phase};
 use sound::bank::Sound;
 use sound::mixer::Order;
@@ -58,6 +59,9 @@ impl Computer {
         session.remembered = None;
         session.picks = Picks::default();
         session.menu.pick_map(&Picks::default().map);
+        session.menu.bots = BotPicks::default();
+        let skills = session.skills.names();
+        session.menu.offer_skills(skills);
         session.menu.name = name.into();
         session.menu.address.clear();
         let mut app = App::new();
@@ -272,6 +276,97 @@ fn an_evening_on_one_couch() {
     assert!(couch.frame() < before);
     couch.tap(1, PadButton::B);
     assert_eq!(*couch.screen(), Screen::Replays);
+}
+
+/// Who plays which seat, as it looks: people have names, and bots a head of their own.
+fn heads(couch: &Computer) -> Vec<&'static str> {
+    let (shown, players) = (couch.session().shown(), couch.session().game.players());
+    (0..players).map(|player| head_name(shown.looks().head(player))).collect()
+}
+
+#[test]
+fn somebody_alone_fights_bots_and_a_late_friend_takes_the_seat_of_one() {
+    let mut couch = Computer::new("bots");
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.pick(0, Item::PlayHere);
+    couch.tap(0, PadButton::A);
+    couch.wait(1.0);
+    // Alone, there's one without asking. Here it's two, and they get better.
+    assert_eq!(couch.session().menu.bot_count(), 1);
+    couch.tap(0, PadButton::X);
+    assert_eq!(couch.session().menu.bots.skill, "Normal");
+    couch.tap(1, PadButton::Y);
+    assert_eq!((couch.session().menu.bot_count(), couch.seats().devices.len()), (2, 1));
+    couch.tap(0, PadButton::A);
+    couch.wait(0.5);
+    couch.tap(0, PadButton::A);
+    assert_eq!((couch.screen(), heads(&couch)), (&Screen::Closed, vec!["alien", "bot", "bot"]));
+    let places = |couch: &Computer| -> Vec<sim::Vec2> {
+        let view = couch.session().game.sim().view();
+        view.spiders.iter().map(|spider| spider.at).collect()
+    };
+    let before = places(&couch);
+    couch.wait(4.0);
+    let moved: Vec<bool> =
+        before.iter().zip(places(&couch)).map(|(a, b)| (*a - b).length() > 1.0).collect();
+    assert_eq!(moved[1..], [true, true], "the bots play");
+
+    // A stray press doesn't end a bot's fight. Somebody who means it gets the seat.
+    let color = couch.session().shown().looks().color(1);
+    couch.tap(1, PadButton::A);
+    assert_eq!(couch.seats().devices.len(), 1);
+    assert!(couch.session().hint.is_some());
+    couch.tap(1, PadButton::Start);
+    assert_eq!((couch.screen(), couch.seats().devices.len()), (&Screen::Closed, 2));
+    assert_eq!(heads(&couch), ["alien", "angry", "bot"]);
+    assert_eq!(couch.session().shown().looks().color(1), color);
+    assert_eq!(couch.seats().looks().color(1), color);
+
+    // The next match has the same three seats.
+    couch.tap(0, PadButton::Start);
+    assert_eq!(*couch.screen(), Screen::Paused);
+    let frame = couch.frame();
+    couch.wait(0.5);
+    assert_eq!(couch.frame(), frame, "bots wait as well");
+    couch.pick(0, Item::Restart);
+    assert_eq!(heads(&couch), ["alien", "angry", "bot"]);
+    couch.wait(4.0);
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::LeaveMatch);
+    couch.wait(0.5);
+
+    // The replays go exactly the same way again, and the bots still look like bots.
+    couch.pick(0, Item::Replays);
+    let replays = couch.session().menu.replays.clone();
+    assert_eq!(replays.len(), 2);
+    for entry in replays {
+        let replay = sim::Replay::from_bytes(&std::fs::read(&entry.path).unwrap()).unwrap();
+        assert!(replay.frames() > 200);
+        assert!(sim::Playback::new(replay).unwrap().verify().is_ok());
+        assert!(entry.about.unwrap().looks.head(2) == HEADS.len());
+    }
+}
+
+#[test]
+fn without_bots_there_is_somebody_to_practice_on() {
+    let mut couch = Computer::new("practice");
+    couch.plug_in(0);
+    couch.pick(0, Item::PlayHere);
+    couch.tap(0, PadButton::A);
+    couch.wait(1.0);
+    for count in [2, 3, 0] {
+        couch.tap(0, PadButton::X);
+        assert_eq!(couch.session().menu.bot_count(), count);
+    }
+    couch.tap(0, PadButton::A);
+    couch.wait(0.5);
+    couch.tap(0, PadButton::A);
+    assert_eq!(heads(&couch), ["alien", "angry"]);
+    let at = |couch: &Computer| couch.session().game.sim().view().spiders[1].at;
+    couch.wait(1.0);
+    let before = at(&couch);
+    couch.wait(2.0);
+    assert!((at(&couch) - before).length() < 0.1, "it stands still");
 }
 
 #[test]
@@ -594,6 +689,7 @@ fn someone_who_comes_late_asks_first() {
     let mut couch = Computer::new("late");
     (0..3).for_each(|number| couch.plug_in(number));
     // Alone against a spider that stands still, until a second one sits down.
+    couch.session_mut().menu.bots.wanted = Some(0);
     couch.begin_here(&[0]);
     couch.wait(2.0);
     let frame = couch.frame();

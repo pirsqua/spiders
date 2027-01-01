@@ -21,7 +21,7 @@ use crate::replays::{Entry, how_long_ago, time};
 use crate::sign::LEAN;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
-use harness::looks::is_free;
+use harness::looks::{self, BOT_HEAD, is_free};
 use sim::ModifierPick;
 
 const WRONG: Color = Color::srgb(1.0, 0.45, 0.4);
@@ -233,7 +233,11 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
             "REPLAYS"
         }
         Screen::Players(_) | Screen::JoinHere => {
-            rows.push(Row::Places(who_plays(seats, tool, &menu.choices)));
+            let bots = match menu.screen() {
+                Screen::JoinHere => menu.bot_count(),
+                _ => 0,
+            };
+            rows.push(Row::Places(who_plays(seats, tool, &menu.choices, bots, &menu.bots.skill)));
             if seats.devices.is_empty() {
                 // Nobody can go on yet. How to sit down is on every place.
                 hints.remove(0);
@@ -244,7 +248,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         }
         Screen::Map(ahead) => {
             let players = match ahead {
-                Ahead::Match => seats.devices.len(),
+                Ahead::Match => seats.devices.len() + menu.bot_count(),
                 // Others can still come.
                 Ahead::Lobby => MOST_PLAYERS,
             };
@@ -322,7 +326,8 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                     _ => true,
                 };
                 // Alone, there's a second spider that only stands there.
-                let is_alone = *item == Item::StartHere && seats.devices.len() == 1;
+                let is_alone =
+                    *item == Item::StartHere && seats.devices.len() == 1 && menu.bot_count() == 0;
                 let text = if is_alone { "Practice alone" } else { label(*item, menu, online) };
                 let text = match (item, menu.one_more) {
                     (Item::OneMore, Some(players)) => format!("New match for {players}"),
@@ -336,6 +341,9 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                         0 => "Modifiers: none".into(),
                         count => format!("Modifiers: {count} on"),
                     },
+                    (Item::Bots, _) if menu.bot_count() == 0 => "Bots: none".into(),
+                    (Item::Bots, _) => format!("Bots: {}", menu.bot_count()),
+                    (Item::Skill, _) => menu.bots.skill.clone(),
                     (Item::Wins, _) => format!("Rounds to win: {}", menu.wins()),
                     (Item::Volume, _) if menu.volume == 0 => "Volume off".into(),
                     (Item::Volume, _) => format!("Volume {}", menu.volume),
@@ -453,7 +461,7 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         // These have their own place on the screen, or a number in them.
         Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
         Item::OneMore | Item::Volume | Item::Map(_) | Item::PickMap => "",
-        Item::Modifiers | Item::Modifier(_) | Item::Wins => "",
+        Item::Modifiers | Item::Modifier(_) | Item::Wins | Item::Bots | Item::Skill => "",
         Item::Erase | Item::Clear | Item::Done | Item::Shake | Item::Flashes => "",
     }
 }
@@ -481,12 +489,28 @@ fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats, online: Option<&Online>, to
     }
 }
 
-/// A place for everyone who can play, whether somebody has it or not.
-fn who_plays(seats: &Seats, tool: Tool, choices: &Choices) -> Vec<Place> {
+/// A place for everyone who can play, whether somebody has it or not. The bots come right
+/// after the people.
+fn who_plays(seats: &Seats, tool: Tool, choices: &Choices, bots: usize, skill: &str) -> Vec<Place> {
+    // They have the color that whoever sits down there gets.
+    let in_match = Looks::new(&seats.wishes());
+    let first_bot = seats.devices.len().max(1);
+    // Once there's no free place, people can still have a bot's.
+    let is_full = !seats.devices.is_empty() && first_bot + bots == MOST_PLAYERS;
     let (looks, swords, picking) = (seats.looks(), seats.swords(), seats.picking());
     let place = |player: usize| {
         if player >= seats.devices.len() {
             let join = hints::join(tool, seats, "").buttons;
+            if (first_bot..first_bot + bots).contains(&player) {
+                let color = in_match.color(player);
+                return Place {
+                    ink: in_match.ink(player),
+                    picture: Some(Motif::Head(looks::head(player, BOT_HEAD), color)),
+                    with: format!("{skill} bot"),
+                    join: if is_full { join } else { Vec::new() },
+                    ..free(in_match.name(player))
+                };
+            }
             return Place { join, ..free("Join") };
         }
         Place {
@@ -733,8 +757,9 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Buttons(buttons) => {
             panel.spawn(in_a_row(12.0)).with_children(|row| {
+                let wide = if buttons.len() > 2 { 270.0 } else { 330.0 };
                 for (item, text, how) in buttons {
-                    spawn_word(row, *item, text, *how, Vec2::new(330.0, BUTTON));
+                    spawn_word(row, *item, text, *how, Vec2::new(wide, BUTTON));
                 }
             });
         }
@@ -1250,9 +1275,13 @@ mod tests {
     #[test]
     fn every_screen_fits_and_can_be_read() {
         let mut pages = Vec::new();
-        for (players, lost) in [(4, 0), (4, 3), (1, 0)] {
+        for (players, lost) in [(4, 0), (4, 3), (2, 0), (1, 0)] {
             for screen in screens() {
                 let mut menu = menu(screen, &NAMES);
+                // So many that they fill the table, or as many as there can be.
+                menu.offer_skills(vec!["Normal".into()]);
+                menu.people = players;
+                menu.bots.wanted = Some(3);
                 if menu.is_typing() {
                     menu.note = Some(
                         "Only addresses like 192.0.2.10 work, not the long ones (IPv6).".into(),
@@ -1340,8 +1369,9 @@ mod tests {
 
     #[test]
     fn a_free_place_says_how_to_sit_down() {
-        let join =
-            |seats: &Seats| who_plays(seats, Tool::Xbox, &Choices::default()).pop().unwrap().join;
+        let join = |seats: &Seats| {
+            who_plays(seats, Tool::Xbox, &Choices::default(), 0, "").pop().unwrap().join
+        };
         let a = Button::Round("A");
         assert_eq!(join(&Seats::default()), [a, Button::Key("Space")]);
         // There's only one keyboard.

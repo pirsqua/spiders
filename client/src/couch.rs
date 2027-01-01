@@ -29,7 +29,9 @@ pub fn follow(
         return None;
     }
     for (device, knob) in knobs {
-        if matches!(knob, Knob::Jump | Knob::Start) && sits_down(session, seats, *device, is_over) {
+        if matches!(knob, Knob::Jump | Knob::Start)
+            && sits_down(session, seats, *device, *knob, is_over)
+        {
             continue;
         }
         let can_be_skipped = is_over && session.over_for > RESULT_AT_LEAST;
@@ -66,16 +68,31 @@ pub fn go_on(session: &mut Session) {
     session.menu.show(Screen::Closed);
 }
 
-/// Takes the place of a gamepad that's gone, or a free seat. After a match
+/// Takes the place of a gamepad that's gone, a free seat, or that of a bot. After a match
 /// there's always room, because the next one can be bigger.
-fn sits_down(session: &mut Session, seats: &mut Seats, device: Device, is_over: bool) -> bool {
+fn sits_down(
+    session: &mut Session,
+    seats: &mut Seats,
+    device: Device,
+    knob: Knob,
+    is_over: bool,
+) -> bool {
     let has_room = seats.devices.len() < session.game.players() || is_over;
     if seats.take_over(device) {
         return true;
     }
+    // A bot is in the middle of a fight, and a stray press mustn't end that.
+    let player = seats.devices.len();
+    if session.game.has_bot(player) && !is_over && knob != Knob::Start {
+        return false;
+    }
     let is_new = has_room && seats.take(device);
     if is_new {
-        let player = seats.devices.len() - 1;
+        if session.game.has_bot(player) {
+            seats.paint(player, session.game.looks().color(player));
+            session.game.take_seat_of_bot(player, seats.looks().head(player));
+            session.menu.bots.lose_one();
+        }
         let hint = format!("{} is {}", seats.name(player), seats.looks().name(player));
         session.hint = Some((hint, HINT_SHOWN));
     }

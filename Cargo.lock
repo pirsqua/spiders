@@ -2689,8 +2689,10 @@ dependencies = [
 name = "harness"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
  "sim",
+ "toml",
 ]
 
 [[package]]

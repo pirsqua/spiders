@@ -8,3 +8,4 @@ pub mod headless;
 pub mod looks;
 pub mod picture;
 mod png;
+pub mod rivals;

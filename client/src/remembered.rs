@@ -44,6 +44,7 @@ impl Remembered {
             *sword = last;
         }
         picks.wins_needed = value("wins").parse().ok();
+        picks.bots.skill = clean(value("bots"));
         picks.looks = from_names(&read_names(value("colors")), &read_names(value("heads")));
         let name = name.unwrap_or_else(default_name);
         Remembered { path, name, address, volume, comfort, picks }
@@ -84,13 +85,14 @@ impl Remembered {
     fn write(&self) {
         let Remembered { path, name, address, volume, comfort, picks } = self;
         let [shake, flashes] = [comfort.shake, comfort.flashes].map(Amount::name);
-        let Picks { map, swords, wins_needed, .. } = picks;
+        let Picks { map, swords, wins_needed, bots, .. } = picks;
+        let skill = &bots.skill;
         let wins = wins_needed.map_or(String::new(), |wins| wins.to_string());
         let [swords, colors, heads] =
             [swords, &picks.colors(), &picks.heads()].map(|names| names.join(","));
         let text = format!(
             "name={name}\naddress={address}\nvolume={volume}\nmap={map}\nswords={swords}\n\
-             colors={colors}\nheads={heads}\nwins={wins}\nshake={shake}\n\
+             colors={colors}\nheads={heads}\nwins={wins}\nbots={skill}\nshake={shake}\n\
              flashes={flashes}\n"
         );
         if let Err(error) = std::fs::write(path, text) {

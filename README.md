@@ -44,9 +44,14 @@ only an outline, so nobody gets mistaken for somebody else.
 | Regular | green | 4.8 m | a bit of everything |
 | Extra long | red | 6 m | reaches furthest, but it's heavy |
 
+**Bots** take the seats that nobody has. X on the gamepad or the keyboard says how many
+there are, and Y how good they are: easy, normal or hard. Whoever is alone finds one
+there already. They're the ones with a box for a head and an antenna. A friend who comes
+late presses Start and gets the seat of one, in the middle of the fight.
+
 One more press leads to the maps, and another one starts the match. Below the maps, left
-and right set how many won rounds it takes, from 1 to 10. Alone, you get a
-second spider that stands still, to practice on. The game remembers the map, the rounds,
+and right set how many won rounds it takes, from 1 to 10. Alone and
+without bots, you get a second spider that stands still, to practice on. The game remembers the map, the rounds,
 the swords and the looks, and **Picks and map** in the pause menu, or B after a match, leads back to
 them with the same players.
 
@@ -173,6 +178,9 @@ F1 shows some numbers and turns on keys for this: P lets everything stand still,
 plays one frame, T is slow motion and R begins a new match. F1 turns them off again.
 
 Online, a change counts from the next match on, and everyone needs the same file.
+
+**How good the bots are** is in `data/bots.toml`: how late they see what you do, how far
+off they aim, and more. Saving it changes the bots in the match at once.
 
 `data/maps/bridge.toml` works too. A changed map shows up in the next round, or
 right away with R or **Start over** in the pause menu. Every file in that folder is a

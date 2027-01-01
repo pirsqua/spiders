@@ -95,6 +95,7 @@ fn name(shown: Shown, seats: &Seats, player: usize) -> String {
         }
         // Several people here, or nobody yet.
         _ if player < seats.devices.len() => seats.name(player),
+        Shown::Here(game) if game.has_bot(player) => "bot".into(),
         _ => "free".into(),
     }
 }

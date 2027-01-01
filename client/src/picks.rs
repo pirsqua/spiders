@@ -2,9 +2,11 @@
 //! is to pick from comes from the data files, so a new sword, map or modifier there
 //! shows up by itself.
 
+use crate::controls::MOST_PLAYERS;
 use crate::lettering::Sketch;
 use crate::looks::from_names;
 use harness::data::{MAP, SEAT_SWORDS, spider_with};
+use harness::looks::BOT_HEAD;
 use sim::{GameData, Level, Look, MOST_WINS, MatchConfig, Mode, ModifierPick, PlayerSetup};
 
 /// What a match on this computer is played with.
@@ -22,13 +24,54 @@ pub struct Picks {
     pub modifiers: Vec<ModifierPick>,
     /// Rounds that win a match, once somebody wants another number than the usual one.
     pub wins_needed: Option<u32>,
+    /// Who else there is to fight against, on this computer.
+    pub bots: BotPicks,
+}
+
+/// How many bots play along on one screen, and how good they are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BotPicks {
+    /// Nothing, until somebody picks a number. Then there's one for whoever is alone, and
+    /// none for two or more people.
+    pub wanted: Option<usize>,
+    /// The name of their skill in `data/bots.toml`.
+    pub skill: String,
+}
+
+impl BotPicks {
+    /// How many there are next to so many people. They only get seats that nobody has.
+    pub fn count(&self, people: usize) -> usize {
+        let usual = usize::from(people <= 1);
+        self.wanted.unwrap_or(usual).min(MOST_PLAYERS - people.clamp(1, MOST_PLAYERS))
+    }
+
+    /// One more or less. It goes around at both ends.
+    pub fn turn(&mut self, people: usize, by: isize) {
+        let most = MOST_PLAYERS - people.clamp(1, MOST_PLAYERS);
+        let next = self.count(people) as isize + by;
+        self.wanted = Some(next.rem_euclid(most as isize + 1) as usize);
+    }
+
+    /// The next of these skills, or the one before.
+    pub fn turn_skill(&mut self, names: &[String], by: isize) {
+        let now = names.iter().position(|name| *name == self.skill).unwrap_or(0);
+        if !names.is_empty() {
+            let next = (now as isize + by).rem_euclid(names.len() as isize);
+            self.skill.clone_from(&names[next as usize]);
+        }
+    }
+
+    /// A person sat down where a bot was, so there's one less from now on.
+    pub fn lose_one(&mut self) {
+        self.wanted = self.wanted.map(|wanted| wanted.saturating_sub(1));
+    }
 }
 
 impl Default for Picks {
     fn default() -> Self {
         let swords = SEAT_SWORDS.map(String::from).into();
         let (map, looks, modifiers) = (MAP.into(), Vec::new(), Vec::new());
-        Picks { map, swords, looks, modifiers, wins_needed: None }
+        Picks { map, swords, looks, modifiers, wins_needed: None, bots: BotPicks::default() }
     }
 }
 
@@ -43,6 +86,26 @@ impl Picks {
 
     pub fn heads(&self) -> Vec<String> {
         self.looks.iter().map(|look| look.head.clone()).collect()
+    }
+
+    /// The same with bots in the seats after the people. They look like bots, in the color
+    /// that whoever sits down there would have, and every match they get other swords.
+    pub fn with_bots(
+        &self,
+        people: usize,
+        bots: usize,
+        seed: u64,
+        swords: &[Sword],
+    ) -> MatchConfig {
+        let mut config = self.config(people + bots, seed);
+        for (seat, player) in config.players.iter_mut().enumerate().skip(people) {
+            player.look.head = BOT_HEAD.into();
+            let dice = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(17 * seat as u32);
+            if let Some(sword) = swords.get(dice as usize % swords.len().max(1)) {
+                player.spider = spider_with(&sword.id);
+            }
+        }
+        config
     }
 
     pub fn config(&self, players: usize, seed: u64) -> MatchConfig {

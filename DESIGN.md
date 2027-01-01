@@ -264,6 +264,7 @@ data/
   weapons/blade.toml   name, how it's held, picture and sound names
   spiders/basic.toml   name, colors, and any differences from feel.toml
   modifiers/dust.toml  one file for each match modifier, see section 6
+  bots.toml            how good the bots are that people fight, see section 10. The sim never reads it
 ```
 
 A taste of `feel.toml`:
@@ -677,7 +678,7 @@ Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the v
 
 ### Around one screen
 
-Before a match, everyone who plays presses A, or Space on the keyboard, and gets a seat and a color, which they can change. Alone, there's a second spider that stands still, to practice on, and whoever comes next can take it at any time. The rules for everything that can happen during a match are in `couch.rs`, and who sits where is in `controls.rs`:
+Before a match, everyone who plays presses A, or Space on the keyboard, and gets a seat and a color, which they can change. Alone, there's a bot to fight, or up to three, and beside friends bots fill the seats that nobody has ("Bots to fight" below). Without bots there's a second spider that stands still, to practice on, and whoever comes next can take it at any time. The rules for everything that can happen during a match are in `couch.rs`, and who sits where is in `controls.rs`:
 
 - **A pause** comes with Start, Esc or P, and also when another window comes to the front. Go on, start over, or back to the menu.
 - **A lost gamepad** pauses the match, and the screen says whose it is. The seat stays taken: when the gamepad is back, it's the same player. Any device without a seat can take over with A or Space. Some systems think that a gamepad is a new one when it comes back through another cable, so one of the same make that has just been plugged in gets the seat too. If nobody comes, the match can go on and that spider stands still.
@@ -687,6 +688,17 @@ Before a match, everyone who plays presses A, or Space on the keyboard, and gets
 - **What to press** is at the bottom of every screen, for whatever was used last, as drawn buttons that look like the ones on that gamepad or keyboard (`hints.rs` picks them, `look.rs` draws them). All controls of a fight, with A or Space for the jump among the first, stand where people join and during a pause. In a match they stand in a strip at the bottom, until everyone has had a round to learn them. The camera leaves room for the strip, so nothing of the fight is ever behind it (`strip.rs`).
 - **All sizes** are made for a window of 1280 to 720 and grow with it, because on a television people sit far away.
 - **Few words, and big ones.** What you have to read has capitals 20 steps high (30 dots on a television with 1080 lines), and nothing is lower than 14 (20 dots there, and 15 on a Steam Deck). When something doesn't fit, a word goes, not the size. A test lays out every screen with four players, the longest and widest names and every kind of gamepad, for four shapes of windows, and looks whether anything sticks out, covers something else or is too small (`fits.rs`).
+
+### Bots to fight
+
+On one screen, bots can take any seat that no person has, up to four spiders in all.
+
+- **They sit down where people do.** On the screen that asks who plays, X says how many and Y how good they are, for everybody, and the two buttons in the middle do the same for a mouse. So everybody's own stick stays for their own picks. Whoever is alone finds one bot there already, two or more people find none, and a number that somebody picked stays until the game closes. How good they are is remembered for the next evening.
+- **Nobody takes them for a person.** They have a head that nobody can pick (`BOT_HEAD`), a box with an antenna, in the color that whoever sits down there would have. Their sword is another one in every match.
+- **A late friend takes a bot's seat** with Start or Enter, in the middle of the fight, and gets their own head in the same color. Then there's one bot less from that match on. A or Space only shows a hint, because a stray press mustn't end a bot's fight.
+- **To the sim they're people.** A bot gives the same eight bytes of input in every frame, so the match, its hash and its replay don't know the difference. `Game::one_frame` asks them, once for every frame of the match and not for every picture, so a match goes the same way on every screen.
+- **They don't cheat.** They press the same buttons with the same limits, see the others as they were a moment ago, and aim with a thumb that's a bit off. How much of that is in `data/bots.toml`, and saving the file changes the bots in the running match. The code is in `harness/src/rivals`.
+- **Not online.** The bots of `--demo`, of scripts and of the fight behind the menu are the older ones in `harness/src/bots.rs`.
 
 ### Menu and online play
 

@@ -157,6 +157,11 @@ impl Seats {
         }
     }
 
+    /// Somebody sat down in the middle of a match, where there was one with this color.
+    pub fn paint(&mut self, player: usize, color: usize) {
+        self.seats[player].look.color = COLORS[color].0.into();
+    }
+
     /// From now on, left and right change something else for this player.
     pub fn next_pick(&mut self, player: usize) {
         let pick = &mut self.seats[player].pick;

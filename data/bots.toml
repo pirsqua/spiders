@@ -1,0 +1,24 @@
+# How good the bots are that people can fight against, from the weakest to the strongest.
+# The menu offers them in this order, under these names. Save this file while the game runs,
+# and the bots in the match change at once.
+#
+# Nothing here cheats: a bot presses the same buttons as a person, and sees the others a
+# moment late.
+#
+# reaction      how many seconds late it sees what the others do. People need about 0.2
+# aim_error     how far off it aims, usually, in degrees. It wanders, like a thumb does
+
+[[bots]]
+name = "Easy"
+reaction = 0.40
+aim_error = 24.0
+
+[[bots]]
+name = "Normal"
+reaction = 0.25
+aim_error = 12.0
+
+[[bots]]
+name = "Hard"
+reaction = 0.17
+aim_error = 6.0

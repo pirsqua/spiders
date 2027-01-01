@@ -1,5 +1,5 @@
-//! The heads to pick from. A new one needs an entry in `HEADS`, and its name in
-//! `harness/src/looks.rs`. A head only changes the looks, never a match. In a fight
+//! The heads to pick from, and the one of a bot. A new one needs an entry in `HEADS`, before
+//! the last one, and its name in `harness/src/looks.rs`. A head only changes the looks, never a match. In a fight
 //! `spider.rs` paints them, and on the menus `lettering.rs`.
 
 use bevy::prelude::*;
@@ -17,7 +17,7 @@ const fn v(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
 }
 
-pub const HEADS: [Head; 3] = [
+pub const HEADS: [Head; 4] = [
     // Alien: a wide skull with a small chin, and two big almonds that slant down to the middle.
     Head {
         shell: &[&[
@@ -124,6 +124,32 @@ pub const HEADS: [Head; 3] = [
                 v(-0.30, -0.40),
             ],
             &[v(0.05, -0.40), v(0.24, -0.84), v(0.05, -0.74), v(-0.14, -0.84)],
+        ],
+    },
+    // Bot: a box with a bolt on each side, an antenna, and two square eyes over a slot.
+    // Nobody can pick this one.
+    Head {
+        shell: &[
+            &[
+                v(-1.16, 1.06),
+                v(-0.90, 1.14),
+                v(0.90, 1.14),
+                v(1.16, 1.06),
+                v(1.20, 0.80),
+                v(1.14, -0.86),
+                v(0.96, -1.10),
+                v(-0.96, -1.10),
+                v(-1.14, -0.86),
+                v(-1.20, 0.80),
+            ],
+            &[v(0.90, 0.42), v(1.52, 0.36), v(1.52, -0.36), v(0.90, -0.42)],
+            &[v(-0.90, 0.42), v(-1.52, 0.36), v(-1.52, -0.36), v(-0.90, -0.42)],
+            &[v(-0.20, 0.90), v(-0.16, 1.54), v(0.16, 1.54), v(0.20, 0.90)],
+        ],
+        eyes: &[
+            &[v(0.16, 0.60), v(0.86, 0.60), v(0.86, -0.06), v(0.16, -0.06)],
+            &[v(-0.16, 0.60), v(-0.86, 0.60), v(-0.86, -0.06), v(-0.16, -0.06)],
+            &[v(-0.56, -0.48), v(0.56, -0.48), v(0.56, -0.72), v(-0.56, -0.72)],
         ],
     },
 ];

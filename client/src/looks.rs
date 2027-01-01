@@ -35,6 +35,13 @@ impl Looks {
         self.0.get(player).map_or(looks::head(player, ""), |(_, head)| *head)
     }
 
+    /// From now on, this player has another head.
+    pub fn change_head(&mut self, player: usize, head: usize) {
+        if let Some((_, old)) = self.0.get_mut(player) {
+            *old = head;
+        }
+    }
+
     /// The colors that everybody but this player has.
     pub fn others(&self, player: usize) -> Vec<usize> {
         let others = self.0.iter().enumerate().filter(|(other, _)| *other != player);
@@ -91,6 +98,6 @@ mod tests {
         assert_eq!([0, 1, 2, 3].map(|player| looks.head(player)), [0, 2, 2, 0]);
         assert_eq!(looks.others(0), [1]);
         assert_eq!(from_names(&[], &[]), []);
-        assert_eq!(HEADS.len(), looks::HEADS.len());
+        assert_eq!(HEADS.len(), looks::HEADS.len() + 1, "the last one is the bots'");
     }
 }

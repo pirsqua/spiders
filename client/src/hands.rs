@@ -285,6 +285,7 @@ fn pad_presses(pad: &Gamepad, held: &mut Held, seconds: f32) -> Vec<Press> {
         (GamepadButton::DPadLeft, Press::Left),
         (GamepadButton::DPadRight, Press::Right),
         (GamepadButton::West, Press::Erase),
+        (GamepadButton::North, Press::Upper),
     ];
     let is_down = |button| pad.pressed(button) || pad.just_pressed(button);
     let arrow = arrows.into_iter().find(|(button, _)| is_down(*button));

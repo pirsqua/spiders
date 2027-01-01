@@ -57,7 +57,10 @@ impl<'a> Shown<'a> {
 
     /// Everybody's color and head.
     pub fn looks(self) -> Looks {
-        Looks::of(&self.sim().config().players)
+        match self {
+            Shown::Here(game) => game.looks().clone(),
+            _ => Looks::of(&self.sim().config().players),
+        }
     }
 
     /// A player's name. On one computer that's the color.

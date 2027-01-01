@@ -558,7 +558,7 @@ mod tests {
         assert!(session.game.by_script && session.game.paused);
         assert_ne!(session.game.data().hash(), from_files);
         assert!(session.game.recording.is_none());
-        restart(&mut session, 2);
+        restart(&mut session, 2, 0);
         assert!(!session.game.by_script && !session.game.paused);
         assert_eq!(session.game.data().hash(), from_files);
 

@@ -1,5 +1,6 @@
 //! Finds and reads the `data` folder, and notices when a file in it changes.
 
+use harness::rivals::{FILE, Skills};
 use sim::GameData;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -59,6 +60,12 @@ impl DataFolder {
             files.push((name, text));
         }
         GameData::from_files(&files).map_err(|error| error.to_string())
+    }
+
+    /// How good the bots are that people can fight against.
+    pub fn read_skills(&self) -> Result<Skills, String> {
+        let text = std::fs::read_to_string(self.path.join(FILE));
+        Skills::read(&text.map_err(|error| format!("{FILE}: {error}"))?)
     }
 
     /// Whether anything was saved since the last read.

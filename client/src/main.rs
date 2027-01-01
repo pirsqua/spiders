@@ -487,6 +487,10 @@ fn start(options: &Options) -> Result<Session, String> {
     if let Some(file) = &options.replay {
         flow::list_replays(&mut session);
         flow::watch(&mut session, Path::new(file));
+        // In a film there's nobody to press the buttons under it.
+        if let Some(watching) = session.watching.as_mut().filter(|_| options.film.is_some()) {
+            watching.untouched_for = f32::INFINITY;
+        }
     }
     Ok(session)
 }

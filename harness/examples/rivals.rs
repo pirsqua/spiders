@@ -5,14 +5,21 @@
 //! ```text
 //! cargo run -p harness --release --example rivals                      every pair, 100 rounds each
 //! cargo run -p harness --release --example rivals -- rounds=400 only=Hard,Normal
-//! cargo run -p harness --release --example rivals -- map=switchback players=4
+//! cargo run -p harness --release --example rivals -- map=switchback only=Hard,Normal,Easy,Easy
 //! cargo run -p harness --release --example rivals -- file=/tmp/bots.toml
+//! cargo run -p harness --release --example rivals -- data=/tmp/data
+//! cargo run -p harness --release --example rivals -- only=Beginner,Hard seed=7 replay=fight.replay
 //! ```
+//!
+//! `data=` takes another folder like `data`, to try other feel values with. `replay=` plays
+//! one whole match, says what happens when, and writes it down. The game shows it with
+//! `--replay fight.replay`.
 
 use harness::data;
+use harness::looks::BOT_HEAD;
 use harness::rivals::{Rival, Skills};
-use sim::{AIM_STEPS, Buttons, EventKind, FRAMES_PER_SECOND, GameData, Input, MatchConfig};
-use sim::{Mode, PlayerSetup, Sim, Vec2, View};
+use sim::{AIM_STEPS, About, Buttons, EventKind, FRAMES_PER_SECOND, GameData, Input, ItemKind};
+use sim::{MatchConfig, Mode, Origin, PlayerSetup, Recorder, Sim, Vec2, View};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -205,6 +212,78 @@ fn round(
     }
 }
 
+/// Plays one whole match in this seat order and returns its replay. On the way it says who
+/// knocked out whom, and when.
+fn record(data: &GameData, skills: &Skills, map: &str, names: &[&str], seed: u64) -> Vec<u8> {
+    let setup = |name: &&str| {
+        let mut setup = PlayerSetup::new("basic");
+        if skills.called(name).is_some() {
+            setup.look.head = BOT_HEAD.into();
+        }
+        setup
+    };
+    let config = MatchConfig {
+        seed,
+        mode: Mode::Versus,
+        map: map.into(),
+        players: names.iter().map(setup).collect(),
+        modifiers: Vec::new(),
+        wins_needed: None,
+    };
+    let mut sim = Sim::new(&config, data).expect("a match that can't start");
+    let about = About {
+        origin: Origin::here(),
+        began: 0,
+        names: names.iter().map(|name| name.to_string()).collect(),
+    };
+    let mut recorder = Recorder::new(about, &config, data).expect("a replay that can't start");
+    let mind =
+        |(seat, name): (usize, &&str)| Mind::new(name, skills, &sim, seed * 10 + seat as u64);
+    let mut minds: Vec<Mind> = names.iter().enumerate().map(mind).collect();
+    // Who threw what last, and when.
+    let mut thrown: Vec<Option<(ItemKind, u32)>> = vec![None; names.len()];
+    while sim.frame() < 15 * 60 * FRAMES_PER_SECOND && !recorder.is_finished() {
+        let view = sim.view();
+        let inputs: Vec<Input> =
+            minds.iter_mut().enumerate().map(|(seat, mind)| mind.next(&view, seat)).collect();
+        sim.step(&inputs);
+        recorder.add(&inputs, sim.hash());
+        let seconds = sim.frame() as f32 / FRAMES_PER_SECOND as f32;
+        for event in sim.events() {
+            match event.kind {
+                EventKind::Thrown { spider, item, .. } => {
+                    let kind = sim.view().items[item].blade.kind;
+                    thrown[spider] = Some((kind, sim.frame()));
+                }
+                EventKind::KnockedOut { spider, by: Some(by), .. } => {
+                    let held = view.spiders[by].blade;
+                    let recent = thrown[by].filter(|(_, at)| sim.frame() - at < 90 && !held.armed);
+                    let with = match recent {
+                        Some((kind, _)) => format!("a thrown {kind:?}"),
+                        None => format!("a {:?}", held.kind),
+                    };
+                    println!(
+                        "{seconds:6.1} s  {} knocks out {} with {with}",
+                        names[by], names[spider]
+                    );
+                }
+                EventKind::KnockedOut { spider, burnt, .. } => {
+                    let how = if burnt { " in the lava" } else { "" };
+                    println!("{seconds:6.1} s  {} is out{how}", names[spider]);
+                }
+                EventKind::RoundOver { winner } => {
+                    let who = winner.map_or("nobody", |winner| names[winner]);
+                    println!("{seconds:6.1} s  the round goes to {who}");
+                }
+                EventKind::MatchOver { winner } => recorder.decided(winner, event.frame),
+                _ => {}
+            }
+        }
+    }
+    recorder.finish();
+    recorder.take()
+}
+
 /// Plays so many rounds on all cores.
 fn play(data: &GameData, skills: &Skills, map: &str, names: &[&str], rounds: u64) -> Vec<Notes> {
     let (next, cores) =
@@ -253,7 +332,7 @@ fn main() {
     let options: Vec<String> = std::env::args().skip(1).collect();
     let option =
         |name: &str| options.iter().find_map(|it| it.strip_prefix(name)?.strip_prefix('='));
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../data");
+    let folder = option("data").unwrap_or(concat!(env!("CARGO_MANIFEST_DIR"), "/../data"));
     let data = data::read(Path::new(folder)).expect("the data folder");
     let file = option("file").map_or(format!("{folder}/bots.toml"), String::from);
     let skills = std::fs::read_to_string(&file).map_err(|error| error.to_string());
@@ -270,6 +349,12 @@ fn main() {
             pairs.extend(known[i + 1..].iter().map(|better| vec![name.as_str(), better]));
         }
         pairs.push(vec!["Still", &known[0]]);
+    }
+    if let Some(file) = option("replay") {
+        let seed = option("seed").map_or(1, |text| text.parse().expect("a number"));
+        let replay = record(&data, &skills, map, &pairs[0], seed);
+        std::fs::write(file, replay).unwrap_or_else(|error| panic!("{file}: {error}"));
+        return;
     }
     for names in &pairs {
         let mut all = play(&data, &skills, map, names, rounds);

@@ -191,10 +191,15 @@ impl Rival {
         let others = others.filter(|(i, spider)| Some(*i) != mine && !spider.limp);
         let far = |spider: &SpiderView| (spider.at - me.at).length();
         let other = others.map(|(_, spider)| spider).min_by(|a, b| far(a).total_cmp(&far(b)));
-        let Some(other) = other else { return up };
-        if view.phase != Phase::Fight {
-            return Input { aim: toward(other.at - me.at), ..up };
+        if let Phase::GetReady { .. } = view.phase {
+            return other.map_or(up, |other| Input { aim: toward(other.at - me.at), ..up });
         }
+        let Some(other) = other.filter(|_| view.phase == Phase::Fight) else {
+            // It has won. It holds its weapon up, hops a bit and keeps out of the lava.
+            let (ground, dice, bold) = (&mut self.ground, &mut self.dice, self.skill.bold);
+            let stays = Goal::Fetch(me.at);
+            return self.legs.next(me, stays, up, &[], bold, now, ground, &self.skill, dice);
+        };
 
         let bold = self.bold(now);
         let impatience = self.skill.impatience(bold);

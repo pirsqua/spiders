@@ -59,7 +59,9 @@ impl Computer {
         session.remembered = None;
         session.picks = Picks::default();
         session.menu.pick_map(&Picks::default().map);
-        session.menu.bots = BotPicks::default();
+        // Alone, one would fight a bot, and that ends some matches early. Who wants to see
+        // one asks for it.
+        session.menu.bots = BotPicks { wanted: Some(0), ..BotPicks::default() };
         let skills = session.skills.names();
         session.menu.offer_skills(skills);
         session.menu.name = name.into();
@@ -287,6 +289,9 @@ fn heads(couch: &Computer) -> Vec<&'static str> {
 #[test]
 fn somebody_alone_fights_bots_and_a_late_friend_takes_the_seat_of_one() {
     let mut couch = Computer::new("bots");
+    // Bots are quick, and a match that's over has other rules.
+    couch.change_feel("wins_needed = 1", "wins_needed = 7");
+    couch.session_mut().menu.bots.wanted = None;
     (0..2).for_each(|number| couch.plug_in(number));
     couch.pick(0, Item::PlayHere);
     couch.tap(0, PadButton::A);
@@ -306,9 +311,13 @@ fn somebody_alone_fights_bots_and_a_late_friend_takes_the_seat_of_one() {
         view.spiders.iter().map(|spider| spider.at).collect()
     };
     let before = places(&couch);
-    couch.wait(4.0);
-    let moved: Vec<bool> =
-        before.iter().zip(places(&couch)).map(|(a, b)| (*a - b).length() > 1.0).collect();
+    let mut moved = [false; 3];
+    for _ in 0..8 {
+        couch.wait(0.5);
+        for (moved, (now, before)) in moved.iter_mut().zip(places(&couch).iter().zip(&before)) {
+            *moved |= (*now - *before).length() > 1.0;
+        }
+    }
     assert_eq!(moved[1..], [true, true], "the bots play");
 
     // A stray press doesn't end a bot's fight. Somebody who means it gets the seat.
@@ -350,6 +359,7 @@ fn somebody_alone_fights_bots_and_a_late_friend_takes_the_seat_of_one() {
 #[test]
 fn without_bots_there_is_somebody_to_practice_on() {
     let mut couch = Computer::new("practice");
+    couch.session_mut().menu.bots.wanted = None;
     couch.plug_in(0);
     couch.pick(0, Item::PlayHere);
     couch.tap(0, PadButton::A);
@@ -689,7 +699,6 @@ fn someone_who_comes_late_asks_first() {
     let mut couch = Computer::new("late");
     (0..3).for_each(|number| couch.plug_in(number));
     // Alone against a spider that stands still, until a second one sits down.
-    couch.session_mut().menu.bots.wanted = Some(0);
     couch.begin_here(&[0]);
     couch.wait(2.0);
     let frame = couch.frame();

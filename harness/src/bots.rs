@@ -243,7 +243,7 @@ impl Bot {
 
 /// The distance each weapon is best at, in meters: closer than the first, it backs
 /// off, and further than the second, it comes nearer.
-fn best_distance(kind: ItemKind) -> Option<(f32, f32)> {
+pub(crate) fn best_distance(kind: ItemKind) -> Option<(f32, f32)> {
     match kind {
         ItemKind::Pistol => Some((9.0, 16.0)),
         ItemKind::Shotgun => Some((3.5, 8.0)),
@@ -253,7 +253,7 @@ fn best_distance(kind: ItemKind) -> Option<(f32, f32)> {
 }
 
 /// Which way to go, for the weapon it holds, when `fight` leads to the other one.
-fn keep_distance(me: &SpiderView, fight: Vec2) -> Vec2 {
+pub(crate) fn keep_distance(me: &SpiderView, fight: Vec2) -> Vec2 {
     let far = fight.length();
     match me.blade.armed.then(|| best_distance(me.blade.kind)).flatten() {
         Some((near, _)) if far < near => -fight + Vec2::Y * 3.0,
@@ -266,7 +266,7 @@ fn keep_distance(me: &SpiderView, fight: Vec2) -> Vec2 {
 /// A gun or a grenade that lies around and is worth going for: with empty hands
 /// anything that's not much further than the fight, with a blade only a gun that's
 /// closer than the other one.
-fn wanted_item(view: &View, me: &SpiderView, fight: f32) -> Option<usize> {
+pub(crate) fn wanted_item(view: &View, me: &SpiderView, fight: f32) -> Option<usize> {
     if me.limp {
         return None;
     }
@@ -288,7 +288,7 @@ fn wanted_item(view: &View, me: &SpiderView, fight: f32) -> Option<usize> {
 
 /// The way out from an armed grenade that isn't its own and will blow up close to
 /// it, if there is one.
-fn blast_near(view: &View, me: &SpiderView) -> Option<Vec2> {
+pub(crate) fn blast_near(view: &View, me: &SpiderView) -> Option<Vec2> {
     view.items.iter().enumerate().find_map(|(i, item)| {
         let middle = (item.blade.handle + item.blade.tip) * 0.5;
         let mine = me.blade.armed && me.blade.item == i;
@@ -298,7 +298,7 @@ fn blast_near(view: &View, me: &SpiderView) -> Option<Vec2> {
 }
 
 /// Where the other one will be when a shot gets there.
-fn lead(me: &SpiderView, other: &SpiderView) -> Vec2 {
+pub(crate) fn lead(me: &SpiderView, other: &SpiderView) -> Vec2 {
     let speed = if me.blade.kind == ItemKind::Shotgun { PELLET_SPEED } else { SHOT_SPEED };
     let mut way = other.at - me.blade.tip;
     // Twice, since the time to get there depends on where that is.
@@ -312,7 +312,12 @@ fn lead(me: &SpiderView, other: &SpiderView) -> Vec2 {
 /// Whether a shot now would hit: it points close enough to where the other one
 /// will be, no wall is in between, it's in range, and the other one's blade isn't
 /// in the way to send it back.
-fn would_hit(me: &SpiderView, other: &SpiderView, lead: Vec2, solids: &[SolidView]) -> bool {
+pub(crate) fn would_hit(
+    me: &SpiderView,
+    other: &SpiderView,
+    lead: Vec2,
+    solids: &[SolidView],
+) -> bool {
     let pointing = (me.blade.tip - me.blade.handle).normalize_or_zero();
     let ahead = pointing.dot(lead);
     let shotgun = me.blade.kind == ItemKind::Shotgun;
@@ -334,7 +339,7 @@ fn would_hit(me: &SpiderView, other: &SpiderView, lead: Vec2, solids: &[SolidVie
 /// Which way to throw a grenade so that it comes down on the other one, and
 /// whether that way is clear of walls and of the other one's blade. It tries a
 /// higher throw when the blade is in the way.
-fn lob(me: &SpiderView, other: &SpiderView, solids: &[SolidView]) -> (Vec2, bool) {
+pub(crate) fn lob(me: &SpiderView, other: &SpiderView, solids: &[SolidView]) -> (Vec2, bool) {
     let fight = other.at - me.at;
     let far = fight.length();
     // It falls about 10 meters a second squared while it flies at about 20.
@@ -390,14 +395,19 @@ fn height_above(lava: &[Pool], at: Vec2) -> Option<f32> {
     lava.iter().filter(is_over).map(height).filter(is_near).min_by(f32::total_cmp)
 }
 
-fn sees(solids: &[SolidView], from: Vec2, to: Vec2) -> bool {
+pub(crate) fn sees(solids: &[SolidView], from: Vec2, to: Vec2) -> bool {
     let way = to - from;
     let far = way.length();
     far < 0.01 || first_wall(solids, from, way / far, far).is_none()
 }
 
 /// How far it is to the first wall in this direction, if there is one.
-fn first_wall(solids: &[SolidView], from: Vec2, direction: Vec2, range: f32) -> Option<f32> {
+pub(crate) fn first_wall(
+    solids: &[SolidView],
+    from: Vec2,
+    direction: Vec2,
+    range: f32,
+) -> Option<f32> {
     let hits = solids.iter().filter_map(|solid| {
         let up = Vec2::new(-solid.right.y, solid.right.x);
         let turned = |v: Vec2| Vec2::new(v.dot(solid.right), v.dot(up));

@@ -727,6 +727,19 @@ On one screen, bots can take any seat that no person has, up to four spiders in 
 - **A late friend takes a bot's seat** with Start or Enter, in the middle of the fight, and gets their own head in the same color. Then there's one bot less from that match on. A or Space only shows a hint, because a stray press mustn't end a bot's fight.
 - **To the sim they're people.** A bot gives the same eight bytes of input in every frame, so the match, its hash and its replay don't know the difference. `Game::one_frame` asks them, once for every frame of the match and not for every picture, so a match goes the same way on every screen.
 - **They don't cheat.** They press the same buttons with the same limits, see the others as they were a moment ago, and aim with a thumb that's a bit off. How much of that is in `data/bots.toml`, and saving the file changes the bots in the running match. The code is in `harness/src/rivals`.
+- **How they move** comes from clips of SpiderHeck: a web is held for about half a second, then they run or fly on for a moment and look for the next one. `legs.rs` goes around to where the other sword isn't, above, or away for a moment, and finds the way through walls and tunnels (`ground.rs`).
+- **How they fight** is about where the swords point, because whoever flies into a blade is out, also when it stands still. Somebody who points at a bot is guarded: it stays out of reach and bats the sword aside. Once that points elsewhere it's an opening, and the bot goes straight in (`sword.rs`). A careful one also reckons half a second ahead what each web, jump and step would lead to, and who would hit whom first (`ahead.rs`).
+- **Reaction, aim and hesitating** decide how strong one is. The other numbers in the file are more about its style, and changing them moved the result by less than 3 rounds in 100.
+- **No round drags on.** After its patience is gone, a bot dares more and more, comes closer with a gun too and gets out of the way less. Out of 800 rounds between two of the same strength the longest took 39 seconds, and a hard one got to somebody who only stands there with the sword up within 42.
+- **How good they are** is measured with `--example rivals`, 500 rounds a pair on The Broken Bridge, with the three swords taking turns. A match goes to 7 rounds, so 62 out of 100 rounds are about 8 out of 10 matches. The beginner is a stand-in and no person: it sees everything 0.4 seconds late, aims 30 degrees off, walks a lot and runs right at the other one.
+
+  | rounds won | against Easy | against Normal | against Hard |
+  |---|---|---|---|
+  | Beginner | 59% | 42% | 27% |
+  | Easy | | 38% | 23% |
+  | Normal | 61% | | 35% |
+  | Hard | 76% | 62% | |
+
 - **Not online.** The bots of `--demo`, of scripts and of the fight behind the menu are the older ones in `harness/src/bots.rs`.
 
 ### Menu and online play

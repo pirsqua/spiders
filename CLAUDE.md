@@ -55,6 +55,7 @@ cargo run -p harness --release -- control     JSON commands on stdin, answers on
 cargo run -p client --release -- --control    the same commands for the real game [5]
 python3 harness/examples/knockout.py          finds a knockout and takes its picture, a script to copy from [5]
 cargo run -p harness --release --example modifiers     bots try every match modifier
+cargo run -p harness --release --example rivals        who wins how often, of the bots that people fight (data/bots.toml)
 cargo run -p client --release                 the game [6]
 cargo run -p sound --release --bin listen -- tour tour.wav     every sound, one after another
 cargo test -p client evening                  whole evenings with pretend gamepads, without a window [6]

@@ -3,22 +3,66 @@
 # and the bots in the match change at once.
 #
 # Nothing here cheats: a bot presses the same buttons as a person, and sees the others a
-# moment late.
+# moment late. `cargo run --release -p harness --example rivals` lets them fight each other
+# and says who wins how often.
+#
+# These three decide most of how strong a bot is:
 #
 # reaction      how many seconds late it sees what the others do. People need about 0.2
 # aim_error     how far off it aims, usually, in degrees. It wanders, like a thumb does
+# hesitates     every few seconds it stops and thinks for about this long, its sword
+#               wherever it was. That's the best chance to get it. 0 is never
+#
+# And these are more about its style:
+#
+# rest          seconds between two attacks, about: leaps, or throws
+# swing         how fast it swings back and forth in a close fight. 1 is as fast as a thumb can
+# care          how often it gets out of the way of a blade it's about to run into, from 0 to 1
+# bold          from 0, waits for a chance and gets out after a few blows, to 1, always goes in
+# patience      after so many seconds of a round it gets bolder and bolder, whatever "bold" says
+# webs          how much it likes to web around, from 0 to 1. With little it walks a lot
+# throws        how often an attack is a thrown sword instead of a leap, from 0 to 1
+# guns          how often it goes for a weapon that lies around. From 0.8 on it also knows
+#               that a shot sets off a grenade
 
 [[bots]]
 name = "Easy"
-reaction = 0.40
-aim_error = 24.0
+reaction = 0.6
+aim_error = 45.0
+hesitates = 2.5
+rest = 5.0
+swing = 0.3
+care = 0.3
+bold = 0.2
+patience = 30.0
+webs = 0.3
+throws = 0.0
+guns = 0.3
 
 [[bots]]
 name = "Normal"
-reaction = 0.25
-aim_error = 12.0
+reaction = 0.28
+aim_error = 20.0
+hesitates = 0.7
+rest = 2.5
+swing = 0.7
+care = 0.4
+bold = 0.4
+patience = 20.0
+webs = 0.6
+throws = 0.15
+guns = 0.6
 
 [[bots]]
 name = "Hard"
-reaction = 0.17
-aim_error = 6.0
+reaction = 0.14
+aim_error = 2.0
+hesitates = 0.0
+rest = 1.5
+swing = 1.0
+care = 1.0
+bold = 0.6
+patience = 10.0
+webs = 0.8
+throws = 0.3
+guns = 0.9

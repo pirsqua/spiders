@@ -997,9 +997,10 @@ impl Stage {
             // in a row, and brighter while it swings.
             let blade = &spider.blade;
             let power = self.memories.get(i).map_or(0.0, |memory| memory.power);
-            let strong = 0.62 * (1.0 + 0.9 * power) * (1.0 + 0.6 * blade.charge);
+            let (held, share) = held_light(blade, colors).unwrap_or((colors.blade, 0.0));
+            let strong = share * 0.62 * (1.0 + 0.9 * power) * (1.0 + 0.6 * blade.charge);
             for at in self.blade_lamps(spider) {
-                let ink = colors.blade.deep().even().bright(strong);
+                let ink = held.deep().even().bright(strong);
                 Light { at, ink, reach: 6.5 + 1.5 * power }.paint_point(painter, &self.walls);
             }
             if let (Some(anchor), Some(memory)) = (spider.web, self.memories.get(i)) {
@@ -1027,14 +1028,10 @@ impl Stage {
         let armed = view.spiders.iter().enumerate().filter(|(_, spider)| !spider.limp);
         armed.flat_map(move |(i, spider)| {
             let power = self.memories.get(i).map_or(0.0, |memory| memory.power);
-            let ink = fighter_colors(
-                &self.looks,
-                &self.swords,
-                owner(view, i),
-                view.spiders[i].blade.sword,
-            )
-            .blade;
-            let ink = ink.deep().even().bright(BLADE_FILLS[0] + BLADE_FILLS[1] * power);
+            let colors =
+                fighter_colors(&self.looks, &self.swords, owner(view, i), spider.blade.sword);
+            let (held, share) = held_light(&spider.blade, colors).unwrap_or((colors.blade, 0.0));
+            let ink = held.deep().even().bright(share * (BLADE_FILLS[0] + BLADE_FILLS[1] * power));
             let lamps = self.blade_lamps(spider).skip(1);
             lamps.map(move |at| Light { at, ink, reach: BLADE_FLOODS })
         })
@@ -1222,6 +1219,19 @@ fn note_box(scene: &Scene, lens: &Lens, words: Vec2) -> Vec<[Vec2; 2]> {
 /// Whether the round is decided.
 fn is_over(view: &View) -> bool {
     matches!(view.phase, Phase::RoundOver { .. } | Phase::MatchOver { .. })
+}
+
+/// The light of what a spider holds, and how strong it is next to a sword's: a
+/// blade is a lamp, a gun or a grenade glows only a little in its own color, and
+/// empty hands give none. So the light of a sword that was dropped stays with it.
+fn held_light(blade: &sim::BladeView, colors: Colors) -> Option<(Ink, f32)> {
+    match (blade.armed, blade.kind) {
+        (false, _) => None,
+        (true, ItemKind::Sword) => Some((colors.blade, 1.0)),
+        (true, ItemKind::Spear) => Some((spear::BLADE, 1.0)),
+        (true, ItemKind::Pistol | ItemKind::Shotgun) => Some((gun::body(blade.kind), 0.25)),
+        (true, ItemKind::Grenade) => Some((grenade::GLOW, 0.25)),
+    }
 }
 
 #[cfg(test)]

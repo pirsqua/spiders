@@ -29,6 +29,8 @@ pub fn paint(painter: &mut Painter, gun: &BladeView, power: f32) {
     let half = gun.width / 2.0;
     let spot = |x: f32, y: f32| gun.handle + along * (x * long) + across * (y * half);
     let metal = Ink(0.32, 0.29, 0.36, 1.0).bright(power);
+    // A soft light around the whole gun, so that a held one can be seen from afar.
+    painter.glow(spot(0.45, 0.0), long * 0.45, body(gun.kind).deep().bright(0.45 * power));
     if gun.kind == ItemKind::Shotgun {
         // A stock behind the grip, a thick barrel and a yellow pump under it.
         painter

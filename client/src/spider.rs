@@ -571,7 +571,13 @@ impl Body {
         }
         painter.glow(spider.at, spider.radius * 3.6, body.deep().bright(0.16));
         self.paint_pool(painter, spider, body);
-        let ink = blade.deep().even().bright(SHINE);
+        // The feet shine in the light of what it holds, and in its own without a blade.
+        let shine = match spider.blade.kind {
+            ItemKind::Sword if spider.blade.armed => blade,
+            ItemKind::Spear if spider.blade.armed => crate::spear::BLADE,
+            _ => body,
+        };
+        let ink = shine.deep().even().bright(SHINE);
         for i in 0..LEGS.len() {
             let [_, _, ankle, foot] = self.leg(spider, i);
             painter.flame((ankle, HALO, ink), (foot, HALO * 0.7, ink.bright(0.7)));

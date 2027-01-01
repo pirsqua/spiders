@@ -164,6 +164,13 @@ impl Blade {
         // The shorter a charge makes it, the fatter it gets.
         let half = (blade.width * (1.0 + 0.45 * blade.charge) + WIDER) / 2.0;
         let ink = ink.pure();
+        // A worn blade still shows, faintly, how long it was, so that everybody sees
+        // how much of it the clashes took.
+        if blade.wear < 0.98 && blade.charge < 0.01 && blade.kind == sim::ItemKind::Sword {
+            let whole = spot(long / blade.wear.max(0.1), 0.0);
+            let ghost = ink.mix(WHITE, 0.6).faded(0.45);
+            painter.taper(blade.tip, whole, half * 0.45, half * 0.25, ghost);
+        }
         // Its color: strong at the white, and soft on the way out. It lies on top of
         // other blades, so that two of them close together never become one.
         let fade = EDGE * (1.0 + blade.charge);

@@ -340,6 +340,10 @@ impl Effects {
     ) {
         self.count = self.count.wrapping_add(5);
         self.blasts.push(Blast { at, colors, size: reach, seed: self.count, age: 0.0 });
+        // A ball of fire and a ring that runs out to where it knocks out, so that
+        // everybody sees how far it reached, also with the flashes off.
+        self.muzzle(at, colors.body.mix(WHITE, 0.35), reach * 0.6, 0.2);
+        self.ring(at, colors.body.mix(WHITE, 0.5).bright(2.0), reach, 0.35);
         let fills = colors.body.deep().bright(BLAST_FILLS);
         self.flood(at, colors.body.mix(WHITE, 0.2).bright(5.5), reach * 4.5, 0.40, fills);
         lens.hit(0.9);

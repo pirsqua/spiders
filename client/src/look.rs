@@ -121,20 +121,29 @@ pub fn spawn_hints(parent: &mut ChildSpawnerCommands, hints: &[Hint], high: f32)
 /// The same for people who see it for the first time: all of it in a row, with
 /// the buttons on top.
 pub fn spawn_controls(parent: &mut ChildSpawnerCommands, hints: &[Hint]) {
-    let row = Node { justify_content: JustifyContent::Center, column_gap: px(12), ..default() };
+    // Two rows when one is too long, since throwing and grabbing came in.
+    let row = Node {
+        justify_content: JustifyContent::Center,
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: px(12),
+        row_gap: px(0),
+        max_width: px(1180),
+        ..default()
+    };
     parent.spawn(row).with_children(|row| {
         for hint in hints {
             let cell = Node {
-                min_width: px(184),
+                min_width: px(160),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                row_gap: px(9),
+                row_gap: px(if hints.len() > 6 { 5 } else { 9 }),
                 ..default()
             };
             row.spawn(cell).with_children(|cell| {
                 spawn_buttons(cell, &hint.buttons);
                 spawn_letters(cell, &hint.does, READ, Color::WHITE);
-                if !hint.how.is_empty() {
+                // Without the small words, all of them fit in one row.
+                if !hint.how.is_empty() && hints.len() <= 6 {
                     spawn_letters(cell, hint.how, SMALL, WORDS);
                 }
             });

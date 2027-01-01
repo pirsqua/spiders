@@ -47,8 +47,7 @@ pub fn show(
         true => last.clone(),
         false => describe(&session, &seats, &tools, options.demo),
     };
-    let lines = if tools.len() > 2 { 2.0 } else { 1.0 };
-    let high = LINE * lines;
+    let high = LINE * lines(&tools, &hints);
     let whole = (window.height() / scale.0).max(1.0);
     // During a pause the menu says the same, with more words.
     let is_paused = session.menu.is_paused();
@@ -71,6 +70,12 @@ pub fn show(
             .with_children(|root| spawn_hints(root, &hints, STRIP));
         *last = hints;
     }
+}
+
+/// Two lines for three kinds of gamepads, and for all the buttons of the first
+/// round since throwing and grabbing came in.
+fn lines(tools: &[hints::Tool], hints: &[Hint]) -> f32 {
+    if tools.len() > 2 || hints.len() > 6 { 2.0 } else { 1.0 }
 }
 
 fn describe(session: &Session, seats: &Seats, tools: &[hints::Tool], is_demo: bool) -> Vec<Hint> {
@@ -118,7 +123,7 @@ mod tests {
                     let mut strip = commands.entity(root);
                     strip.despawn_children();
                     strip.with_children(|strip| spawn_hints(strip, &hints, STRIP));
-                    let lines = if tools.len() > 2 { 2.0 } else { 1.0 };
+                    let lines = lines(tools, &hints);
                     app.world_mut().get_mut::<Node>(root).unwrap().height = px(LINE * lines);
                     fits::check(&mut app, root, "strip");
                 }

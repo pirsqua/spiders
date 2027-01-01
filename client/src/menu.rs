@@ -4,11 +4,11 @@
 use crate::address::{Address, PORT};
 use crate::comfort::{Amount, Comfort};
 use crate::controls::MOST_PLAYERS;
-use crate::picks::{self, BotPicks, Choices, LEVELS, turn_wins};
+use crate::picks::{self, BotPicks, Choices, LEVELS, OFTEN, turn_wins};
 use crate::remembered::{NAME_LENGTH, can_be_shown, clean, clean_name, fits_in_name};
 use crate::replays::Entry;
 use crate::speaker::{LOUDEST, TO_START_WITH};
-use sim::{MOST_WINS, ModifierPick};
+use sim::{MOST_WINS, ModifierPick, WeaponKind, WeaponPicks};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +22,8 @@ pub enum Screen {
     Map(Ahead),
     /// What makes the next match a different one.
     Modifiers(Ahead),
+    /// What appears around the map in it.
+    Weapons(Ahead),
     /// A match on this computer stands still.
     Paused,
     /// Name, and the address when joining.
@@ -104,6 +106,12 @@ pub enum Item {
     Modifiers,
     /// One of them. Left and right turn it up or down.
     Modifier(usize),
+    /// Leads to the weapons, from the map and from the lobby.
+    Weapons,
+    /// How many of them appear. Left and right change it.
+    Often,
+    /// One kind, by its place in `WeaponKind::ALL`. Left and right switch it off and on.
+    Weapon(usize),
     /// Begins a new one, because somebody wants to join.
     OneMore,
     GoOn,
@@ -237,6 +245,8 @@ pub struct Menu {
     pub modifiers: Vec<ModifierPick>,
     /// Rounds that win, if somebody picked another number than the usual one.
     pub wins_needed: Option<u32>,
+    /// Which weapons appear, and how often.
+    pub weapons: WeaponPicks,
     /// Who else there is to fight against on this screen.
     pub bots: BotPicks,
     /// The names of what they can be, from the weakest to the strongest.
@@ -271,6 +281,7 @@ impl Menu {
             map: 0,
             modifiers: Vec::new(),
             wins_needed: None,
+            weapons: WeaponPicks::default(),
             bots: BotPicks::default(),
             skills: Vec::new(),
             people: 0,
@@ -369,15 +380,20 @@ impl Menu {
             }
             Screen::Map(_) => {
                 let maps = (0..self.choices.maps.len()).map(Item::Map);
-                // The lobby has its own way to the modifiers.
+                // The lobby has its own way to the weapons and the modifiers.
                 let is_here = self.screen == Screen::Map(Ahead::Match);
+                let weapons = is_here.then_some(Item::Weapons);
                 let leads_there = is_here && !self.choices.modifiers.is_empty();
-                let modifiers = leads_there.then_some(Item::Modifiers);
-                maps.chain([Item::Wins]).chain(modifiers).chain([Item::Back]).collect()
+                let more = weapons.into_iter().chain(leads_there.then_some(Item::Modifiers));
+                maps.chain([Item::Wins]).chain(more).chain([Item::Back]).collect()
             }
             Screen::Modifiers(_) => {
                 let all = (0..self.choices.modifiers.len()).map(Item::Modifier);
                 all.chain([Item::Back]).collect()
+            }
+            Screen::Weapons(_) => {
+                let kinds = (0..WeaponKind::ALL.len()).map(Item::Weapon);
+                [Item::Often].into_iter().chain(kinds).chain([Item::Back]).collect()
             }
             Screen::Paused => {
                 let mut items = vec![Item::GoOn, Item::Restart, Item::PickAgain];
@@ -395,7 +411,8 @@ impl Menu {
             Screen::Players(_) => vec![Item::Connect, Item::Back],
             Screen::Lobby(Goal::Open) => {
                 let modifiers = (!self.choices.modifiers.is_empty()).then_some(Item::Modifiers);
-                let items = [Item::StartMatch, Item::PickMap].into_iter().chain(modifiers);
+                let items = [Item::StartMatch, Item::PickMap, Item::Weapons];
+                let items = items.into_iter().chain(modifiers);
                 items.chain([Item::LeaveMatch]).collect()
             }
             Screen::Lobby(Goal::Join) | Screen::Waiting | Screen::Returning => {
@@ -457,7 +474,9 @@ impl Menu {
             Press::Start => match self.screen {
                 Screen::Paused | Screen::Leave => return self.go_back(),
                 Screen::Keypad | Screen::Letters(_) => return self.pick(Item::Done),
-                Screen::Modifiers(_) | Screen::Comfort(_) => return self.go_back(),
+                Screen::Modifiers(_) | Screen::Weapons(_) | Screen::Comfort(_) => {
+                    return self.go_back();
+                }
                 Screen::Waiting | Screen::Returning if self.lit().is_none() => {
                     return self.go_back();
                 }
@@ -518,6 +537,11 @@ impl Menu {
                     picks::turn_modifier(&mut self.modifiers, &twist.id, by);
                 }
             }
+            Screen::Weapons(_) => match self.lit() {
+                Some(Item::Often) => picks::turn_often(&mut self.weapons, by),
+                Some(Item::Weapon(number)) => self.switch_weapon(number, by > 0),
+                _ => {}
+            },
             Screen::Comfort(_) => {
                 if let Some(amount) = self.lit_amount() {
                     *amount = amount.turned(by);
@@ -529,6 +553,12 @@ impl Menu {
                 self.volume = self.volume.saturating_add_signed(by as i8).min(LOUDEST);
             }
             _ => {}
+        }
+    }
+
+    fn switch_weapon(&mut self, number: usize, is_on: bool) {
+        if let Some(kind) = WeaponKind::ALL.get(number) {
+            picks::set_weapon(&mut self.weapons, *kind, is_on);
         }
     }
 
@@ -606,6 +636,20 @@ impl Menu {
                 Screen::Lobby(_) => self.show(Screen::Modifiers(Ahead::Lobby)),
                 _ => self.show(Screen::Modifiers(Ahead::Match)),
             },
+            Item::Weapons => match self.screen {
+                Screen::Lobby(_) => self.show(Screen::Weapons(Ahead::Lobby)),
+                _ => self.show(Screen::Weapons(Ahead::Match)),
+            },
+            // The same for these, and after "many" it's none again.
+            Item::Often => {
+                let next = (picks::often_step(&self.weapons) + 1) % OFTEN.len();
+                self.weapons.often = OFTEN[next].0;
+            }
+            Item::Weapon(number) => {
+                let kind = WeaponKind::ALL.get(number);
+                let is_off = kind.is_some_and(|kind| self.weapons.off.contains(kind));
+                self.switch_weapon(number, is_off);
+            }
             // One more, for people with only a mouse, and after the most it's one again.
             Item::Wins => {
                 let by = if self.wins() >= MOST_WINS { 1 - self.wins() as i32 } else { 1 };
@@ -737,7 +781,14 @@ impl Menu {
             Screen::Form(_) | Screen::Replays | Screen::JoinHere => self.show(Screen::Start),
             Screen::Map(Ahead::Match) => self.show(Screen::JoinHere),
             Screen::Map(Ahead::Lobby) => self.back_to_lobby(),
-            Screen::Modifiers(Ahead::Match) => self.show(Screen::Map(Ahead::Match)),
+            // The light is on the map again, because that's what comes next.
+            Screen::Modifiers(Ahead::Match) | Screen::Weapons(Ahead::Match) => {
+                self.show(Screen::Map(Ahead::Match));
+            }
+            Screen::Weapons(Ahead::Lobby) => {
+                self.show(Screen::Lobby(Goal::Open));
+                self.light(Item::Weapons);
+            }
             Screen::Modifiers(Ahead::Lobby) => {
                 self.show(Screen::Lobby(Goal::Open));
                 self.light(Item::Modifiers);
@@ -816,7 +867,7 @@ impl Menu {
 mod tests {
     use super::*;
     use crate::picks::{Place, Twist};
-    use sim::Level;
+    use sim::{Level, Often};
 
     const ENTER: Press = Press::Confirm { gamepad: false };
     const A: Press = Press::Confirm { gamepad: true };
@@ -863,12 +914,10 @@ mod tests {
         assert_eq!((menu.lit(), menu.map), (Some(Item::Map(0)), 0), "it goes around");
         menu.press(Press::Left);
         // Down and up again leads back to the same one.
-        menu.press(Press::Down);
-        menu.press(Press::Down);
+        (0..3).for_each(|_| _ = menu.press(Press::Down));
         menu.press(Press::Right);
         assert_eq!((menu.lit(), menu.map), (Some(Item::Back), 2));
-        menu.press(Press::Up);
-        menu.press(Press::Up);
+        (0..3).for_each(|_| _ = menu.press(Press::Up));
         assert_eq!(menu.lit(), Some(Item::Map(2)));
         // Somebody saves a new map in the folder meanwhile.
         menu.offer(maps(&["a", "aa", "b", "c"]));
@@ -880,7 +929,7 @@ mod tests {
         menu.offer(maps(&[]));
         menu.show(Screen::Map(Ahead::Match));
         menu.press(Press::Right);
-        assert_eq!(menu.items(), [Item::Wins, Item::Back]);
+        assert_eq!(menu.items(), [Item::Wins, Item::Weapons, Item::Back]);
     }
 
     #[test]
@@ -930,6 +979,43 @@ mod tests {
     }
 
     #[test]
+    fn weapons_are_below_the_map_and_all_on_until_somebody_changes_them() {
+        for ahead in [Ahead::Match, Ahead::Lobby] {
+            let mut menu = menu();
+            menu.offer(maps(&["a", "b"]));
+            menu.show(match ahead {
+                Ahead::Match => Screen::Map(ahead),
+                Ahead::Lobby => Screen::Lobby(Goal::Open),
+            });
+            (0..2).for_each(|_| _ = menu.press(Press::Down));
+            assert_eq!((menu.lit(), menu.press(A)), (Some(Item::Weapons), None));
+            assert_eq!((menu.screen(), menu.lit()), (&Screen::Weapons(ahead), Some(Item::Often)));
+            assert_eq!(menu.weapons, WeaponPicks::default());
+            menu.press(Press::Right);
+            assert_eq!(menu.weapons.often, Often::Many);
+            (0..2).for_each(|_| _ = menu.press(Press::Left));
+            assert_eq!(menu.weapons.often, Often::Few);
+            menu.press(Press::Down);
+            menu.press(Press::Right);
+            assert_eq!(menu.weapons.off, [], "it's on already");
+            menu.press(Press::Left);
+            assert_eq!(menu.weapons.off, [WeaponKind::Pistol]);
+            // With a mouse or a button they go around.
+            menu.press(A);
+            menu.press(Press::Click(5));
+            assert_eq!(menu.weapons.off, [WeaponKind::Blade]);
+            (0..3).for_each(|_| _ = menu.press(Press::Click(0)));
+            assert_eq!(menu.weapons.often, Often::Never);
+            assert_eq!(menu.press(Press::Start), None);
+            let back = match ahead {
+                Ahead::Match => (&Screen::Map(ahead), Some(Item::Map(0))),
+                Ahead::Lobby => (&Screen::Lobby(Goal::Open), Some(Item::Weapons)),
+            };
+            assert_eq!((menu.screen(), menu.lit()), back);
+        }
+    }
+
+    #[test]
     fn modifiers_are_below_the_map_and_change_with_left_and_right() {
         let mut menu = menu();
         let twist = |id: &str| Twist { id: id.into(), ..Twist::default() };
@@ -941,11 +1027,9 @@ mod tests {
         assert_eq!(menu.lit(), Some(Item::Back));
         menu.press(Press::Up);
         assert_eq!(menu.lit(), Some(Item::Modifiers));
-        menu.press(Press::Up);
-        menu.press(Press::Up);
+        (0..3).for_each(|_| _ = menu.press(Press::Up));
         assert_eq!(menu.lit(), Some(Item::Map(1)));
-        menu.press(Press::Down);
-        menu.press(Press::Down);
+        (0..3).for_each(|_| _ = menu.press(Press::Down));
         assert_eq!(menu.press(A), None);
         assert_eq!((menu.screen(), menu.map), (&Screen::Modifiers(Ahead::Match), 1));
         let pick = |id: &str, level| ModifierPick { modifier: id.into(), level };
@@ -1171,6 +1255,8 @@ mod tests {
             (Screen::Map(Ahead::Lobby), None, Screen::Lobby(Goal::Open)),
             (Screen::Modifiers(Ahead::Match), None, Screen::Map(Ahead::Match)),
             (Screen::Modifiers(Ahead::Lobby), None, Screen::Lobby(Goal::Open)),
+            (Screen::Weapons(Ahead::Match), None, Screen::Map(Ahead::Match)),
+            (Screen::Weapons(Ahead::Lobby), None, Screen::Lobby(Goal::Open)),
             (Screen::Paused, Some(Order::GoOn), Screen::Paused),
             (Screen::Keypad, None, Screen::Form(Goal::Join)),
             (Screen::Letters(Goal::Open), None, Screen::Form(Goal::Open)),

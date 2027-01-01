@@ -49,10 +49,12 @@ there are, and Y how good they are: easy, normal or hard. Whoever is alone finds
 there already. They're the ones with a box for a head and an antenna. A friend who comes
 late presses Start and gets the seat of one, in the middle of the fight.
 
-One more press leads to the maps, and another one starts the match. Below the maps, left
-and right set how many won rounds it takes, from 1 to 10. Alone and
-without bots, you get a second spider that stands still, to practice on. The game remembers the map, the rounds,
-the swords and the looks, and **Picks and map** in the pause menu, or B after a match, leads back to
+One more press leads to the maps, and another one starts the match. With **All maps**, every
+round is on another one. Below the maps, left and right set how many won rounds it takes,
+from 1 to 10. **Weapons** says how many appear during a round and which kinds. Nobody has to
+go there: it's all kinds and a normal number until somebody changes it. With none, it's
+swords only. Alone and without bots, you get a second spider that stands still, to practice
+on. The game remembers the map, the rounds, the weapons, the swords and the looks, and **Picks and map** in the pause menu, or B after a match, leads back to
 them with the same players.
 
 | | Keyboard and mouse | Gamepad |
@@ -104,7 +106,8 @@ For 2 to 4 players. Everyone needs the same version of the game and the same
 4. In the lobby, everyone sees everybody's look and sword, and the map. Left and right
    change your own until the match starts, and X goes from the head to the color and to
    the sword. If two want the same color, the one further in front has it. The one who
-   opened the match picks the map and how many won rounds it takes.
+   opened the match picks the map, how many won rounds it takes, the weapons and the
+   modifiers, and the others see it.
 5. When everyone is in the list, the one who opened the match starts it.
 
 After a match, everyone comes back to the same lobby. Start or Esc asks whether you
@@ -194,6 +197,9 @@ Online, a change counts from the next match on, and everyone needs the same file
 
 **How good the bots are** is in `data/bots.toml`: how late they see what you do, how far
 off they aim, and more. Saving it changes the bots in the match at once.
+
+What "few" and "many" weapons mean is in `[spawns.few]` and `[spawns.many]` in
+`data/feel.toml`.
 
 `data/maps/bridge.toml` works too. A changed map shows up in the next round, or
 right away with R or **Start over** in the pause menu. Every file in that folder is a

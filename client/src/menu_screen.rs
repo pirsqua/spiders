@@ -15,14 +15,14 @@ use crate::looks::Looks;
 use crate::menu::{Ahead, Goal, Item, Menu, Screen};
 use crate::online::{How, Now, Online};
 use crate::paint::Ink;
-use crate::picks::{self, Choices, LEVELS};
+use crate::picks::{self, Choices, LEVELS, OFTEN};
 use crate::recording::{KEPT, now};
 use crate::replays::{Entry, how_long_ago, time};
 use crate::sign::LEAN;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use harness::looks::{self, BOT_HEAD, is_free};
-use sim::{FRAMES_PER_SECOND, ModifierPick};
+use sim::{FRAMES_PER_SECOND, ModifierPick, Often, WeaponKind, WeaponPicks};
 use std::time::Duration;
 
 const WRONG: Color = Color::srgb(1.0, 0.45, 0.4);
@@ -135,16 +135,18 @@ struct Card {
     works: bool,
 }
 
-/// Something with three steps from off to all of it, like a modifier.
+/// Something with a few steps from off to all of it, like a modifier.
 #[derive(Clone, Debug, PartialEq)]
 struct Switch {
     item: usize,
     name: String,
     does: String,
-    steps: [&'static str; 3],
+    steps: Vec<&'static str>,
     /// Which of the steps it is.
     now: usize,
     lit: bool,
+    /// It counts. Without any weapons it doesn't matter which kinds are on.
+    counts: bool,
 }
 
 /// One line in the list of replays.
@@ -223,7 +225,13 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         Screen::Paused => {
             lost_gamepads(&mut rows, seats, online, tool);
             if seats.lost().is_empty() {
-                rows.extend(with_modifiers(menu, &menu.modifiers));
+                // There's less room than in the lobby, so the weapons are in few words.
+                let weapons = match menu.weapons == WeaponPicks::default() {
+                    true => None,
+                    false => Some(weapons_button(menu)),
+                };
+                let names = weapons.into_iter().chain(menu.choices.names_of(&menu.modifiers));
+                rows.extend(in_lines(&names.collect::<Vec<_>>()));
             }
             "PAUSED"
         }
@@ -259,6 +267,10 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         Screen::Modifiers(_) => {
             rows.push(Row::Switches(switches(menu)));
             "MODIFIERS"
+        }
+        Screen::Weapons(_) => {
+            rows.push(Row::Switches(weapons(menu)));
+            "WEAPONS"
         }
         Screen::Comfort(_) => {
             rows.push(Row::Switches(comforts(menu)));
@@ -320,6 +332,11 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
     // Below the players there's only room for one line of buttons.
     let is_in_line = *menu.screen() == Screen::JoinHere;
     let mut line_of_buttons = Vec::new();
+    // The same goes for these two, in the lobby of whoever opened the match.
+    let in_pairs = *menu.screen() == Screen::Lobby(Goal::Open) && {
+        let items = menu.items();
+        items.contains(&Item::Weapons) && items.contains(&Item::Modifiers)
+    };
     // The pause has the most of them, once somebody new wants to join.
     let is_crowded = *menu.screen() == Screen::Paused && menu.one_more.is_some();
     let high = if is_crowded { LOW_BUTTON } else { BUTTON };
@@ -328,6 +345,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         rows.push(match item {
             // They're there already.
             Item::Map(_) | Item::Modifier(_) | Item::Shake | Item::Flashes => continue,
+            Item::Often | Item::Weapon(_) => continue,
             Item::Address => field(i, "Address", &menu.address, lit),
             Item::Name => field(i, "Name", &menu.name, lit),
             Item::Replay(replay) => {
@@ -356,6 +374,7 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                         0 => "Modifiers: none".into(),
                         count => format!("Modifiers: {count} on"),
                     },
+                    (Item::Weapons, _) => weapons_button(menu),
                     (Item::Bots, _) if menu.bot_count() == 0 => "Bots: none".into(),
                     (Item::Bots, _) => format!("Bots: {}", menu.bot_count()),
                     (Item::Skill, _) => menu.bots.skill.clone(),
@@ -372,7 +391,17 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
                     line_of_buttons.insert(0, (i, text, [lit, works]));
                     continue;
                 }
-                Row::Button { item: i, text, lit, works, high }
+                match item {
+                    Item::Weapons if in_pairs => {
+                        line_of_buttons.push((i, text, [lit, works]));
+                        continue;
+                    }
+                    Item::Modifiers if in_pairs => {
+                        line_of_buttons.push((i, text, [lit, works]));
+                        Row::Buttons(std::mem::take(&mut line_of_buttons))
+                    }
+                    _ => Row::Button { item: i, text, lit, works, high },
+                }
             }
         });
     }
@@ -474,11 +503,19 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::Again if opens => "Open again",
         Item::Again => "Join again",
         Item::Back if matches!(menu.screen(), Screen::Over(_)) => "Menu",
-        Item::Back if matches!(menu.screen(), Screen::Modifiers(_) | Screen::Comfort(_)) => "Done",
+        Item::Back
+            if matches!(
+                menu.screen(),
+                Screen::Modifiers(_) | Screen::Weapons(_) | Screen::Comfort(_)
+            ) =>
+        {
+            "Done"
+        }
         Item::Back => "Back",
         // These have their own place on the screen, or a number in them.
         Item::Address | Item::Name | Item::Key(_) | Item::Replay(_) => "",
         Item::OneMore | Item::Volume | Item::Map(_) | Item::PickMap => "",
+        Item::Weapons | Item::Often | Item::Weapon(_) => "",
         Item::Modifiers | Item::Modifier(_) | Item::Wins | Item::Bots | Item::Skill => "",
         Item::Erase | Item::Clear | Item::Done | Item::Shake | Item::Flashes => "",
     }
@@ -559,6 +596,8 @@ const MAPS_SHOWN: usize = 3;
 
 /// How many of them the card for all maps shows.
 const MOST_IN_A_PICTURE: usize = 3;
+/// Between those.
+const MAP_GAP: f32 = 8.0;
 
 /// The picked one and the ones around it.
 fn maps(menu: &Menu, players: usize) -> Vec<Card> {
@@ -590,12 +629,13 @@ fn switches(menu: &Menu) -> Vec<Switch> {
         item,
         name: twist.name.clone(),
         does: twist.does.clone(),
-        steps: ["off", "on", "strong"],
+        steps: vec!["off", "on", "strong"],
         now: LEVELS
             .iter()
             .position(|it| *it == picks::level_of(&menu.modifiers, &twist.id))
             .unwrap_or(0),
         lit: item == lit,
+        counts: true,
     };
     all.iter().enumerate().skip(first).take(MODIFIERS_SHOWN).map(switch).collect()
 }
@@ -611,18 +651,51 @@ fn comforts(menu: &Menu) -> Vec<Switch> {
         item,
         name: name.into(),
         does: does.into(),
-        steps: Amount::ALL.map(Amount::name),
+        steps: Amount::ALL.map(Amount::name).into(),
         now: amount as usize,
         lit: menu.lit() == Some(what),
+        counts: true,
     };
     all.into_iter().enumerate().map(switch).collect()
 }
 
-/// Says which ones are on, in as many lines as that takes. Nothing if none are.
-fn with_modifiers(menu: &Menu, picks: &[ModifierPick]) -> Vec<Row> {
-    let names = menu.choices.names_of(picks);
-    let line = |names: &[String]| line(names.join(",  "), SMALL, LIT);
-    names.chunks(3).map(line).collect()
+/// How many weapons appear, and then each kind.
+fn weapons(menu: &Menu) -> Vec<Switch> {
+    let (picks, lit) = (&menu.weapons, menu.lit());
+    let how_many = Switch {
+        item: 0,
+        name: "How many".into(),
+        does: String::new(),
+        steps: OFTEN.map(|(_, name)| name).into(),
+        now: picks::often_step(picks),
+        lit: lit == Some(Item::Often),
+        counts: true,
+    };
+    let kind = |(number, kind): (usize, &WeaponKind)| Switch {
+        item: number + 1,
+        name: picks::weapon_name(*kind).0.into(),
+        does: String::new(),
+        steps: vec!["off", "on"],
+        now: usize::from(!picks.off.contains(kind)),
+        lit: lit == Some(Item::Weapon(number)),
+        counts: picks.often != Often::Never,
+    };
+    [how_many].into_iter().chain(WeaponKind::ALL.iter().enumerate().map(kind)).collect()
+}
+
+fn weapons_button(menu: &Menu) -> String {
+    format!("Weapons: {}", picks::weapons_in_short(&menu.weapons))
+}
+
+/// What's different from usual: the weapons, and then the modifiers. Nothing if nothing is.
+fn with_rules(menu: &Menu, weapons: &WeaponPicks, modifiers: &[ModifierPick]) -> Vec<Row> {
+    let weapons = picks::weapons_in_words(weapons).map(|text| line(text, SMALL, LIT));
+    weapons.into_iter().chain(in_lines(&menu.choices.names_of(modifiers))).collect()
+}
+
+/// What's on, in as many lines as that takes.
+fn in_lines(names: &[String]) -> Vec<Row> {
+    names.chunks(3).map(|names| line(names.join(",  "), SMALL, LIT)).collect()
 }
 
 fn free(name: &str) -> Place {
@@ -717,7 +790,7 @@ fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online, seats: &Seats, menu: 
             let map = map_name(menu, &lobby.maps);
             let wins = first_to(lobby.wins_needed.unwrap_or(menu.choices.usual_wins));
             rows.push(line(format!("{opener} starts the match on {map}, {wins}"), READ, WORDS));
-            rows.extend(with_modifiers(menu, &lobby.modifiers));
+            rows.extend(with_rules(menu, &lobby.weapons, &lobby.modifiers));
         }
     }
     if goal == Goal::Join {
@@ -823,7 +896,7 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &Row) {
         }
         Row::Buttons(buttons) => {
             panel.spawn(in_a_row(12.0)).with_children(|row| {
-                let wide = if buttons.len() > 2 { 270.0 } else { 330.0 };
+                let wide = if buttons.len() > 2 { 270.0 } else { 400.0 };
                 for (item, text, how) in buttons {
                     spawn_word(row, *item, text, *how, Vec2::new(wide, BUTTON));
                 }
@@ -1146,13 +1219,15 @@ fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: 
         slab.spawn(column).with_children(|column| {
             // The card for all maps has each of them, smaller and below each other.
             let shown = &card.map.sketches[..card.map.sketches.len().min(MOST_IN_A_PICTURE)];
-            let scale = scale / (shown.len() as f32).max(1.0);
+            let gaps = MAP_GAP * shown.len().saturating_sub(1) as f32;
+            let scale = scale * (1.0 - gaps / picture.y) / (shown.len() as f32).max(1.0);
             let room = Node {
                 height: px(picture.y),
                 margin: on_slab(-15.0).margin,
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
+                row_gap: px(MAP_GAP),
                 ..default()
             };
             column.spawn(room).with_children(|room| {
@@ -1177,8 +1252,8 @@ fn spawn_map(row: &mut ChildSpawnerCommands, card: &Card, picture: Vec2, scale: 
 fn spawn_switch(column: &mut ChildSpawnerCommands, switch: &Switch) {
     const SIZE: Vec2 = Vec2::new(1080.0, 56.0);
     const STEP: Vec2 = Vec2::new(106.0, 36.0);
-    let Switch { item, name: called, does, steps, now, lit } = switch;
-    let is_on = *now > 0;
+    let Switch { item, name: called, does, steps, now, lit, counts } = switch;
+    let is_on = *now > 0 && *counts;
     let mut slab = spawn_item(column, *item, SIZE, false, true);
     if *lit {
         slab.insert(glow(LIT.with_alpha(0.6), 18.0));
@@ -1194,8 +1269,12 @@ fn spawn_switch(column: &mut ChildSpawnerCommands, switch: &Switch) {
         slab.spawn(part(310.0)).with_children(|part| {
             spawn_fitting(part, called, READ, 296.0, name);
         });
-        slab.spawn(part(370.0)).with_children(|part| {
-            spawn_fitting(part, does, SMALL, 356.0, WORDS);
+        // Whatever the steps leave, so that the last ones stand below each other.
+        let middle = 370.0 - STEP.x * (steps.len() as f32 - 3.0);
+        slab.spawn(part(middle)).with_children(|part| {
+            if !does.is_empty() {
+                spawn_fitting(part, does, SMALL, middle - 14.0, WORDS);
+            }
         });
         for (step, word) in steps.iter().enumerate() {
             let node = Node { width: px(STEP.x), height: px(STEP.y), ..in_a_row(0.0) };
@@ -1274,6 +1353,7 @@ mod tests {
             Screen::JoinHere,
             Screen::Map(Ahead::Match),
             Screen::Modifiers(Ahead::Match),
+            Screen::Weapons(Ahead::Lobby),
             Screen::Paused,
             Screen::Letters(Goal::Open),
             Screen::Replays,
@@ -1346,7 +1426,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 8 + 3 + 4 + 15 + 2 + 6 + 6 + 6 + 40 + 8 + 2 + 1 + 1 + 1 + 4 + 3 + 2);
+        assert_eq!(items, 8 + 3 + 4 + 15 + 2 + 7 + 6 + 7 + 6 + 40 + 8 + 2 + 1 + 1 + 1 + 4 + 3 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of
@@ -1367,6 +1447,7 @@ mod tests {
                     );
                 }
                 menu.modifiers = all_strong();
+                menu.weapons = picks::read_weapons("many,-grenade,-sword");
                 menu.one_more = (*menu.screen() == Screen::Paused).then_some(4);
                 let seats = seats(players, lost);
                 pages.push(page(&menu, None, &seats, Tool::PlayStation, &TOOLS));

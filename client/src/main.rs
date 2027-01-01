@@ -449,6 +449,7 @@ fn start(options: &Options) -> Result<Session, String> {
     menu.offer(choices);
     menu.pick_maps(&picks.maps);
     menu.modifiers.clone_from(&picks.modifiers);
+    menu.weapons.clone_from(&picks.weapons);
     menu.wins_needed = picks.wins_needed;
     menu.bots.clone_from(&picks.bots);
     menu.offer_skills(skills.names());

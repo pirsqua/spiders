@@ -260,6 +260,61 @@ pub fn read_weapons(text: &str) -> WeaponPicks {
     picks
 }
 
+/// Left and right through how many there are. It ends at both ends.
+pub fn turn_often(picks: &mut WeaponPicks, by: isize) {
+    let now = often_step(picks);
+    picks.often = OFTEN[now.saturating_add_signed(by).min(OFTEN.len() - 1)].0;
+}
+
+/// Which of the steps in `OFTEN` it is.
+pub fn often_step(picks: &WeaponPicks) -> usize {
+    OFTEN.iter().position(|(often, _)| *often == picks.often).unwrap_or(0)
+}
+
+/// Lets this kind appear, or not.
+pub fn set_weapon(picks: &mut WeaponPicks, kind: WeaponKind, is_on: bool) {
+    let is_off = |other: &WeaponKind| match *other == kind {
+        true => !is_on,
+        false => picks.off.contains(other),
+    };
+    // Always the same order, whatever somebody switched off first.
+    picks.off = WeaponKind::ALL.into_iter().filter(is_off).collect();
+}
+
+/// For the button that leads to them, in very few words.
+pub fn weapons_in_short(picks: &WeaponPicks) -> String {
+    let (kinds, often) = (WeaponKind::ALL.len(), OFTEN[often_step(picks)].1);
+    match picks.off.len() {
+        _ if picks.is_swords_only() => OFTEN[0].1.into(),
+        0 => often.into(),
+        off => format!("{often}, {} of {kinds}", kinds - off),
+    }
+}
+
+/// For people who can't change them. Nothing if it's all as usual.
+pub fn weapons_in_words(picks: &WeaponPicks) -> Option<String> {
+    if *picks == WeaponPicks::default() {
+        return None;
+    }
+    if picks.is_swords_only() {
+        return Some("Swords only".into());
+    }
+    let what = match picks.often {
+        Often::Few => "Few weapons",
+        Often::Many => "Many weapons",
+        Often::Never | Often::Normal => "Weapons",
+    };
+    let names = |off: bool| {
+        let kinds = WeaponKind::ALL.iter().filter(|kind| picks.off.contains(kind) == off);
+        kinds.map(|kind| weapon_name(*kind).0.to_lowercase()).collect::<Vec<_>>().join(", ")
+    };
+    Some(match picks.off.len() {
+        0 => what.into(),
+        1 | 2 => format!("{what} without {}", names(true)),
+        _ => format!("{what}, only {}", names(false)),
+    })
+}
+
 pub fn write_weapons(picks: &WeaponPicks) -> String {
     let often = OFTEN.iter().filter(|(often, _)| *often == picks.often);
     let off = picks.off.iter().map(|kind| format!("-{}", weapon_name(*kind).1));
@@ -454,6 +509,30 @@ mod tests {
         assert_eq!(picks.off, [WeaponKind::Pistol, WeaponKind::Blade]);
         assert_eq!(write_weapons(&picks), "many,-pistol,-sword");
         assert_eq!(write_weapons(&WeaponPicks::default()), "normal");
+    }
+
+    #[test]
+    fn weapons_turn_on_and_off_and_say_so() {
+        let mut picks = WeaponPicks::default();
+        assert_eq!((weapons_in_short(&picks), weapons_in_words(&picks)), ("normal".into(), None));
+        turn_often(&mut picks, 5);
+        set_weapon(&mut picks, WeaponKind::Blade, false);
+        set_weapon(&mut picks, WeaponKind::Pistol, false);
+        set_weapon(&mut picks, WeaponKind::Pistol, false);
+        assert_eq!(weapons_in_short(&picks), "many, 3 of 5");
+        let words = "Many weapons without pistol, extra sword";
+        assert_eq!(weapons_in_words(&picks).unwrap(), words);
+        turn_often(&mut picks, -2);
+        set_weapon(&mut picks, WeaponKind::Spear, false);
+        assert_eq!(weapons_in_words(&picks).unwrap(), "Few weapons, only shotgun, grenade");
+        set_weapon(&mut picks, WeaponKind::Spear, true);
+        assert_eq!(picks.off, [WeaponKind::Pistol, WeaponKind::Blade]);
+        WeaponKind::ALL.iter().for_each(|kind| set_weapon(&mut picks, *kind, false));
+        assert_eq!(weapons_in_short(&picks), "none");
+        assert_eq!(weapons_in_words(&picks).unwrap(), "Swords only");
+        let mut none = WeaponPicks::default();
+        turn_often(&mut none, -9);
+        assert_eq!((none.often, weapons_in_short(&none)), (Often::Never, "none".into()));
     }
 
     #[test]

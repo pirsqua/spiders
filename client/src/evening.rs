@@ -59,7 +59,10 @@ impl Computer {
         session.folder = DataFolder::at(home.join("data"));
         session.remembered = None;
         session.picks = Picks::default();
+        // Whatever the game next to these files remembers is from somebody's real evening.
         session.menu.pick_maps(&Picks::default().maps);
+        session.menu.weapons = Picks::default().weapons;
+        session.menu.wins_needed = None;
         // Alone, one would fight a bot, and that ends some matches early. Who wants to see
         // one asks for it.
         session.menu.bots = BotPicks { wanted: Some(0), ..BotPicks::default() };
@@ -885,15 +888,41 @@ fn an_evening_between_two_homes() {
     assert_eq!(*both[0].screen(), Screen::Modifiers(Ahead::Lobby));
     both[0].tap(0, PadButton::B);
     assert_eq!(both[0].session().menu.lit(), Some(Item::Modifiers));
+    // Many weapons, but no pistol, and every round on another map.
     both[0].tap(0, PadButton::Up);
+    both[0].tap(0, PadButton::A);
+    assert_eq!(*both[0].screen(), Screen::Weapons(Ahead::Lobby));
+    for button in [PadButton::Right, PadButton::Down, PadButton::Left, PadButton::B] {
+        both[0].tap(0, button);
+    }
+    assert_eq!(both[0].session().menu.lit(), Some(Item::Weapons));
+    both[0].tap(0, PadButton::Up);
+    for button in [PadButton::A, PadButton::Right, PadButton::A] {
+        both[0].tap(0, button);
+    }
+    let weapons = crate::picks::read_weapons("many,-pistol");
+    let maps = ["bridge", "switchback"];
+    until(&mut both, "both know about the weapons and the maps", |both| {
+        both.iter().all(|it| {
+            let online = it.session().online.as_ref().unwrap();
+            let is_right = |it: &net::Lobby| it.maps == maps && it.weapons == weapons;
+            matches!(online.now(), Now::Lobby(lobby) if is_right(&lobby))
+        })
+    });
     both[0].tap(0, PadButton::Up);
     both[0].tap(0, PadButton::A);
     until(&mut both, "the match runs", |both| both.iter().all(is_playing));
-    both.iter().for_each(|computer| assert_eq!(played_with(computer), picked));
+    // Nobody knows before which map is the first one.
+    let on_the_same = both.iter().map(played_with).collect::<Vec<_>>();
+    assert_eq!((&on_the_same[0], &on_the_same[0].0), (&on_the_same[1], &picked.0));
     both.iter().for_each(|it| assert_eq!(it.session().shown().looks(), picked_looks));
     for computer in &both {
         let sim = computer.session().shown().sim();
         assert_eq!((&sim.config().modifiers[..], sim.wins_needed()), (&giant[..], 2));
+        assert_eq!(
+            (&sim.config().maps[..], &sim.config().weapons),
+            (&maps.map(String::from)[..], &weapons)
+        );
     }
 
     // Bo's gamepad is gone, and nobody waits for that.
@@ -944,7 +973,7 @@ fn an_evening_between_two_homes() {
         both.iter().all(in_lobby) && both[0].session().online.as_ref().unwrap().can_start()
     });
     until(&mut both, "both see the same again", |both| {
-        both.iter().all(|it| seen_in_lobby(it) == picked)
+        both.iter().all(|it| seen_in_lobby(it) == (picked.0.clone(), maps[0].into()))
     });
     let seats = &both[1].seats().devices;
     assert!(matches!(seats[..], [Device::Gamepad(_)]), "the same gamepad still plays");

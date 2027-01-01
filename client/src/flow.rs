@@ -8,12 +8,13 @@ use crate::couch;
 use crate::hands::{Hands, Knob};
 use crate::menu::{Ahead, Behind, Goal, Item, Menu, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
+use crate::picks::Picks;
 use crate::watch::Watching;
 use crate::way_back::WayBack;
 use crate::{Clock, Options, Session};
 use crate::{again, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
-use sim::{Look, ModifierPick};
+use sim::{Look, ModifierPick, WeaponPicks};
 use sound::bank::{SEATS, Sound};
 use sound::mixer::Play;
 use std::path::Path;
@@ -60,6 +61,7 @@ struct Answer {
     picks: (Vec<Look>, Vec<String>, Vec<Pick>),
     bots: (usize, String),
     modifiers: Vec<ModifierPick>,
+    weapons: WeaponPicks,
     wins: u32,
     comfort: Comfort,
 }
@@ -70,10 +72,10 @@ impl Answer {
         let small = (menu.lit(), texts.0, texts.1, menu.volume);
         let picks = (seats.wishes(), seats.swords(), seats.picking());
         let bots = (menu.bot_count(), menu.bots.skill.clone());
-        let modifiers = menu.modifiers.clone();
+        let (modifiers, weapons) = (menu.modifiers.clone(), menu.weapons.clone());
         let (screen, seats) = (menu.screen().clone(), seats.devices.len());
         let (wins, comfort) = (menu.wins(), menu.comfort);
-        Answer { screen, seats, small, picks, bots, modifiers, wins, comfort }
+        Answer { screen, seats, small, picks, bots, modifiers, weapons, wins, comfort }
     }
 
     /// Only for what somebody did. When a screen comes up by itself, it's silent.
@@ -127,7 +129,12 @@ fn follow_presses(
         return presses.into_iter().map(|(_, press)| press).collect();
     }
     if is_joining(&before)
-        || matches!(before, Screen::Map(Ahead::Match) | Screen::Modifiers(Ahead::Match))
+        || matches!(
+            before,
+            Screen::Map(Ahead::Match)
+                | Screen::Modifiers(Ahead::Match)
+                | Screen::Weapons(Ahead::Match)
+        )
     {
         seats.forget_lost();
     }
@@ -157,9 +164,12 @@ fn follow_presses(
             Some(order) => carry_out(order, session, seats),
         }
         // They count at once, and in the lobby everybody sees them right away.
-        let Menu { modifiers, wins_needed, .. } = &session.menu;
-        if (modifiers, wins_needed) != (&session.picks.modifiers, &session.picks.wins_needed) {
+        let Menu { modifiers, weapons, wins_needed, .. } = &session.menu;
+        let Picks { modifiers: old, weapons: old_weapons, wins_needed: old_wins, .. } =
+            &session.picks;
+        if (modifiers, weapons, wins_needed) != (old, old_weapons, old_wins) {
             session.picks.modifiers.clone_from(modifiers);
+            session.picks.weapons.clone_from(weapons);
             session.picks.wins_needed = *wins_needed;
             keep_picks(session, seats);
         }
@@ -376,6 +386,7 @@ fn play_here(session: &mut Session, seats: &mut Seats) {
         }
         session.picks.maps.clone_from(&map.maps);
         session.picks.modifiers.clone_from(&session.menu.modifiers);
+        session.picks.weapons.clone_from(&session.menu.weapons);
         session.picks.wins_needed = session.menu.wins_needed;
         session.picks.bots = session.menu.bots.clone();
         keep_picks(session, seats);
@@ -561,7 +572,9 @@ fn follow_online(session: &mut Session, demo: bool, skip_result: bool) {
         Now::Lobby(_)
             if matches!(
                 session.menu.screen(),
-                Screen::Map(Ahead::Lobby) | Screen::Modifiers(Ahead::Lobby)
+                Screen::Map(Ahead::Lobby)
+                    | Screen::Modifiers(Ahead::Lobby)
+                    | Screen::Weapons(Ahead::Lobby)
             ) =>
         {
             return;

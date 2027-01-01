@@ -11,7 +11,7 @@ use sim::{Event, EventKind, Level, Phase, Pool, SpiderView, Vec2, View};
 use std::collections::VecDeque;
 
 /// Everything that can happen in a match. `step` can wait for each of them.
-pub const EVENTS: [&str; 13] = [
+pub const EVENTS: [&str; 24] = [
     "round_started",
     "jumped",
     "leapt",
@@ -25,6 +25,17 @@ pub const EVENTS: [&str; 13] = [
     "knocked_out",
     "round_over",
     "match_over",
+    "grabbed",
+    "thrown",
+    "recalled",
+    "broke",
+    "armed",
+    "stuck",
+    "blast",
+    "spawned",
+    "shot",
+    "shot_bounced",
+    "shot_ended",
 ];
 
 /// Events that nobody asks for don't fill the memory.

@@ -103,7 +103,7 @@ const WEB_LAMPS_APART: f32 = 1.6;
 
 /// Where the words after a win can stand, as shares of the screen, the better place
 /// first. And how long they stay about, in pictures.
-const PLACES: [Vec2; 2] = [Vec2::new(0.5, 0.165), Vec2::new(0.5, 0.79)];
+const PLACES: [Vec2; 2] = [Vec2::new(0.5, 0.18), Vec2::new(0.5, 0.79)];
 const WORDS_STAY: u32 = 120;
 /// The words before a round stand as close to this place as they can without being in
 /// anybody's way. They look in so many steps to each side and downwards, and always

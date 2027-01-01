@@ -1,11 +1,13 @@
 //! What the menu remembers until the next time: your name, the last address, how
-//! loud you like it, how much a hit shakes and flashes, and what was picked for the last match.
+//! loud you like it, how much a hit shakes and flashes, what was picked for the last match,
+//! and the way back into an online match that still runs.
 //! It's a small text file next to the data folder.
 
 use crate::comfort::{Amount, Comfort};
 use crate::looks::{from_names, read_names};
 use crate::picks::{Picks, read_swords};
 use crate::speaker::{LOUDEST, TO_START_WITH};
+use crate::way_back::WayBack;
 use std::path::PathBuf;
 
 /// The longest name that fits under the score, and on the sign that names the
@@ -19,6 +21,8 @@ pub struct Remembered {
     pub volume: u8,
     pub comfort: Comfort,
     pub picks: Picks,
+    /// Into the last online match, unless that one is over.
+    pub way_back: Option<WayBack>,
 }
 
 impl Remembered {
@@ -47,7 +51,8 @@ impl Remembered {
         picks.bots.skill = clean(value("bots"));
         picks.looks = from_names(&read_names(value("colors")), &read_names(value("heads")));
         let name = name.unwrap_or_else(default_name);
-        Remembered { path, name, address, volume, comfort, picks }
+        let way_back = value("back").parse().ok();
+        Remembered { path, name, address, volume, comfort, picks, way_back }
     }
 
     /// Saves the file if something is new. It's only a convenience, so nothing
@@ -82,8 +87,20 @@ impl Remembered {
         }
     }
 
+    /// And for the way back into a match, with one line in the file while it runs.
+    pub fn keep_way_back(&mut self, way_back: Option<WayBack>) {
+        let is_news = match (&way_back, &self.way_back) {
+            (Some(new), Some(old)) => new.is_news_after(old),
+            (new, old) => new.is_some() != old.is_some(),
+        };
+        if is_news {
+            self.way_back = way_back;
+            self.write();
+        }
+    }
+
     fn write(&self) {
-        let Remembered { path, name, address, volume, comfort, picks } = self;
+        let Remembered { path, name, address, volume, comfort, picks, way_back } = self;
         let [shake, flashes] = [comfort.shake, comfort.flashes].map(Amount::name);
         let Picks { map, swords, wins_needed, bots, .. } = picks;
         let skill = &bots.skill;
@@ -95,6 +112,8 @@ impl Remembered {
              colors={colors}\nheads={heads}\nwins={wins}\nbots={skill}\nshake={shake}\n\
              flashes={flashes}\n"
         );
+        let back = way_back.as_ref().map_or(String::new(), |way| format!("back={way}\n"));
+        let text = text + &back;
         if let Err(error) = std::fs::write(path, text) {
             eprintln!("I can't remember what's in the menu: {}: {error}", path.display());
         }
@@ -164,7 +183,12 @@ mod tests {
         let comfort = Comfort { shake: Amount::Off, flashes: Amount::Less };
         first.keep_comfort(comfort);
         let next = Remembered::read(path.clone());
-        assert_eq!((next.comfort, next.volume), (comfort, 0));
+        assert_eq!((next.comfort, next.volume, &next.way_back), (comfort, 0, &None));
+        let way: WayBack = "1700000000 7777 1 ff 0 - 192.0.2.10:7777".parse().unwrap();
+        first.keep_way_back(Some(way.clone()));
+        assert_eq!(Remembered::read(path.clone()).way_back, Some(way));
+        first.keep_way_back(None);
+        assert_eq!(Remembered::read(path.clone()).way_back, None);
         std::fs::remove_file(path).unwrap();
     }
 

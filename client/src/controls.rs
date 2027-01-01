@@ -114,6 +114,17 @@ impl Seats {
         is_new
     }
 
+    /// So many play here, but the others haven't said yet with what. They're like players
+    /// whose gamepad is gone, so the next press takes one of these seats.
+    pub fn keep_free(&mut self, players: usize) {
+        for _ in self.devices.len()..players.min(MOST_PLAYERS) {
+            // No gamepad ever has such a number.
+            let nobody = Entity::from_raw_u32(u32::MAX - 9 + self.devices.len() as u32);
+            self.take(Device::Gamepad(nobody.expect("it's a valid one")));
+            self.seats.iter_mut().skip(1).for_each(|seat| seat.is_lost = true);
+        }
+    }
+
     /// Someone gets up again, and everyone after them moves up.
     pub fn leave(&mut self, device: Device) -> bool {
         let Some(player) = self.devices.iter().position(|other| *other == device) else {
@@ -588,6 +599,18 @@ mod tests {
     }
 
     /// Without its cable, a gamepad can be a new one for the system.
+    #[test]
+    fn a_seat_that_is_kept_free_is_for_the_next_one() {
+        let mut seats = Seats::default();
+        seats.take(Device::KeyboardAndMouse);
+        seats.keep_free(3);
+        seats.notice(&[]);
+        assert_eq!((seats.devices.len(), seats.lost()), (3, vec![1, 2]));
+        assert!(!seats.take_over(Device::KeyboardAndMouse));
+        assert!(seats.take_over(Device::Gamepad(entity(1))));
+        assert_eq!(seats.lost(), [2]);
+    }
+
     #[test]
     fn a_gamepad_that_comes_back_as_a_new_one_is_recognized() {
         let (mut seats, one, two, three) = (Seats::default(), entity(1), entity(2), entity(3));

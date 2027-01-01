@@ -36,6 +36,10 @@ pub enum Screen {
     Players(Goal),
     /// Everyone comes together before the match.
     Lobby(Goal),
+    /// Everybody else dropped out of the match, and the next round waits for them.
+    Waiting,
+    /// We did, and want back in.
+    Returning,
     /// "Really leave?", while the match goes on.
     Leave,
     /// How much the picture shakes and flashes.
@@ -71,6 +75,8 @@ pub enum Goal {
 /// Something in the menu that can be picked.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Item {
+    /// Into the last online match, if that one may still be running.
+    BackToMatch,
     PlayHere,
     Open,
     Join,
@@ -165,6 +171,8 @@ pub enum Order {
     OneMore,
     PickAgain,
     Quit,
+    /// For whoever pressed it, and everybody else who played here.
+    BackToMatch,
     Connect(Goal),
     StartMatch,
     /// Leaves whatever is running, here or online.
@@ -235,6 +243,8 @@ pub struct Menu {
     pub skills: Vec<String>,
     /// How many people have a seat here.
     pub people: usize,
+    /// There's an online match that may still be running.
+    pub can_go_back: bool,
     pub replays: Vec<Entry>,
     /// Where they are.
     pub replay_folder: PathBuf,
@@ -264,6 +274,7 @@ impl Menu {
             bots: BotPicks::default(),
             skills: Vec::new(),
             people: 0,
+            can_go_back: false,
             replays: Vec::new(),
             replay_folder: PathBuf::new(),
             page: 0,
@@ -290,9 +301,10 @@ impl Menu {
         if self.screen != screen {
             self.screen = screen;
             // Guests in the lobby only wait, and people press buttons while they
-            // do that. So nothing is lit there until somebody moves.
+            // do that. So nothing is lit there until somebody moves. The same goes for
+            // whoever was just in the middle of a fight.
             self.at = match self.screen {
-                Screen::Lobby(Goal::Join) => NOWHERE,
+                Screen::Lobby(Goal::Join) | Screen::Waiting | Screen::Returning => NOWHERE,
                 Screen::Map(_) => self.map,
                 _ => 0,
             };
@@ -337,8 +349,10 @@ impl Menu {
         match self.screen {
             Screen::Closed => vec![],
             Screen::Start => {
+                let back = self.can_go_back.then_some(Item::BackToMatch);
                 let play = [Item::PlayHere, Item::Open, Item::Join, Item::Replays];
-                play.into_iter().chain([Item::Volume, Item::Comfort, Item::Quit]).collect()
+                let rest = [Item::Volume, Item::Comfort, Item::Quit];
+                back.into_iter().chain(play).chain(rest).collect()
             }
             Screen::JoinHere => {
                 let mut items = vec![Item::StartHere];
@@ -380,7 +394,9 @@ impl Menu {
                 let items = [Item::StartMatch, Item::PickMap].into_iter().chain(modifiers);
                 items.chain([Item::LeaveMatch]).collect()
             }
-            Screen::Lobby(Goal::Join) => vec![Item::LeaveMatch],
+            Screen::Lobby(Goal::Join) | Screen::Waiting | Screen::Returning => {
+                vec![Item::LeaveMatch]
+            }
             Screen::Leave => vec![Item::Stay, Item::Volume, Item::Comfort, Item::LeaveMatch],
             Screen::Comfort(_) => vec![Item::Shake, Item::Flashes, Item::Back],
             Screen::Over(_) => vec![Item::Again, Item::Back],
@@ -438,6 +454,9 @@ impl Menu {
                 Screen::Paused | Screen::Leave => return self.go_back(),
                 Screen::Keypad | Screen::Letters(_) => return self.pick(Item::Done),
                 Screen::Modifiers(_) | Screen::Comfort(_) => return self.go_back(),
+                Screen::Waiting | Screen::Returning if self.lit().is_none() => {
+                    return self.go_back();
+                }
                 // It says "go on", and not "one more round".
                 Screen::Map(_) if self.lit() == Some(Item::Wins) => {
                     return self.pick(Item::Map(self.map));
@@ -572,6 +591,7 @@ impl Menu {
 
     fn pick(&mut self, item: Item) -> Option<Order> {
         match item {
+            Item::BackToMatch => return Some(Order::BackToMatch),
             Item::PlayHere => self.show(Screen::JoinHere),
             Item::StartHere => self.show(Screen::Map(Ahead::Match)),
             // For people with only a mouse. They go around.
@@ -705,8 +725,11 @@ impl Menu {
 
     fn go_back(&mut self) -> Option<Order> {
         match self.screen {
-            // Escape doesn't quit by accident, but it shows the way out.
-            Screen::Start => self.at = self.items().len() - 1,
+            // Escape doesn't quit by accident, but it shows the way out. Neither does it end
+            // a match that somebody could still come back into.
+            Screen::Start | Screen::Waiting | Screen::Returning => {
+                self.at = self.items().len() - 1;
+            }
             Screen::Form(_) | Screen::Replays | Screen::JoinHere => self.show(Screen::Start),
             Screen::Map(Ahead::Match) => self.show(Screen::JoinHere),
             Screen::Map(Ahead::Lobby) => self.back_to_lobby(),

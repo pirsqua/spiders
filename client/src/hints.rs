@@ -190,6 +190,8 @@ pub fn in_menu(menu: &Menu, tool: Tool) -> Vec<Hint> {
             vec![change_picks(tool, "change"), other_pick(tool), back("leave")]
         }
         Screen::Lobby(_) => vec![choose, ok("go"), other_pick(tool), back("leave")],
+        Screen::Waiting | Screen::Returning if menu.lit().is_none() => vec![choose],
+        Screen::Waiting | Screen::Returning => vec![choose, ok("go")],
         Screen::Over(_) => vec![choose, ok("go"), back("menu")],
     }
 }

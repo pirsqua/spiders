@@ -542,7 +542,7 @@ Two, three and eight machines and a couch with two friends online stay in sync a
 - **Someone drops:** their last packets may have reached some of us and not others. So everyone stops listening to them, says how many frames of their inputs they have, and passes on what someone else lacks. Once all agree, that player's input is the "has left" bit from the same frame on for everyone. Their spider goes limp and the others keep playing. The frame is always the latest one that anybody has, so nothing that was final ever changes.
 - **Two machines lose each other** while the rest still reaches both: the rest agrees on one of them to go, and that one is told. In a match with four or more it can hit both.
 - **A desync is found:** the match stops with a clear message that names the frames, and `net` hands over a report as bytes: build, setup, both hashes, the state at the last good and the first bad frame, and all inputs in between. That's enough to play the piece again. The client writes it into the folder `reports`, next to `data`, with the replay of the whole match beside it, and says so.
-- **Bad connection:** the client shows the ping under a name in yellow when it's above 180 ms, and the name gets a red box when nothing has come for 0.35 seconds.
+- **Bad connection:** the client shows the ping under a name in yellow when it's above 180 ms, and the name gets a red box when nothing has come for 0.35 seconds. Whoever is gone keeps their name there, with "dropped out", "next round" or "left" under it.
 - **Only one player is left:** the round ends and counts for nobody, and the match stands still. It waits up to 2 minutes (`wait_limit`) for somebody to come back. If everybody else has left for good, it ends at once. Somebody who only closes the window hasn't.
 
 ### Coming back
@@ -561,11 +561,13 @@ How it goes, in `net/src/returning.rs`, `door.rs` and `session/comeback.rs`:
 2. Everybody in the match **answers** with the setup and with who's there. Whoever hears somebody at the door tells the others the address, so that all of them can open the way through their routers.
 3. At the next round they're **let in**. Everybody who stayed sends the same message with the standing. The returning one begins once it has that from all of them, because one alone may have dropped out in that moment with something that the others don't know.
 
-**To find the way back**, a game needs a ticket: the secret number of the match, its seat, and the addresses. It's one line of text, so the client can save it.
+**To find the way back**, a game needs a ticket: the secret number of the match, its seat, and the addresses. It's one line of text. The client writes it into `online.txt` when a match begins and once a minute after that, so a crash or a power cut can't take it away, and deletes it when the match is over or somebody leaves for good. For half an hour the menu then begins with "Back to the match". It stays there when nobody answers, because the network may only be down on this side.
+
+Whoever opened the match comes back on the same port if it's free, since the others and the router know that one. When the match has ended meanwhile, a game that wants back in joins the same lobby as everybody else. How it looks on the screen is in section 10.
 
 **Two groups that lose each other** both play on. When they meet again, the one with more players keeps the match. Between two equal ones it's the one with the first machine, so usually the opener's. The others come back into it one by one, and what they played alone is gone.
 
-**Replays:** whoever stayed has the whole match, and it verifies. Whoever was away has it up to where they dropped out, because nobody can write down what they've missed.
+**Replays:** whoever stayed has the whole match, and it verifies. Whoever was away has it up to where they dropped out, because nobody can write down what they've missed, and nothing after that.
 
 | 6 times each, 2 to 4 machines | The picture stands still for at most | Frames lost in the 2 seconds after it |
 |---|---|---|
@@ -744,7 +746,7 @@ On one screen, bots can take any seat that no person has, up to four spiders in 
 
 ### Menu and online play
 
-The menu has six entries: play here, open, join, watch a replay, the volume, quit. Two spiders fight behind it on their own. The files, all in `client/src`:
+The menu has seven entries: play here, open, join, watch a replay, the volume, shake and flashes, quit. Above them is the way back into an online match that may still be running. Two spiders fight behind it on their own. The files, all in `client/src`:
 
 - `menu.rs` knows the screens and how a press leads from one to the next. It has no graphics, so tests can walk through it.
 - `hands.rs` turns keys, gamepads and the mouse into such presses. Holding an arrow or the stick goes on after a moment. `menu_screen.rs` draws the result.
@@ -761,7 +763,7 @@ The menu has six entries: play here, open, join, watch a replay, the volume, qui
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
 - `banner.rs` says which modifiers are on when a round begins, under the big words. Once the fight is on, it goes as soon as a sword could reach it.
-- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only a bad connection stays. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, how much the screen shakes and flashes, the map, how many rounds win, the swords and what everybody looked like in `online.txt`, next to `data`.
+- `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only those with something under their name stay: a bad connection, or that they dropped out, are in the next round, or are back. That has an edge in the player's color for 5 seconds. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, how much the screen shakes and flashes, the map, how many rounds win, the swords and what everybody looked like in `online.txt`, next to `data`. `way_back.rs` has the line in there that leads back into a match.
 - `picks.rs` knows what there is to pick from. It asks the data files, so a new sword or map shows up in the menu by itself.
 
 How it behaves, and why:
@@ -781,6 +783,8 @@ How it behaves, and why:
 - **Files that change on disk** don't count until the match is over, or the computers would drift apart.
 - **No pause, slow motion or single frames online.** Start or Esc asks before it leaves, and the match goes on meanwhile. A spider whose gamepad is gone stands still, and a note says so.
 - **In the lobby everybody sees every sword, color and head, and the map.** Left and right change your own, for each player at each computer. Up and down are for the buttons there, so X, on a gamepad and on the keyboard, says whether it's the head, the color or the sword. Whoever opened the match has the map among the buttons. Your own screen shows your pick at once, without waiting for an answer. When the match starts, what the opener's computer knew at that moment counts for everyone, so somebody who changes their mind in the very last tenth of a second may get the sword or the color from before. But never do two computers begin with different ones (section 7).
+- **When somebody drops out**, the fight goes on, and it only says so at their name. If there's nobody left to fight, the big words are "Nobody wins", with the reason below. Then "Waiting" fills the screen, with who's missing, the two minutes running down and one button, "End the match". Whoever wants back in sees "Getting back in" instead: that nobody answers yet and how long the game still tries, or that they play again next round. On both, nothing is lit at first, because people were just in the middle of a fight, and a jump mustn't end a match. B or Esc only lights the button.
+- **Whoever played on a couch with others** and has closed the game gets the first place with the press that picks "Back to the match". The other places are like those of a gamepad that's gone: the next press on another device takes one.
 - **Guests in the lobby only wait** apart from that, and people press buttons while they do. So nothing is lit there, and A doesn't leave by accident. B does.
 - **A winner is named only once that's certain.** The spiders on the screen may be a guess for a few frames, a result never is.
 

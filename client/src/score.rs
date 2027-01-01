@@ -1,10 +1,11 @@
 //! What an online match and a replay have under the score: everyone's name, and
-//! what's wrong with the connection to them, if something is. While people fight,
-//! only the second one shows, because a spider can hang right there. The score
-//! itself is painted by `sign.rs`.
+//! what's wrong with the connection to them, if something is, or that they dropped out or
+//! are back. While people fight, only those who have that second line show, because a
+//! spider can hang right there. The score itself is painted by `sign.rs`.
 
 use crate::Session;
-use crate::look::{QUIET, READ, SMALL, spawn_fitting, spawn_letters};
+use crate::look::{QUIET, SMALL, WORDS, spawn_fitting};
+use crate::menu::Screen;
 use crate::shown::Shown;
 use crate::sign::score_width;
 use bevy::prelude::*;
@@ -28,18 +29,26 @@ pub struct Root;
 pub struct Card {
     name: String,
     ink: Color,
-    /// What's wrong. Usually that's nothing.
+    /// What's wrong, or what's new. Usually that's nothing.
     status: String,
     status_ink: Color,
-    alarm: bool,
+    edge: Edge,
+}
+
+/// What's around a card.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+enum Edge {
+    #[default]
+    None,
+    /// Somebody has just dropped out, or is back.
+    News,
+    Alarm,
 }
 
 /// Everything on the screen that comes from here.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cards {
     cards: Vec<Card>,
-    /// Something like "Sam left."
-    news: String,
     /// How wide a player's part of the score is, in percent of the window's
     /// height. It has the same proportions as in `sign::paint_score`.
     width: f32,
@@ -81,17 +90,15 @@ pub fn show(
                 }
             });
         }
-        if !new.news.is_empty() {
-            let place = Node { position_type: PositionType::Absolute, top: vh(8), ..default() };
-            row.spawn(place).with_children(|row| {
-                spawn_letters(row, &new.news, READ, Color::WHITE);
-            });
-        }
     });
     *last = new;
 }
 
 fn describe(session: &Session) -> Cards {
+    // There it's big and in the middle, and the title needs the place.
+    if matches!(session.menu.screen(), Screen::Waiting | Screen::Returning) {
+        return Cards::default();
+    }
     let mut cards = everyone(session);
     let shown = session.shown();
     let is_calm = match shown {
@@ -116,11 +123,11 @@ fn everyone(session: &Session) -> Cards {
             ink: looks.ink(player),
             status: String::new(),
             status_ink: QUIET,
-            alarm: false,
+            edge: Edge::None,
         };
         let width = score_width(watching.sim().wins_needed(), true);
         let cards = watching.names.iter().enumerate().map(card).collect();
-        return Cards { cards, news: String::new(), width };
+        return Cards { cards, width };
     }
     let width = score_width(session.game.wins_needed(), true);
     let running = session.online.as_ref().and_then(|online| Some((online, online.session()?)));
@@ -129,30 +136,41 @@ fn everyone(session: &Session) -> Cards {
     let connections = if session.end().is_none() { session.connections() } else { Vec::new() };
     let card = |player: usize| {
         let there = connections.iter().find(|it| it.players.contains(&player));
-        let (status, status_ink, alarm) = there.map_or((String::new(), QUIET, false), status);
+        let is_news = online.is_news(player);
+        let nothing = (String::new(), QUIET, Edge::None);
+        let (status, status_ink, edge) = there.map_or(nothing, |there| status(there, is_news));
         Card {
             name: online.name(session, player).unwrap_or_default(),
             ink: looks.ink(player),
             status,
             status_ink,
-            alarm,
+            edge,
         }
     };
     let cards = (0..session.sim().config().players.len()).map(card).collect();
-    Cards { cards, news: online.news().unwrap_or_default().into(), width }
+    Cards { cards, width }
 }
 
-fn status(there: &Connection) -> (String, Color, bool) {
-    if there.gone {
-        return ("left".into(), QUIET, false);
+/// `is_news` if they've just gone, or just come back.
+fn status(there: &Connection, is_news: bool) -> (String, Color, Edge) {
+    let news = |what: &str| match is_news {
+        true => (what.into(), Color::WHITE, Edge::News),
+        false => (what.into(), WORDS, Edge::None),
+    };
+    match there {
+        Connection { for_good: true, .. } => return news("left"),
+        Connection { coming_back: true, .. } => return news("next round"),
+        Connection { gone: true, .. } => return news("dropped out"),
+        _ => {}
     }
     if there.silent_for > SILENCE {
-        return (format!("silent {:.1} sec", there.silent_for.as_secs_f32()), ALARM, true);
+        return (format!("silent {:.1} sec", there.silent_for.as_secs_f32()), ALARM, Edge::Alarm);
     }
     match there.ping {
-        Some(ping) if ping > SLOW => (format!("slow {} ms", steady(ping)), WARNING, false),
+        _ if is_news => news("back"),
+        Some(ping) if ping > SLOW => (format!("slow {} ms", steady(ping)), WARNING, Edge::None),
         // The number is in the details (F1), for whoever wants to know.
-        _ => (String::new(), QUIET, false),
+        _ => (String::new(), QUIET, Edge::None),
     }
 }
 
@@ -165,16 +183,18 @@ fn spawn(row: &mut ChildSpawnerCommands, card: &Card) {
     let node = Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
-        row_gap: px(6),
-        padding: UiRect::axes(px(8), px(5)),
+        // The name of a winner stands right below.
+        row_gap: px(4),
+        padding: UiRect::axes(px(8), px(4)),
         border: px(1.5).all(),
         border_radius: BorderRadius::all(px(8)),
         ..default()
     };
-    let (edge, paper) = match card.alarm {
-        true => (ALARM, Color::srgba(0.25, 0.0, 0.0, 0.85)),
+    let (edge, paper) = match card.edge {
+        Edge::Alarm => (ALARM, Color::srgba(0.25, 0.0, 0.0, 0.85)),
+        Edge::News => (card.ink, Color::srgba(0.0, 0.0, 0.0, 0.85)),
         // Names have to be readable in front of an explosion too.
-        false => (Color::NONE, Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        Edge::None => (Color::NONE, Color::srgba(0.0, 0.0, 0.0, 0.45)),
     };
     row.spawn((node, BorderColor::all(edge), BackgroundColor(paper))).with_children(|node| {
         spawn_fitting(node, &card.name, SMALL, NAME, card.ink);
@@ -190,6 +210,7 @@ const NAME: f32 = 164.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lettering::width;
 
     fn there(ping: u64, silent_for: u64, gone: bool) -> Connection {
         Connection {
@@ -199,16 +220,31 @@ mod tests {
             frames_behind: 0,
             silent_for: Duration::from_millis(silent_for),
             gone,
+            for_good: false,
             coming_back: false,
         }
     }
 
     #[test]
     fn a_bad_connection_stands_out() {
-        assert_eq!(status(&there(33, 20, false)), (String::new(), QUIET, false));
-        assert_eq!(status(&there(201, 20, false)).1, WARNING);
-        let (text, ink, alarm) = status(&there(33, 900, false));
-        assert_eq!((text.as_str(), ink, alarm), ("silent 0.9 sec", ALARM, true));
-        assert_eq!(status(&there(33, 5000, true)).0, "left");
+        assert_eq!(status(&there(33, 20, false), false), (String::new(), QUIET, Edge::None));
+        assert_eq!(status(&there(201, 20, false), false).1, WARNING);
+        let (text, ink, edge) = status(&there(33, 900, false), false);
+        assert_eq!((text.as_str(), ink, edge), ("silent 0.9 sec", ALARM, Edge::Alarm));
+    }
+
+    #[test]
+    fn whoever_goes_or_comes_back_has_it_under_their_name() {
+        let words = |there: Connection| {
+            let (words, _, edge) = status(&there, true);
+            assert_eq!((status(&there, false).0 == words, edge), (there.gone, Edge::News));
+            assert!(width(&words, SMALL) < NAME, "{words} is cut off");
+            words
+        };
+        let gone = there(33, 5000, true);
+        assert_eq!(words(gone.clone()), "dropped out");
+        assert_eq!(words(Connection { coming_back: true, ..gone.clone() }), "next round");
+        assert_eq!(words(Connection { for_good: true, ..gone }), "left");
+        assert_eq!(words(there(33, 20, false)), "back");
     }
 }

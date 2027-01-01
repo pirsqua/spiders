@@ -136,9 +136,22 @@ lobby then shows the address with the port behind it.
 A red box around a name means that nothing is coming from that player. After two
 seconds of that, the match goes on without them.
 
+**Somebody dropped out?** They're back in the next round, in the same place and with
+the rounds they've won.
+
+- If only the connection was gone, the game finds the way back by itself. "Getting back
+  in" says how that goes.
+- If the game was closed, or the computer went off, start it again and pick **Back to the
+  match**, the first thing in the menu. It's there for half an hour, or until that match
+  is over.
+- A round that only one of you is left in counts for nobody. Then the match waits for two
+  minutes. Whoever doesn't want to wait picks **End the match**.
+- Whoever leaves with Start or Esc is gone for good.
+
 ## Watch a match again
 
 Every match is recorded by itself, here and online. Pick **Watch a replay** in the menu.
+If you dropped out of an online match, yours ends there. The others have all of it.
 
 | | Keyboard | Gamepad |
 |---|---|---|

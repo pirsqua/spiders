@@ -60,6 +60,7 @@ mod valley;
 mod walls;
 mod watch;
 mod watch_screen;
+mod way_back;
 
 use again::Ending;
 use bevy::prelude::*;
@@ -91,6 +92,7 @@ use speaker::Speaker;
 use std::path::Path;
 use std::time::Duration;
 use watch::Watching;
+use way_back::WayBack;
 
 /// Everything the game keeps between two pictures.
 #[derive(Resource)]
@@ -121,8 +123,9 @@ struct Session {
     remembered: Option<Remembered>,
     stage: Stage,
     speaker: Speaker,
-    /// Whether the stage shows the online match.
-    stage_is_online: bool,
+    /// The frame that the online match on the stage began with. That's another one after
+    /// somebody here was away. Nothing if the stage shows something else.
+    stage_began: Option<u32>,
     /// The stage hasn't had its first picture yet.
     stage_is_new: bool,
     folder: DataFolder,
@@ -443,12 +446,13 @@ fn start(options: &Options) -> Result<Session, String> {
     menu.wins_needed = picks.wins_needed;
     menu.bots.clone_from(&picks.bots);
     menu.offer_skills(skills.names());
+    let has_options = options.goal().is_some() || options.name.is_some();
+    menu.can_go_back = !has_options && remembered.way_back.as_ref().is_some_and(WayBack::is_fresh);
     match options.goal() {
         Some(goal) => menu.show(Screen::Players(goal)),
         None if options.skip_menu() => menu.show(Screen::Closed),
         None => {}
     }
-    let has_options = options.goal().is_some() || options.name.is_some();
     let mut session = Session {
         game,
         over_for: 0.0,
@@ -464,7 +468,7 @@ fn start(options: &Options) -> Result<Session, String> {
         remembered: (!has_options).then_some(remembered),
         stage: Stage::default(),
         speaker: Speaker::silent(),
-        stage_is_online: false,
+        stage_began: None,
         stage_is_new: true,
         folder,
         skills,
@@ -553,9 +557,9 @@ fn read_options(words: impl Iterator<Item = String>) -> Options {
 struct Top;
 
 /// They begin this far from the edge: under the score, and online also under the
-/// names and what happened there.
+/// names and what's the matter with them.
 const UNDER_SCORE: Val = Val::Px(34.0);
-const UNDER_NAMES: Val = Val::Px(124.0);
+const UNDER_NAMES: Val = Val::Px(92.0);
 
 fn set_up(mut commands: Commands) {
     let across = |top: Val, bottom: Val| Node {
@@ -824,9 +828,12 @@ fn play(
     session.inputs = inputs;
 
     // From the lobby to the match or back, everything is somewhere else.
-    let is_online = matches!(session.match_shown(), Shown::Online(..));
-    if is_online != session.stage_is_online {
-        session.stage_is_online = is_online;
+    let began = match session.match_shown() {
+        Shown::Online(_, online) => Some(online.began()),
+        _ => None,
+    };
+    if began != session.stage_began {
+        session.stage_began = began;
         session.clear_stage();
         // They happened in the match that was on the screen until now.
         events.clear();
@@ -888,7 +895,13 @@ fn message(session: &Session) -> (String, Option<usize>) {
         Phase::RoundOver { winner: Some(winner), .. } => {
             (wins(&shown.name(winner), ""), Some(winner))
         }
-        Phase::RoundOver { winner: None, .. } => ("Nobody wins".into(), None),
+        Phase::RoundOver { winner: None, .. } => {
+            let why = match shown {
+                Shown::Online(online, session) => online.why_nobody_won(session),
+                _ => None,
+            };
+            (format!("Nobody wins\n{}", why.unwrap_or_default()).trim_end().into(), None)
+        }
         Phase::MatchOver { winner } => (wins(&shown.name(winner), "the match"), Some(winner)),
     }
 }

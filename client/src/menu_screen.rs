@@ -22,7 +22,8 @@ use crate::sign::LEAN;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use harness::looks::{self, BOT_HEAD, is_free};
-use sim::ModifierPick;
+use sim::{FRAMES_PER_SECOND, ModifierPick};
+use std::time::Duration;
 
 const WRONG: Color = Color::srgb(1.0, 0.45, 0.4);
 /// Something to pick that isn't chosen, and a place at the table.
@@ -272,6 +273,16 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
             lost_gamepads(&mut rows, seats, online, tool);
             "LOBBY"
         }
+        Screen::Waiting => {
+            rows.extend(online.into_iter().flat_map(waiting));
+            lost_gamepads(&mut rows, seats, online, tool);
+            "WAITING"
+        }
+        Screen::Returning => {
+            rows.extend(online.into_iter().flat_map(returning));
+            lost_gamepads(&mut rows, seats, online, tool);
+            "GETTING BACK IN"
+        }
         Screen::Leave => {
             lost_gamepads(&mut rows, seats, online, tool);
             rows.push(line("The others play on.", READ, WORDS));
@@ -279,7 +290,11 @@ fn page(menu: &Menu, online: Option<&Online>, seats: &Seats, tool: Tool, used: &
         }
         Screen::Over(why) => {
             rows.push(note(why, Color::WHITE));
-            if online.is_some_and(Online::has_played) { "MATCH OVER" } else { "NO MATCH" }
+            match online {
+                Some(online) if online.nobody_answered() => "NO ANSWER",
+                Some(online) if online.has_played() => "MATCH OVER",
+                _ => "NO MATCH",
+            }
         }
     };
     if let Some(width) = menu.keypad_width() {
@@ -431,7 +446,9 @@ fn field(item: usize, label: &'static str, text: &str, lit: bool) -> Row {
 
 fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
     let opens = online.is_some_and(|online| matches!(online.plan.how, How::Open { .. }));
+    let can_try_again = |online: &Online| !online.has_played() || online.nobody_answered();
     match item {
+        Item::BackToMatch => "Back to the match",
         Item::PlayHere => "Play here",
         Item::Open => "Open online",
         Item::Join => "Join online",
@@ -451,8 +468,9 @@ fn label(item: Item, menu: &Menu, online: Option<&Online>) -> &'static str {
         Item::StartMatch if !online.is_some_and(Online::can_start) => "Waiting...",
         Item::StartMatch => "Start",
         Item::Stay => "Keep playing",
+        Item::LeaveMatch if *menu.screen() == Screen::Waiting => "End the match",
         Item::LeaveMatch => "Leave",
-        Item::Again if !online.is_some_and(Online::has_played) => "Try again",
+        Item::Again if online.is_none_or(can_try_again) => "Try again",
         Item::Again if opens => "Open again",
         Item::Again => "Join again",
         Item::Back if matches!(menu.screen(), Screen::Over(_)) => "Menu",
@@ -480,6 +498,9 @@ fn keypad_label(item: Item) -> String {
 fn lost_gamepads(rows: &mut Vec<Row>, seats: &Seats, online: Option<&Online>, tool: Tool) {
     let lost = seats.lost();
     if !lost.is_empty() {
+        if matches!(rows.last(), Some(Row::Line { high, .. }) if *high >= BIG) {
+            rows.push(Row::Gap);
+        }
         let here = || (seats.looks(), 0);
         let (looks, first) = online.and_then(Online::looks).unwrap_or_else(here);
         let who = lost.into_iter().map(|seat| first + seat);
@@ -623,6 +644,48 @@ fn map_name<'a>(menu: &'a Menu, id: &'a str) -> &'a str {
 /// How long a match takes, in the words that people use for it.
 fn first_to(wins: u32) -> String {
     format!("first to {wins}")
+}
+
+/// On the screens where people wait for somebody there's nothing else to read.
+const BIG: f32 = 30.0;
+const CLOCK: f32 = 62.0;
+
+/// Minutes and seconds. The last one is still there until it's over.
+fn clock(left: Duration) -> Row {
+    line(time(left.as_secs_f32().ceil() as u32 * FRAMES_PER_SECOND), CLOCK, Color::WHITE)
+}
+
+/// For the last one in a match, who can't play the next round alone.
+fn waiting(online: &Online) -> Vec<Row> {
+    let Now::Waiting(left) = online.now() else { return Vec::new() };
+    who_is_missing(&online.who_dropped_out(), left)
+}
+
+fn who_is_missing(names: &[String], left: Duration) -> Vec<Row> {
+    let names = match names {
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        _ => "Everybody".into(),
+    };
+    vec![line(format!("{names} dropped out"), BIG, WORDS), Row::Gap, clock(left)]
+}
+
+/// For somebody who lost the others, or has closed the game.
+fn returning(online: &Online) -> Vec<Row> {
+    let Now::Returning(returning) = online.now() else { return Vec::new() };
+    match returning.plan() {
+        _ if returning.is_in_line() => in_line(),
+        Some(_) => vec![line("Not everybody answers yet", BIG, WORDS)],
+        None => nobody_yet(returning.time_left()),
+    }
+}
+
+fn in_line() -> Vec<Row> {
+    vec![line("You play again next round", BIG, Color::WHITE)]
+}
+
+fn nobody_yet(left: Duration) -> Vec<Row> {
+    vec![line("Nobody answers yet", BIG, WORDS), Row::Gap, clock(left)]
 }
 
 fn lobby(rows: &mut Vec<Row>, goal: Goal, online: &Online, seats: &Seats, menu: &Menu) {
@@ -1203,6 +1266,8 @@ mod tests {
             Screen::Replays,
             Screen::Players(Goal::Open),
             Screen::Lobby(Goal::Join),
+            Screen::Waiting,
+            Screen::Returning,
             Screen::Leave,
             Screen::Comfort(Behind::Start),
             Screen::Over("Gone.".into()),
@@ -1249,6 +1314,7 @@ mod tests {
         }
         menu.offer(Choices::new(&DataFolder::find().unwrap().read().unwrap()));
         menu.replay_folder = "/home/somebody/games/spiders/replays".into();
+        menu.can_go_back = true;
         menu.show(screen);
         menu
     }
@@ -1267,7 +1333,7 @@ mod tests {
             world.flush();
         }
         let items = world.query::<&ItemNode>().iter(&world).count();
-        assert_eq!(items, 7 + 3 + 4 + 15 + 2 + 5 + 6 + 6 + 40 + 8 + 2 + 1 + 4 + 3 + 2);
+        assert_eq!(items, 8 + 3 + 4 + 15 + 2 + 5 + 6 + 6 + 40 + 8 + 2 + 1 + 1 + 1 + 4 + 3 + 2);
     }
 
     /// Four players, long names, every kind of gamepad and something wrong: all of
@@ -1325,6 +1391,18 @@ mod tests {
             pages.push(lobby);
         }
 
+        // While somebody waits for two friends, or for an answer.
+        let long = Duration::from_secs(120);
+        let missing = NAMES.map(String::from);
+        let waits = who_is_missing(&missing[..2], long);
+        let all = [(Screen::Waiting, waits), (Screen::Returning, nobody_yet(long))];
+        for (screen, rows) in all.into_iter().chain([(Screen::Returning, in_line())]) {
+            let menu = menu(screen, &NAMES);
+            let mut shown = page(&menu, None, &seats(4, 3), Tool::Xbox, &TOOLS);
+            shown.rows.splice(0..0, rows);
+            pages.push(shown);
+        }
+
         for size in SIZES {
             let mut app = fits::app(size);
             app.add_systems(Startup, set_up);
@@ -1358,6 +1436,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn whoever_waits_sees_for_whom_and_how_long() {
+        let missing = |names: &[&str], seconds: f32| {
+            let names: Vec<String> = names.iter().map(|name| (*name).into()).collect();
+            let rows = who_is_missing(&names, Duration::from_secs_f32(seconds));
+            let text = |row: Row| match row {
+                Row::Line { text, .. } => Some(text),
+                _ => None,
+            };
+            rows.into_iter().filter_map(text).collect::<Vec<_>>()
+        };
+        assert_eq!(missing(&["Bo"], 119.2), ["Bo dropped out", "2:00"]);
+        assert_eq!(missing(&["Ann", "Bo", "Cleo"], 61.0), ["Everybody dropped out", "1:01"]);
+        assert_eq!(missing(&["Ann", "Bo"], 0.1), ["Ann and Bo dropped out", "0:01"]);
     }
 
     #[test]

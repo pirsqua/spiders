@@ -9,6 +9,7 @@ use crate::hands::{Hands, Knob};
 use crate::menu::{Ahead, Behind, Goal, Item, Menu, Order, Press, Screen};
 use crate::online::{How, Now, Online, Plan};
 use crate::watch::Watching;
+use crate::way_back::WayBack;
 use crate::{Clock, Options, Session};
 use crate::{again, recording, reload_files, replays, restart, watch_screen};
 use bevy::prelude::*;
@@ -152,6 +153,7 @@ fn follow_presses(
             Some(Order::Quit) => {
                 exit.write(AppExit::Success);
             }
+            Some(Order::BackToMatch) => go_back_in(session, seats, device),
             Some(order) => carry_out(order, session, seats),
         }
         // They count at once, and in the lobby everybody sees them right away.
@@ -316,7 +318,8 @@ fn follow_match(
 
 fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
     match order {
-        Order::Quit => {}
+        // These take more than what's in here.
+        Order::Quit | Order::BackToMatch => {}
         Order::PlayHere | Order::Connect(_) if seats.devices.is_empty() => {
             session.menu.note = Some("Press A on a gamepad, or Space, to say who plays.".into());
         }
@@ -413,9 +416,13 @@ pub fn watch(session: &mut Session, path: &Path) {
 /// Back to the start, with a fight between nobody behind the menu.
 fn leave(session: &mut Session, seats: &mut Seats) {
     match session.online.take() {
-        Some(mut online) => online.leave(true),
+        Some(mut online) => {
+            online.leave(true);
+            keep_way_back(session, online.way_back);
+        }
         None => show_a_fight(session),
     }
+    session.menu.can_go_back = way_back(session).is_some();
     seats.clear();
     session.menu.show(Screen::Start);
 }
@@ -447,7 +454,47 @@ pub fn connect_from_menu(session: &mut Session, goal: Goal, players: usize) {
     let picks = session.picks.clone();
     connect(
         session,
-        Plan { how, name, players, picks, seed: 0, again: false, settings: default() },
+        Plan { how, name, players, picks, seed: 0, again: false, back: None, settings: default() },
+    );
+}
+
+/// Into the last online match, if that could still be running.
+pub fn way_back(session: &Session) -> Option<&WayBack> {
+    session.remembered.as_ref()?.way_back.as_ref().filter(|way| way.is_fresh())
+}
+
+fn keep_way_back(session: &mut Session, way_back: Option<WayBack>) {
+    if let Some(remembered) = &mut session.remembered {
+        remembered.keep_way_back(way_back);
+    }
+}
+
+/// Somebody was in an online match, and the game was closed. Whoever asks for the way
+/// back has the first seat there. The other ones are like those whose gamepad is gone, so
+/// the next press on another device takes one.
+fn go_back_in(session: &mut Session, seats: &mut Seats, device: Device) {
+    let Some(way) = way_back(session).cloned() else { return };
+    let opener = way.ticket.addresses.first().copied().flatten();
+    let how = match opener.map(|address| Address::read(&address.to_string())) {
+        Some(Ok(address)) => How::Join(address),
+        // Nobody has an address for themselves, so that's whoever opened it.
+        _ => How::Open { port: way.port },
+    };
+    seats.clear();
+    seats.take(device);
+    seats.keep_free(way.players);
+    connect(
+        session,
+        Plan {
+            how,
+            name: session.menu.name.clone(),
+            players: way.players,
+            picks: session.picks.clone(),
+            seed: 0,
+            again: true,
+            back: Some(way.ticket),
+            settings: default(),
+        },
     );
 }
 
@@ -456,13 +503,18 @@ pub fn connect_from_menu(session: &mut Session, goal: Goal, players: usize) {
 fn connect_again(session: &mut Session) {
     let Some(plan) = session.plan.clone() else { return };
     let have_played = session.online.as_ref().is_some_and(Online::has_played);
-    connect(session, Plan { again: plan.again || have_played, ..plan });
+    // Unless there's still a match to get back into.
+    let still_runs = session.online.as_ref().filter(|online| online.nobody_answered());
+    let back = still_runs.and_then(|online| Some(online.way_back.as_ref()?.ticket.clone()));
+    connect(session, Plan { again: plan.again || have_played, back, ..plan });
 }
 
 fn connect(session: &mut Session, plan: Plan) {
     // The old match has to let go of the port first.
+    let mut way_back = way_back(session).cloned();
     if let Some(mut old) = session.online.take() {
         old.leave(true);
+        way_back = old.way_back;
     }
     session.plan = Some(plan.clone());
     // Files that were saved during the last match count from now on.
@@ -473,10 +525,15 @@ fn connect(session: &mut Session, plan: Plan) {
     }
     session.seed += 1;
     let plan = Plan { seed: session.seed, ..plan };
-    let goal = goal(&plan);
+    let screen = match plan.back {
+        Some(_) => Screen::Returning,
+        None => Screen::Lobby(goal(&plan)),
+    };
     let data = session.game.data().clone();
-    session.online = Some(Online::start(plan, data, &session.folder.home()));
-    session.menu.show(Screen::Lobby(goal));
+    let mut online = Online::start(plan, data, &session.folder.home());
+    online.way_back = way_back;
+    session.online = Some(online);
+    session.menu.show(screen);
 }
 
 fn goal(plan: &Plan) -> Goal {
@@ -489,6 +546,9 @@ fn goal(plan: &Plan) -> Goal {
 /// Shows the screen that fits to what happens online.
 fn follow_online(session: &mut Session, demo: bool, skip_result: bool) {
     let Some(online) = &mut session.online else { return };
+    if let Some(remembered) = &mut session.remembered {
+        remembered.keep_way_back(online.way_back.clone());
+    }
     if online.is_done(skip_result) {
         return connect_again(session);
     }
@@ -513,7 +573,10 @@ fn follow_online(session: &mut Session, demo: bool, skip_result: bool) {
         {
             return;
         }
+        Now::Waiting(_) if *session.menu.screen() == Screen::Comfort(Behind::Leave) => return,
         Now::Playing => Screen::Closed,
+        Now::Waiting(_) => Screen::Waiting,
+        Now::Returning(_) => Screen::Returning,
         Now::Over(why) => Screen::Over(why.into()),
     };
     session.menu.show(screen);

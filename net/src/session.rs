@@ -54,6 +54,8 @@ pub struct Departure {
     pub players: Range<usize>,
     /// Left on purpose. Otherwise the connection was lost.
     pub said_bye: bool,
+    /// And won't come back.
+    pub for_good: bool,
     /// The first frame that was played without them, the same for everyone.
     pub frame: u32,
 }
@@ -70,6 +72,8 @@ pub struct Connection {
     /// How long nothing has come from there.
     pub silent_for: Duration,
     pub gone: bool,
+    /// Gone, and they've said that they won't be back.
+    pub for_good: bool,
     /// Gone, but the connection is there again, so they're in the next round.
     pub coming_back: bool,
 }
@@ -464,6 +468,7 @@ impl Session {
                     name: peer.name.clone(),
                     players: peer.seats.clone(),
                     said_bye: peer.said_bye,
+                    for_good: peer.for_good,
                     frame: peer.inputs.next(),
                 });
             }
@@ -600,6 +605,7 @@ impl Session {
             frames_behind: peer.lead.round() as i32,
             silent_for: self.now.saturating_sub(peer.last_heard),
             gone: !peer.is_here(),
+            for_good: !peer.is_here() && peer.for_good,
             coming_back: !peer.is_here() && self.ready.contains(&i),
         };
         let peers = self.peers.iter().enumerate();

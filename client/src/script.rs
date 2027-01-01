@@ -601,8 +601,16 @@ mod tests {
         let mut session = session("--players 2 --seed 1");
         let (how, name) = (How::Open { port: 0 }, String::from("Ann"));
         let picks = Picks::default();
-        let plan =
-            Plan { how, name, players: 1, picks, seed: 1, again: false, settings: default() };
+        let plan = Plan {
+            how,
+            name,
+            players: 1,
+            picks,
+            seed: 1,
+            again: false,
+            back: None,
+            settings: default(),
+        };
         let data = session.game.data().clone();
         session.online = Some(Online::start(plan, data, Path::new("nowhere")));
         let commands = r#"{"do":"start"}

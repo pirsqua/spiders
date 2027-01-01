@@ -13,6 +13,7 @@ use crate::picks::{BotPicks, Picks};
 use crate::pretend::{Driver, PretendPads};
 use crate::remembered::Remembered;
 use crate::speaker::Speaker;
+use crate::way_back::WayBack;
 use crate::{Options, Session, add_rules, again, start};
 use bevy::clipboard::Clipboard;
 use bevy::ecs::system::SystemState;
@@ -797,15 +798,16 @@ fn is_playing(computer: &Computer) -> bool {
     computer.session().online.as_ref().is_some_and(|online| online.is_playing())
 }
 
-#[test]
-fn an_evening_between_two_homes() {
-    let mut both = [Computer::new("Ann"), Computer::new("Bo")];
+/// Ann opens a match, and Bo joins it.
+fn meet_in_lobby(both: &mut [Computer; 2]) {
     // Other tests may run at the same time, so it takes a port that's free. It has
     // to be the same one after the match.
     let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     both[0].session_mut().menu.port = free;
+    // The same rounds every time.
+    both[0].session_mut().seed = 1;
     both.iter_mut().for_each(|computer| computer.plug_in(0));
-    let [ann, bo] = &mut both;
+    let [ann, bo] = both;
     ann.pick(0, Item::Open);
     ann.pick(0, Item::Next);
     ann.tap(0, PadButton::A);
@@ -828,9 +830,13 @@ fn an_evening_between_two_homes() {
     // Guests who press buttons while they wait stay where they are.
     bo.tap(0, PadButton::A);
 
-    until(&mut both, "everyone is there", |both| {
-        both[0].session().online.as_ref().unwrap().can_start()
-    });
+    until(both, "everyone is there", |both| both[0].session().online.as_ref().unwrap().can_start());
+}
+
+#[test]
+fn an_evening_between_two_homes() {
+    let mut both = [Computer::new("Ann"), Computer::new("Bo")];
+    meet_in_lobby(&mut both);
     // Bo wants the short sword, and Ann another map and the long one. That doesn't
     // start the match.
     both[1].tap(0, PadButton::Left);
@@ -915,15 +921,7 @@ fn an_evening_between_two_homes() {
     both[1].tap(5, PadButton::Start);
     assert_eq!(*both[1].screen(), Screen::Closed);
 
-    let mut bots = [Bot::new(3), Bot::new(4)];
-    for _ in 0..60 * 120 {
-        both[0].let_bot_play(&mut bots[0], 0, 0);
-        both[1].let_bot_play(&mut bots[1], 5, 1);
-        std::thread::sleep(Duration::from_millis(1));
-        if !both.iter().any(is_playing) {
-            break;
-        }
-    }
+    play_until(&mut both, [0, 5], "somebody wins", |both| !both.iter().any(is_playing));
     // Both see how it ended. Ann has seen enough and goes ahead, and Bo sees the rest.
     until(&mut both, "both see it again", |both| both.iter().all(shows_it_again));
     let hashes = both.each_ref().map(|it| it.session().online.as_ref().unwrap().hash);
@@ -957,6 +955,183 @@ fn an_evening_between_two_homes() {
     until(&mut both, "Ann is alone in the lobby", |both| {
         !both[0].session().online.as_ref().unwrap().can_start()
     });
+}
+
+/// One won round isn't the end, and nothing is left from the last game.
+fn for_a_long_match(computer: &mut Computer) {
+    let file = computer.home.join("online.txt");
+    let mut session = computer.session_mut();
+    session.remembered = Some(Remembered::read(file));
+    session.picks.wins_needed = Some(2);
+    session.menu.wins_needed = Some(2);
+}
+
+/// Bots play for both, with these gamepads.
+fn play_until(
+    both: &mut [Computer; 2],
+    pads: [usize; 2],
+    what: &str,
+    done: impl Fn(&[Computer; 2]) -> bool,
+) {
+    let mut bots = [Bot::new(3), Bot::new(4)];
+    for _ in 0..60 * 400 {
+        if done(both) {
+            // Nobody keeps a button down.
+            return both.iter_mut().zip(pads).for_each(|(computer, pad)| computer.plug_in(pad));
+        }
+        for (player, (computer, bot)) in both.iter_mut().zip(&mut bots).enumerate() {
+            computer.let_bot_play(bot, pads[player], player);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("not after a long time either: {what}");
+}
+
+/// How many rounds everybody has won.
+fn score(computer: &Computer) -> Vec<u32> {
+    computer.session().shown().view().players.iter().map(|player| player.wins).collect()
+}
+
+fn words(computer: &Computer) -> String {
+    crate::message(computer.session()).0
+}
+
+fn way_back(computer: &Computer) -> Option<WayBack> {
+    Remembered::read(computer.home.join("online.txt")).way_back
+}
+
+/// Only this computer still does something, until somebody there waits for the next round.
+fn goes_on_alone(computer: &mut Computer, missing: &str) {
+    let mut has_said_why = false;
+    for _ in 0..60 * 60 {
+        computer.picture();
+        std::thread::sleep(Duration::from_millis(1));
+        has_said_why |= words(computer) == format!("Nobody wins\n{missing} dropped out");
+        if *computer.screen() == Screen::Waiting {
+            break;
+        }
+    }
+    assert_eq!((computer.screen(), has_said_why), (&Screen::Waiting, true));
+}
+
+/// The game on this computer is gone from one moment to the next. A new one only knows
+/// what's in the file, and the first thing that it offers is the way back.
+fn start_again(computer: &mut Computer, name: &str) {
+    let file = std::fs::read(computer.home.join("online.txt")).unwrap();
+    *computer = Computer::new(&format!("{name} again"));
+    std::fs::write(computer.home.join("online.txt"), file).unwrap();
+    for_a_long_match(computer);
+    computer.session_mut().menu.name = name.into();
+    computer.session_mut().menu.can_go_back = true;
+    computer.plug_in(0);
+    assert_eq!(computer.session().menu.lit(), Some(Item::BackToMatch));
+}
+
+#[test]
+fn somebody_who_drops_out_or_closes_the_game_is_back_in_the_next_round() {
+    let mut both = [Computer::new("Ann back"), Computer::new("Bo back")];
+    both.iter_mut().for_each(for_a_long_match);
+    for (computer, name) in both.iter_mut().zip(["Ann", "Bo"]) {
+        computer.session_mut().menu.name = name.into();
+    }
+    meet_in_lobby(&mut both);
+    both[0].pick(0, Item::StartMatch);
+    play_until(&mut both, [0, 0], "somebody wins a round", |both| {
+        both.iter().all(|it| is_playing(it) && score(it).iter().sum::<u32>() == 1)
+    });
+    until(&mut both, "the next one runs", |both| {
+        both.iter().all(|it| it.session().shown().view().phase == Phase::Fight)
+    });
+    let won = score(&both[0]);
+    assert!(both.iter().all(|it| way_back(it).is_some()), "both could come back");
+
+    // Bo's computer does nothing for a while. Ann gets no point for that, and whatever
+    // she still presses from the fight doesn't end the match.
+    goes_on_alone(&mut both[0], "Bo");
+    both[0].wait(1.5);
+    both[0].tap(0, PadButton::A);
+    both[0].tap(0, PadButton::A);
+    assert_eq!((both[0].screen(), both[0].session().menu.lit()), (&Screen::Waiting, None));
+    let only_bo = |both: &mut [Computer; 2]| both[1].picture();
+    for _ in 0..600 {
+        only_bo(&mut both);
+        if *both[1].screen() == Screen::Returning {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(*both[1].screen(), Screen::Returning);
+    until(&mut both, "both play again", |both| both.iter().all(is_playing));
+    both.iter().for_each(|it| assert_eq!((it.screen(), score(it)), (&Screen::Closed, won.clone())));
+    assert!(both[0].session().online.as_ref().unwrap().is_news(1));
+
+    // Now Bo's game is gone, and then Ann's, who opened the match.
+    for (who, name) in [(1, "Bo"), (0, "Ann")] {
+        until(&mut both, "the next round runs", |both| {
+            both.iter().all(|it| it.session().shown().view().phase == Phase::Fight)
+        });
+        start_again(&mut both[who], name);
+        goes_on_alone(&mut both[1 - who], name);
+        both[who].tap(0, PadButton::A);
+        assert_eq!(*both[who].screen(), Screen::Returning);
+        until(&mut both, "both play again", |both| both.iter().all(is_playing));
+        for computer in &both {
+            assert_eq!((computer.screen(), score(computer)), (&Screen::Closed, won.clone()));
+            let names = [0, 1].map(|player| computer.session().shown().name(player));
+            assert_eq!(names, ["Ann", "Bo"]);
+        }
+    }
+
+    // To the end, which both see the same way, and then there's nothing to come back to.
+    play_until(&mut both, [0, 0], "somebody wins the match", |both| !both.iter().any(is_playing));
+    until(&mut both, "both see it again", |both| both.iter().all(shows_it_again));
+    let hashes = both.each_ref().map(|it| it.session().online.as_ref().unwrap().hash);
+    assert_eq!(hashes[0], hashes[1]);
+    assert!(both.iter().all(|it| way_back(it).is_none()));
+    until(&mut both, "both are in the lobby again", |both| {
+        both[0].session().online.as_ref().unwrap().can_start()
+    });
+}
+
+#[test]
+fn nobody_has_to_wait_for_somebody() {
+    let mut both = [Computer::new("Ann alone"), Computer::new("Bo alone")];
+    both.iter_mut().for_each(for_a_long_match);
+    both[1].session_mut().menu.name = "Bo".into();
+    meet_in_lobby(&mut both);
+    both[0].pick(0, Item::StartMatch);
+    until(&mut both, "the match runs", |both| both.iter().all(is_playing));
+    until(&mut both, "both have written it down", |both| {
+        both.iter().all(|it| way_back(it).is_some())
+    });
+    goes_on_alone(&mut both[0], "Bo");
+    let [ann, bo] = &mut both;
+    // The first press only shows the way out.
+    ann.tap(0, PadButton::B);
+    assert_eq!(
+        (ann.screen(), ann.session().menu.lit()),
+        (&Screen::Waiting, Some(Item::LeaveMatch))
+    );
+    ann.wait(1.0);
+    ann.tap(0, PadButton::A);
+    assert_eq!((ann.screen(), way_back(ann)), (&Screen::Start, None));
+    assert_eq!(ann.session().menu.lit(), Some(Item::PlayHere));
+
+    // Nobody answers Bo anymore. Maybe it's only the network, so there's still a way back.
+    for _ in 0..600 {
+        bo.picture();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(*bo.screen(), Screen::Returning);
+    bo.pick(0, Item::LeaveMatch);
+    assert_eq!((bo.screen(), bo.session().menu.lit()), (&Screen::Start, Some(Item::BackToMatch)));
+    // Until there's another match.
+    bo.tap(0, PadButton::A);
+    bo.wait(130.0);
+    assert!(matches!(bo.screen(), Screen::Over(_)), "{:?}", bo.screen());
+    assert_eq!(bo.session().menu.lit(), Some(Item::Again));
+    bo.tap(0, PadButton::A);
+    assert_eq!(*bo.screen(), Screen::Returning);
 }
 
 /// How often a sound comes among these orders.

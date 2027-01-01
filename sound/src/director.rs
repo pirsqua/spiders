@@ -136,7 +136,8 @@ impl Director {
             view.items.iter().enumerate().filter_map(armed).collect();
         self.fuses.retain(|(item, _)| now.iter().any(|(i, ..)| i == item));
         for (item, left, at) in now {
-            let beat = if left > 1.0 { left.ceil() as i32 + 4 } else { (left * 4.0).ceil() as i32 };
+            // Once a second, as in SpiderHeck: the arming and two beeps, then it blows.
+            let beat = left.ceil() as i32;
             match self.fuses.iter_mut().find(|(i, _)| *i == item) {
                 // The first beat is the arming itself.
                 None => self.fuses.push((item, beat)),
@@ -404,7 +405,7 @@ mod tests {
     }
 
     /// In a long fight with every weapon appearing, the weapons are heard: a gun,
-    /// a grab and new weapons. An armed grenade blips as it runs down,
+    /// a grab and new weapons. An armed grenade blips once a second as it runs down,
     /// and every blip only once.
     #[test]
     fn the_weapons_are_heard() {
@@ -422,10 +423,10 @@ mod tests {
         for sound in ["Shot", "Grab", "Appear"] {
             assert!(heard.contains_key(sound), "no {sound} in {heard:?}");
         }
-        // Two blips a second for the first two seconds and four in the last one:
-        // six for each grenade at most, also when it blows up early.
+        // One blip a second after the arming: two for each grenade at most, also
+        // when it blows up early.
         let blips = heard.get("Fuse").copied().unwrap_or(0);
-        assert!(blips <= 6 * armed, "{blips} blips for {armed} grenades");
+        assert!(blips <= 2 * armed, "{blips} blips for {armed} grenades");
     }
 
     /// On a fast screen, several pictures show the same frame. They add nothing.

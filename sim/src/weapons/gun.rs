@@ -105,6 +105,21 @@ pub fn fly(
             (None, Some((_, distance, _))) => distance,
             (None, None) => far,
         };
+        // A shot sets off every grenade it passes, at once, as in SpiderHeck.
+        for item in items.iter_mut() {
+            if item.gone {
+                continue;
+            }
+            let center = super::grenade::middle(item, world);
+            let reach = super::grenade::radius(item);
+            if let Kind::Grenade { fuse, by, .. } = &mut item.kind {
+                let along = (center - shot.at).dot(towards).clamp(0.0, stop);
+                if math::length(center - (shot.at + towards * along)) <= reach {
+                    *fuse = Some(1);
+                    *by = Some(shot.by);
+                }
+            }
+        }
         for (target, spider) in spiders.iter().enumerate() {
             if target == shot.by || !spider.can_be_hit() {
                 continue;

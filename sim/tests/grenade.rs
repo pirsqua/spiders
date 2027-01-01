@@ -197,3 +197,42 @@ fn grenades_stay_in_step_through_bytes() {
         assert_eq!(sim.hash(), copy.hash(), "frame {frame}");
     }
 }
+
+#[test]
+fn a_shot_sets_off_a_grenade_at_once() {
+    // One spider with a shotgun, one with a grenade it hasn't armed, 12 m apart.
+    let places = [-6.0, 6.0];
+    let spawns: Vec<[f32; 2]> = places.iter().map(|x| [*x, FLOOR]).collect();
+    let map = format!("name = \"Test\"\nroom = [50.0, 12.0]\nspawns = {spawns:?}");
+    let mut files = files(&map, "");
+    let basic = files.iter().find(|(name, _)| *name == "spiders/basic.toml").unwrap().1.clone();
+    files.push((
+        "spiders/grenadier.toml",
+        basic.replace("weapon = \"blade\"", "weapon = \"grenade\""),
+    ));
+    files
+        .push(("spiders/gunner.toml", basic.replace("weapon = \"blade\"", "weapon = \"shotgun\"")));
+    let data = GameData::from_files(&files).unwrap();
+    let mut config = config("test", 2, 1);
+    config.players[0] = sim::PlayerSetup::new("gunner");
+    config.players[1] = sim::PlayerSetup::new("grenadier");
+    let mut sim = Sim::new(&config, &data).unwrap();
+    let view = sim.view();
+    let (gun, bomb) = (view.spiders[0].at, view.spiders[1].at);
+    let towards = (bomb - gun).normalize();
+    let aim = [towards.x, towards.y];
+    let wait = [input(REST, aim, 0), common::input(REST, UP, 0)];
+    run(&mut sim, 60, &wait);
+    let grenade = sim.view().spiders[1].blade;
+    assert_eq!(grenade.kind, ItemKind::Grenade);
+    assert!(grenade.fuse.is_none(), "not armed yet");
+    let mut events = Vec::new();
+    let fire = [input(REST, aim, Buttons::USE), common::input(REST, UP, 0)];
+    for _ in 0..40 {
+        sim.step(&fire);
+        events.extend(sim.events().iter().map(|event| event.kind));
+    }
+    let shot = events.iter().any(|event| matches!(event, EventKind::Shot { .. }));
+    assert!(shot, "{events:?}");
+    assert_eq!(blasts(&events).len(), 1, "{events:?}");
+}

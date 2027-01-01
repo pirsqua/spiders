@@ -46,7 +46,7 @@ pub fn middle(item: &Item, world: &World) -> Vec2 {
     (handle + tip) * 0.5
 }
 
-fn radius(item: &Item) -> f32 {
+pub fn radius(item: &Item) -> f32 {
     item.blade().values.width / 2.0
 }
 

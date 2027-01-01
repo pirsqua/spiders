@@ -26,10 +26,11 @@ pub enum Outcome {
 
 impl Mode {
     /// Whether the round is decided. `standing` are the players whose spider is
-    /// still up, `players` is how many are in the match.
-    pub fn decide(self, standing: &[usize], players: usize) -> Option<Outcome> {
+    /// still up, `here` is how many haven't left, and `players` is how many began the
+    /// match.
+    pub fn decide(self, standing: &[usize], here: usize, players: usize) -> Option<Outcome> {
         match self {
-            Mode::Versus => versus::decide(standing, players),
+            Mode::Versus => versus::decide(standing, here, players),
         }
     }
 }

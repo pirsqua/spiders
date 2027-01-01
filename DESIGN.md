@@ -139,11 +139,15 @@ sim.view() -> View            // positions, webs, scores: plain numbers to draw
 sim.room(), sim.solids()      // the size and the boxes of the map
 sim.events() -> &[Event]      // web stuck, blade clash, lava touched, knockout
 sim.reload(&GameData)         // new feel values, offline only
+sim.standing() -> Option<Standing>                 // all that a match hands over between two rounds
+Sim::resume(&MatchConfig, &GameData, &Standing)    // goes on from there, for who comes back online
 
 Recorder, Replay, Playback    // section 8
 ```
 
-`MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the map, how many rounds win, the modifiers and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice.
+`MatchConfig` is everything the players agree on before a match: the seed, the **mode**, the map, how many rounds win, the modifiers and one entry per player. A mode decides when a round is over and who won it. Each one is a file in `sim/src/modes`, and versus is the only one so far. A match with a single player works too: in versus there's nobody to beat, so it's practice. When everybody else has left, nobody wins the round, because a lost connection isn't a knockout.
+
+A round begins with a new map, new spiders and new weapons. So what a match hands over to its next round is tiny: the frame, the number of rounds, the score and the random numbers, in `sim/src/standing.rs`. `sim/tests/coming_back.rs` lets somebody in between any two rounds and compares every frame after that.
 
 Internally there are three parts. **State** is copied and hashed. **Scratch** is Rapier's memory, which can be thrown away at any time. **Rules** are the data files, which don't change during a round.
 

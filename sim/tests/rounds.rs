@@ -129,14 +129,18 @@ fn someone_who_leaves_is_out_and_can_come_back_next_round() {
     assert!(sim.view().players[0].gone);
     assert_eq!(sim.view().phase, Phase::Fight, "two are still playing");
 
-    // The second one leaves too, so the third wins the round.
+    // The second one leaves too. Nobody wins against people who have left.
     let events = run(&mut sim, 1, &[left, left, stay]);
-    assert!(events.contains(&EventKind::RoundOver { winner: Some(2) }));
+    assert!(events.contains(&EventKind::RoundOver { winner: None }));
+    assert_eq!(sim.view().players[2].wins, 0);
 
-    // The first one is back in time for the next round. The second isn't.
-    while sim.view().round == 1 {
-        run(&mut sim, 1, &[stay, left, stay]);
+    // The first one is back in the very frame in which the next round begins. The
+    // second isn't.
+    while !sim.is_before_a_round() {
+        run(&mut sim, 1, &[left, left, stay]);
     }
+    let events = run(&mut sim, 1, &[stay, left, stay]);
+    assert!(events.contains(&EventKind::RoundStarted { round: 2 }), "{events:?}");
     run(&mut sim, 1, &[stay, left, stay]);
     let players = sim.view().players;
     assert!(players[0].spider.is_some() && players[1].spider.is_none());

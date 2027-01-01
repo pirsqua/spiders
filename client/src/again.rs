@@ -644,16 +644,18 @@ mod tests {
 
     #[test]
     fn somebody_who_leaves_is_no_knockout() {
-        let gone = |after: u32| {
-            move |frame: u32, inputs: &mut Vec<Input>| {
-                if frame >= after {
-                    inputs[1].buttons |= Buttons::LEFT;
-                }
-            }
-        };
         let feel = LastKnockoutFeel::default();
-        let seen = play(2, 1, gone(90));
-        assert!(seen.game.sim().view().players[1].gone);
+        // One is out and watches. Then the next one leaves, so the third wins.
+        let whole = play(3, 2, |_, _| {});
+        let limp = |view: &View| view.spiders.iter().filter(|it| it.limp).count();
+        let first_out = whole.views.iter().position(|view| limp(view) == 1).unwrap();
+        let leaves = whole.views[first_out].spiders.iter().position(|it| !it.limp).unwrap();
+        let seen = play(3, 2, |frame, inputs| {
+            if frame as usize >= first_out + 5 {
+                inputs[leaves].buttons |= Buttons::LEFT;
+            }
+        });
+        assert!(seen.game.sim().view().players[leaves].gone);
         assert!(again(&seen, &feel).is_none());
 
         // Whoever leaves right after the last blow doesn't fall down in it either.

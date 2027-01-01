@@ -259,6 +259,10 @@ impl Sim {
     pub fn step(&mut self, inputs: &[Input]) {
         self.state.frame += 1;
         let mut events = Vec::new();
+        // Before a round begins, it has to be known who gets a spider.
+        for (i, player) in self.state.players.iter_mut().enumerate() {
+            player.gone = inputs.get(i).is_some_and(|input| input.holds(Buttons::LEFT));
+        }
         self.advance_phase(&mut events);
         self.spawn(&mut events);
         self.read_inputs(inputs, &mut events);
@@ -352,6 +356,10 @@ impl Sim {
             };
             item.retune(&mut self.state.world, &values);
         }
+    }
+
+    pub(crate) fn forget_events(&mut self) {
+        self.events.clear();
     }
 
     fn keep_events(&mut self, events: Vec<EventKind>) {
@@ -465,7 +473,6 @@ impl Sim {
                     ..Input::default()
                 };
             }
-            self.state.players[i].gone = input.holds(Buttons::LEFT);
             let Some(spider) = self.state.players[i].spider else { continue };
             if self.state.players[i].gone {
                 self.knock_out(spider, None, false, events);
@@ -578,7 +585,8 @@ impl Sim {
             (!spider.limp).then_some(i)
         };
         let standing: Vec<usize> = players.iter().enumerate().filter_map(is_standing).collect();
-        let winner = match self.config.mode.decide(&standing, players.len()) {
+        let here = players.iter().filter(|player| !player.gone).count();
+        let winner = match self.config.mode.decide(&standing, here, players.len()) {
             None => return,
             Some(Outcome::Won(player)) => Some(player),
             Some(Outcome::Draw) => None,

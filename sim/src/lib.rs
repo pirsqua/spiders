@@ -23,6 +23,7 @@ mod rng;
 mod round;
 mod sim;
 mod spider;
+mod standing;
 mod trial;
 mod view;
 mod weapons;
@@ -42,6 +43,7 @@ pub use replay::{
 };
 pub use round::Phase;
 pub use sim::{Look, MOST_WINS, MatchConfig, PlayerSetup, SetupError, Sim, Snapshot};
+pub use standing::Standing;
 pub use trial::trial_match;
 pub use view::{BladeView, ItemKind, ItemView, PlayerView, ShotView, SolidView, SpiderView, View};
 

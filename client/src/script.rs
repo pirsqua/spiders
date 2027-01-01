@@ -170,6 +170,15 @@ pub fn follow(
     if let Picture::Wanted(path) = &script.picture
         && clock.pictures > FIRST_PICTURES
     {
+        // Where the camera looks goes next to it, so a script can find a place in
+        // the picture: the middle and the size in meters.
+        let lens = &session.stage.lens;
+        let size = lens.size();
+        let where_ = format!(
+            "{{\"center\":[{},{}],\"size\":[{},{}],\"free\":{}}}\n",
+            lens.center.x, lens.center.y, size.x, size.y, lens.free
+        );
+        let _ = std::fs::write(path.with_extension("lens.json"), where_);
         // Bevy draws this moment first, and then it hands over the picture.
         let result = SaveResult::default();
         commands

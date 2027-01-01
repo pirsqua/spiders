@@ -120,8 +120,8 @@ strength   = 60.0     # and it gives way in a clash. Bots win 48 to 52%
 # The pistol, which appears around the map. It's the same for everybody. It's held
 # and turned like a sword, never cuts, and shoots where the right stick aims.
 [pistol]
-length     = 1.5      # from the grip to the muzzle
-width      = 0.3
+length     = 2.6      # from the grip to the muzzle. SpiderHeck's is about 3.3
+width      = 0.4
 hold       = 0.45     # gap between the middle of the body and the grip
 weight     = 0.05
 turn_speed = 16.0     # it turns about like a regular sword
@@ -143,8 +143,8 @@ spread     = 0.0      # degrees between the outermost ones
 # a shove of about 18 body widths a second on whoever shoots, and one blast that
 # took out two spiders side by side.
 [shotgun]
-length     = 2.4
-width      = 0.42
+length     = 3.2      # SpiderHeck's lies about 3.7 long
+width      = 0.5
 hold       = 0.4
 weight     = 0.09
 turn_speed = 12.0     # heavier than the pistol, so a little slower to turn

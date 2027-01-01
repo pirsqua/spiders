@@ -53,6 +53,16 @@ impl Flash {
     }
 }
 
+/// The round ball of light at a gun's muzzle, for a few pictures after a shot.
+#[derive(Clone)]
+struct Muzzle {
+    at: Vec2,
+    ink: Ink,
+    size: f32,
+    age: f32,
+    life: f32,
+}
+
 /// Points of light where two things hit each other.
 #[derive(Clone)]
 struct Star {
@@ -146,6 +156,7 @@ pub struct Effects {
     /// -1 is the left edge.
     pops: Vec<f32>,
     stars: Vec<Star>,
+    muzzles: Vec<Muzzle>,
     blasts: Vec<Blast>,
     drops: Vec<Drop>,
     splats: Vec<Splat>,
@@ -249,6 +260,11 @@ impl Effects {
             let ink = flash.fills.bright(left * left * (1.0 - self.dimmed));
             Light { at: flash.at, ink, reach: flash.reach * FLOODS }
         })
+    }
+
+    /// A ball of light at a gun's muzzle, `size` across.
+    pub fn muzzle(&mut self, at: Vec2, ink: Ink, size: f32, life: f32) {
+        self.muzzles.push(Muzzle { at, ink, size, age: 0.0, life });
     }
 
     pub fn star(&mut self, at: Vec2, ink: Ink, size: f32) {
@@ -432,6 +448,8 @@ impl Effects {
         self.rings.retain(|ring| ring.age < ring.life);
         self.flashes.iter_mut().for_each(|flash| flash.age += seconds);
         self.flashes.retain(|flash| flash.age < flash.life);
+        self.muzzles.iter_mut().for_each(|muzzle| muzzle.age += seconds);
+        self.muzzles.retain(|muzzle| muzzle.age < muzzle.life);
         self.stars.iter_mut().for_each(|star| star.age += seconds);
         self.stars.retain(|star| star.age < STAR_LIFE);
         self.blasts.iter_mut().for_each(|blast| blast.age += seconds);
@@ -563,6 +581,20 @@ impl Effects {
             painter.ring(ring.at, radius, 0.30 * (1.0 - age), ring.ink.faded((1.0 - age).powi(2)));
         }
         self.sparks.paint(painter);
+        for muzzle in &self.muzzles {
+            // Half of it stays without flashes: it shows where the shot came from.
+            let left = 1.0 - muzzle.age / muzzle.life;
+            let power = left * left * (0.5 + 0.5 * (1.0 - self.dimmed));
+            // A solid ball that shrinks a little, in a wide glow.
+            painter.glow(muzzle.at, muzzle.size * 1.6, muzzle.ink.bright(2.0 * power));
+            let ball = muzzle.size * 0.5 * (0.6 + 0.4 * left);
+            painter.circle(muzzle.at, ball, muzzle.ink.bright(3.0).faded(power.sqrt()));
+            painter.circle(
+                muzzle.at,
+                ball * 0.5,
+                muzzle.ink.mix(STEEL, 0.5).bright(4.0).faded(power.sqrt()),
+            );
+        }
         for star in &self.stars {
             let left = 1.0 - star.age / STAR_LIFE;
             // The glow goes, and a small dim star still shows where it was.

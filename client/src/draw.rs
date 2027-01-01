@@ -347,6 +347,10 @@ impl Stage {
                 let blast = pellets > 1;
                 let (reach, count, life) = if blast { (7.0, 14, 0.3) } else { (5.0, 6, 0.14) };
                 effects.flash(at, gun::SHOT.bright(3.0), reach, 0.07);
+                // SpiderHeck's is about two bodies across and gone after two or
+                // three pictures.
+                let size = if blast { 1.5 } else { 1.2 };
+                effects.muzzle(at, gun::SHOT, size, if blast { 0.1 } else { 0.07 });
                 let burst = Burst {
                     at,
                     ink: gun::SHOT.bright(1.5),
@@ -807,7 +811,20 @@ impl Stage {
             let Some(memory) = self.items.get(i) else { continue };
             let ink = self.swords.get(item.blade.sword).copied().unwrap_or(SWORDS[1].1);
             let flies = item.thrown_by.is_some() || item.called_by.is_some();
+            // Whatever lies around still has two sparks rising from it, one after the
+            // other, so that it's easy to find, like SpiderHeck's.
+            let lies = !flies && item.velocity.length() < 4.0;
+            let sparkle = |painter: &mut Painter, at: Vec2, ink: Ink| {
+                for spark in 0..2 {
+                    let age = (time * 0.8 + spark as f32 * 0.5 + i as f32 * 0.37).fract();
+                    let at = at + Vec2::new(0.12 * (age * 9.0 + i as f32).sin(), 0.25 + age * 1.1);
+                    painter.glow(at, 0.09, ink.mix(WHITE, 0.6).bright(1.4 * (1.0 - age)));
+                }
+            };
             if item.blade.kind == ItemKind::Grenade {
+                if lies {
+                    sparkle(painter, item.blade.handle.lerp(item.blade.tip, 0.5), grenade::GLOW);
+                }
                 grenade::paint(painter, &item.blade, 0.8);
                 continue;
             }
@@ -818,6 +835,10 @@ impl Stage {
                     gun::body(item.blade.kind).deep().bright(0.35),
                 );
                 gun::paint(painter, &item.blade, 0.8);
+                if lies {
+                    let at = item.blade.handle.lerp(item.blade.tip, 0.4);
+                    sparkle(painter, at, gun::body(item.blade.kind));
+                }
                 continue;
             }
             if item.blade.kind == ItemKind::Spear {
@@ -826,6 +847,9 @@ impl Stage {
                 spear::paint_shaft(painter, &item.blade, power);
                 memory.paint_glow(painter, &item.blade, spear::BLADE, power);
                 memory.paint(painter, &item.blade, spear::BLADE.bright(power));
+                if lies {
+                    sparkle(painter, item.blade.handle.lerp(item.blade.tip, 0.5), spear::BLADE);
+                }
                 continue;
             }
             if flies || item.velocity.length() > 4.0 {
@@ -836,12 +860,7 @@ impl Stage {
             let handle = item.blade.handle;
             painter.glow(handle, 0.55, ink.deep().bright(0.45));
             paint_grip(painter, &item.blade, ink, 1.0);
-            // Two sparks rise from it, one after the other, and fade.
-            for spark in 0..2 {
-                let age = (time * 0.8 + spark as f32 * 0.5 + i as f32 * 0.37).fract();
-                let at = handle + Vec2::new(0.12 * (age * 9.0 + i as f32).sin(), 0.25 + age * 1.1);
-                painter.glow(at, 0.09, ink.mix(WHITE, 0.6).bright(1.4 * (1.0 - age)));
-            }
+            sparkle(painter, handle, ink);
         }
     }
 

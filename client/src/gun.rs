@@ -1,4 +1,4 @@
-//! How a pistol and its shots look. Nobody has seen this yet: it was written
+//! How a pistol and its shots look. It was first written
 //! without a screen, from SpiderHeck's numbers (a gun about as long as five
 //! bodies, a thin dark red line to aim with, a yellow shot with a short bright
 //! tail and a round flash at the muzzle).

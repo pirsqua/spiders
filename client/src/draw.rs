@@ -532,7 +532,11 @@ impl Stage {
         self.paint_items(&mut painter, view);
         for shot in &view.shots {
             let ink = self.looks.colors(owner(view, shot.by)).body;
-            gun::paint_shot(&mut painter, shot, ink);
+            // The pellets of a shotgun fly close together, and their light runs into
+            // one yellow cloud that widens, like SpiderHeck's.
+            let near = |other: &&sim::ShotView| other.at.distance(shot.at) < 3.0;
+            let pellet = view.shots.iter().filter(near).count() > 2;
+            gun::paint_shot(&mut painter, shot, ink, pellet);
         }
         // A gun shows where it points, up to the first wall.
         for spider in view.spiders.iter().filter(|spider| !spider.limp) {

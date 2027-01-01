@@ -69,9 +69,14 @@ pub fn paint_aim(painter: &mut Painter, from: Vec2, to: Vec2) {
 }
 
 /// A shot on its way: a short tail of light behind a white point.
-pub fn paint_shot(painter: &mut Painter, shot: &ShotView, ink: Ink) {
+/// A pellet of a shotgun has a shorter tail in a wider glow.
+pub fn paint_shot(painter: &mut Painter, shot: &ShotView, ink: Ink, pellet: bool) {
     let speed = shot.velocity.length().max(1.0);
-    let back = shot.at - shot.velocity / speed * 1.4;
+    let (tail, glow) = if pellet { (0.8, 0.9) } else { (1.4, 0.45) };
+    let back = shot.at - shot.velocity / speed * tail;
+    if pellet {
+        painter.glow(shot.at, glow, SHOT.bright(0.7));
+    }
     painter.glow(shot.at, 0.45, SHOT.mix(ink, 0.3).deep().bright(0.9));
     painter.beam(
         back,

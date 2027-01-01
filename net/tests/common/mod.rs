@@ -7,8 +7,8 @@
 pub mod sim_tests;
 
 pub use net::Conditions;
-use net::{Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
-use net::{Stage, Table, Transport};
+use net::{Arrival, Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
+use net::{Stage, Table, Ticket, Transport};
 use sim::{About, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay};
 use sim_tests::Bot;
 use sound::director::{Director, Ears};
@@ -35,9 +35,12 @@ pub const FAIR: Conditions =
 pub const BAD: Conditions =
     Conditions { delay: ms(120), jitter: ms(40), loss: 0.10, repeats: 0.01 };
 
+/// The map called "test": so little room that a round never takes long.
+pub const CLOSET: &str = "name = \"Closet\"\nroom = [13.0, 6.0]\n\
+    spawns = [[-5.0, -2.2], [5.0, -2.2], [-1.7, -2.2], [1.7, -2.2]]";
+
 pub fn data() -> GameData {
-    const EMPTY_MAP: &str = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
-    sim_tests::data(EMPTY_MAP, "")
+    sim_tests::data(CLOSET, "")
 }
 
 pub fn address(machine: usize) -> SocketAddr {
@@ -109,6 +112,8 @@ pub struct Machine {
     pub sounds: Vec<(u32, Play)>,
     director: Director,
     pub departures: Vec<Departure>,
+    pub arrivals: Vec<Arrival>,
+    was_away: bool,
     /// Writes down the match, once it runs.
     recorder: Option<Recorder>,
     /// What it plays with, for the replay.
@@ -134,6 +139,8 @@ impl Machine {
             sounds: Vec::new(),
             director: Director::default(),
             departures: Vec::new(),
+            arrivals: Vec::new(),
+            was_away: false,
             recorder: None,
             data: data(),
         }
@@ -159,7 +166,15 @@ impl Machine {
         }
         self.events.extend(update.events);
         self.departures.extend(update.departures);
+        self.arrivals.extend(update.arrivals);
+        if let Stage::Returning(_) = self.game.stage() {
+            self.was_away = true;
+        }
         if let Stage::Playing(session) = self.game.stage() {
+            if std::mem::take(&mut self.was_away) {
+                // It may have played on alone for a while.
+                self.hashes.retain(|frame, _| *frame < session.began());
+            }
             let known = self.hashes.last_key_value().map_or(0, |(frame, _)| frame + 1);
             let new = known..=session.final_frame();
             self.hashes.extend(new.filter_map(|it| Some((it, session.final_hash(it)?))));
@@ -167,6 +182,10 @@ impl Machine {
     }
 
     fn record(&mut self, news: &[Event]) {
+        // Nobody can write down what they've missed.
+        if let Stage::Returning(_) = self.game.stage() {
+            self.recorder.iter_mut().for_each(Recorder::finish);
+        }
         let Some(session) = self.game.session() else { return };
         let recorder = self.recorder.get_or_insert_with(|| {
             let config = session.sim().config();
@@ -254,6 +273,27 @@ impl Party {
         self.machines.push(machine);
     }
 
+    /// Somebody closes their game without a word, and opens it again at this address to get
+    /// back into the match.
+    pub fn restart(&mut self, machine: usize, address: SocketAddr, build: &str, data: GameData) {
+        let ticket = self.machines[machine].game.ticket().expect("there's a match to go back to");
+        // The way from the file.
+        let ticket: Ticket = ticket.to_string().parse().unwrap();
+        let (transport, settings) = (Box::new(self.network.connect(address)), Settings::default());
+        let game = OnlineGame::come_back(transport, data, build, ticket, settings);
+        let it = &mut self.machines[machine];
+        it.game = game;
+        it.on = true;
+        (it.last_picture, it.next_picture) = (self.now, self.now);
+    }
+
+    /// Cuts the connection between two machines, in both directions, or mends it.
+    pub fn connect(&self, a: usize, b: usize, on: bool) {
+        for (from, to) in [(address(a), address(b)), (address(b), address(a))] {
+            if on { self.network.unblock(from, to) } else { self.network.block(from, to) }
+        }
+    }
+
     /// A match that has started, with this many players on each machine.
     pub fn playing(players: &[usize], conditions: Conditions) -> Self {
         Self::playing_with(players, 1, conditions, |_| Settings::default())
@@ -265,12 +305,27 @@ impl Party {
         conditions: Conditions,
         settings: impl Fn(usize) -> Settings,
     ) -> Self {
+        Self::playing_to(None, players, seed, conditions, settings)
+    }
+
+    /// The same, in short rounds, up to this many won ones.
+    pub fn playing_to(
+        wins_needed: Option<u32>,
+        players: &[usize],
+        seed: u64,
+        conditions: Conditions,
+        settings: impl Fn(usize) -> Settings,
+    ) -> Self {
         let mut party = Party::new(seed, conditions);
         party.open(players[0], players.iter().sum(), settings(0));
         for (i, players) in players.iter().enumerate().skip(1) {
             party.join(me(&format!("Guest {i}"), *players), data(), settings(i));
         }
         party.run_until("everyone is in the lobby", |party| party.in_lobby() == players.len());
+        if wins_needed.is_some() {
+            party.machines[0].game.set_wins_needed(wins_needed);
+            party.machines[0].game.set_map("test".into());
+        }
         party.machines[0].game.start();
         party.run_until("the match has started", |party| {
             party.machines.iter().all(|it| matches!(it.game.stage(), Stage::Playing(_)))

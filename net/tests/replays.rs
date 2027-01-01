@@ -51,7 +51,7 @@ fn a_match_that_was_won_ends_in_the_same_frame_everywhere() {
         }
     }
     party.run(ms(1000));
-    party.machines[1].game.leave();
+    party.machines[1].game.leave(true);
     party.run(Duration::from_secs(3));
     let replays: Vec<Replay> = party.machines.iter_mut().map(|it| it.take_replay()).collect();
     assert!(replays[0].winner().is_some());

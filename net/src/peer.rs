@@ -27,8 +27,17 @@ pub struct Peer {
     pub name: String,
     pub seats: Range<usize>,
     pub presence: Presence,
+    /// How often somebody had come back when they came, and when that was.
+    pub since_leg: u32,
+    pub since: Duration,
+    /// Something has arrived from them since then.
+    pub has_spoken: bool,
     /// Said goodbye, as opposed to just going silent.
     pub said_bye: bool,
+    /// And won't come back.
+    pub for_good: bool,
+    /// The program around this has heard that they're gone.
+    pub announced: bool,
     pub inputs: InputLog,
     /// The next frame of our inputs that they need.
     pub wants: u32,
@@ -48,14 +57,20 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn new(name: String, seats: Range<usize>, now: Duration) -> Self {
+    /// Somebody who's in the match from this frame on.
+    pub fn new(name: String, seats: Range<usize>, now: Duration, frame: u32, leg: u32) -> Self {
         Peer {
             name,
             presence: Presence::Here,
+            since_leg: leg,
+            since: now,
+            has_spoken: false,
             said_bye: false,
-            inputs: InputLog::new(seats.len()),
+            for_good: false,
+            announced: false,
+            inputs: InputLog::new(seats.len(), frame),
             seats,
-            wants: 0,
+            wants: frame,
             last_heard: now,
             last_sent: Duration::ZERO,
             clock: None,
@@ -63,7 +78,7 @@ impl Peer {
             lead: 0.0,
             missing: Vec::new(),
             hashes: BTreeMap::new(),
-            agreed: 0,
+            agreed: frame,
         }
     }
 

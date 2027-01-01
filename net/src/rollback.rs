@@ -18,7 +18,7 @@ use crate::inputs::InputLog;
 use ggrs::{GgrsError, GgrsRequest, Message, NonBlockingSocket, P2PSession, PlayerType};
 use ggrs::{SessionBuilder, SessionState};
 use serde::{Deserialize, Serialize};
-use sim::{Input, Snapshot};
+use sim::{Buttons, Input, Snapshot};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -40,23 +40,33 @@ pub type Request = GgrsRequest<Types>;
 /// limit is far away.
 const NEVER: Duration = Duration::from_secs(60 * 60 * 24 * 365);
 
+/// GGRS has no way to let somebody in again, so whenever that happens, a new one of
+/// these begins. GGRS counts its frames from 0 each time, and everybody else counts them
+/// from the beginning of the match.
 pub(crate) struct Rollback {
     session: P2PSession<Types>,
     mailbox: Mailbox,
     seats: Vec<Range<usize>>,
     me: usize,
-    /// How many frames of each machine's inputs GGRS has.
+    /// The frame of the match that is frame 0 here.
+    began: u32,
+    /// Players who aren't in the match. For GGRS they sit at this machine and keep
+    /// pressing "I've left".
+    absent: Vec<usize>,
+    /// The next frame of each machine's inputs that GGRS needs.
     given: Vec<u32>,
     /// A machine was dropped, and GGRS hasn't gone back for it yet.
     dropping: bool,
 }
 
 impl Rollback {
-    /// `seats` says which players belong to which machine.
+    /// `seats` says which players belong to which machine, and `here` which of them are in
+    /// the match.
     pub fn new(
         seats: &[Range<usize>],
+        here: &[bool],
         me: usize,
-        delay: u32,
+        began: u32,
         window: u32,
     ) -> Result<Self, GgrsError> {
         let mailbox = Mailbox::default();
@@ -64,24 +74,39 @@ impl Rollback {
         let mut builder = SessionBuilder::<Types>::new()
             .with_num_players(players)?
             .with_fps(sim::FRAMES_PER_SECOND as usize)?
-            .with_input_delay(delay as usize)
+            // The session holds back our inputs itself, so that they can go on when
+            // somebody comes back.
+            .with_input_delay(0)
             .with_max_prediction_window(window as usize)
             .with_disconnect_timeout(NEVER)
             .with_disconnect_notify_delay(NEVER);
+        let is_here = |machine: usize| here.get(machine).copied().unwrap_or_default();
         for (machine, seats) in seats.iter().enumerate() {
             for seat in seats.clone() {
-                let kind =
-                    if machine == me { PlayerType::Local } else { PlayerType::Remote(machine) };
+                let is_local = machine == me || !is_here(machine);
+                let kind = if is_local { PlayerType::Local } else { PlayerType::Remote(machine) };
                 builder = builder.add_player(kind, seat)?;
             }
         }
+        let absent = (0..seats.len()).filter(|machine| *machine != me && !is_here(*machine));
+        let absent = absent.flat_map(|machine| seats[machine].clone()).collect();
         let mut session = builder.start_p2p_session(mailbox.clone())?;
         // GGRS wants to say hello to everyone five times first. Our own check
         // before the match has done that, so the mailbox answers right away.
         for _ in 0..20 {
             if session.current_state() == SessionState::Running {
-                let (seats, given) = (seats.to_vec(), vec![0; seats.len()]);
-                return Ok(Rollback { session, mailbox, seats, me, given, dropping: false });
+                let (seats, given) = (seats.to_vec(), vec![began; seats.len()]);
+                let dropping = false;
+                return Ok(Rollback {
+                    session,
+                    mailbox,
+                    seats,
+                    me,
+                    began,
+                    absent,
+                    given,
+                    dropping,
+                });
             }
             session.poll_remote_clients();
         }
@@ -90,12 +115,12 @@ impl Rollback {
 
     /// The frame that gets played next.
     pub fn frame(&self) -> u32 {
-        self.session.current_frame().max(0) as u32
+        self.began + self.session.current_frame().max(0) as u32
     }
 
     /// Up to this frame, everyone's inputs are known.
     pub fn complete_until(&self) -> u32 {
-        (self.session.confirmed_frame() + 1).max(0) as u32
+        self.began + (self.session.confirmed_frame() + 1).max(0) as u32
     }
 
     /// Passes on the inputs of another machine that GGRS doesn't have yet.
@@ -105,8 +130,11 @@ impl Rollback {
         if new.is_empty() {
             return;
         }
+        // Inputs are packed as the difference to the ones before, and GGRS begins with
+        // nothing.
         let blank = vec![Input::default(); self.seats[machine].len()];
-        let before = first.checked_sub(1).and_then(|frame| log.get(frame)).unwrap_or(&blank);
+        let before = first.checked_sub(1).filter(|_| first > self.began);
+        let before = before.and_then(|frame| log.get(frame)).unwrap_or(&blank);
         let bytes = pack(before, &new);
         self.given[machine] = first + new.len() as u32;
         self.mailbox.deliver(
@@ -114,24 +142,29 @@ impl Rollback {
             Body::Input {
                 players: vec![(false, ggrs::NULL_FRAME); self.players()],
                 disconnect: false,
-                first: first as i32,
+                first: (first - self.began) as i32,
                 received: ggrs::NULL_FRAME,
                 bytes,
             },
         );
     }
 
-    /// Plays one frame, and older ones again if that's needed. `sent` is how
-    /// many frames of our own inputs there are so far. The answer has no new
-    /// frame in it if it's time to wait for the others.
-    pub fn advance(&mut self, inputs: &[Input], sent: u32) -> Result<Vec<Request>, GgrsError> {
+    /// Plays one frame, and older ones again if that's needed. `inputs` are the ones of
+    /// our own players for this frame. The answer has no new frame in it if it's time to
+    /// wait for the others.
+    pub fn advance(&mut self, inputs: &[Input]) -> Result<Vec<Request>, GgrsError> {
         for (seat, input) in self.seats[self.me].clone().zip(inputs) {
             self.session.add_local_input(seat, *input)?;
         }
+        let left = Input { buttons: Buttons::LEFT, ..Input::default() };
+        for seat in &self.absent {
+            self.session.add_local_input(*seat, left)?;
+        }
         // GGRS keeps our inputs until everyone has them, but that's our job
         // here, so it can let go of them.
+        let sent = self.session.current_frame() - 1;
         for machine in (0..self.seats.len()).filter(|machine| *machine != self.me) {
-            self.mailbox.deliver(machine, Body::InputAck(sent as i32 - 1));
+            self.mailbox.deliver(machine, Body::InputAck(sent));
         }
         let requests = self.session.advance_frame();
         self.dropping = false;
@@ -157,11 +190,9 @@ impl Rollback {
         Ok(true)
     }
 
-    pub fn set_delay(&mut self, delay: u32) -> Result<(), GgrsError> {
-        for seat in self.seats[self.me].clone() {
-            self.session.set_input_delay(seat, delay as usize)?;
-        }
-        Ok(())
+    /// A machine was dropped, and the frames since then still have to be played again.
+    pub fn is_dropping(&self) -> bool {
+        self.dropping
     }
 
     fn players(&self) -> usize {

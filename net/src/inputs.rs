@@ -6,17 +6,19 @@ use std::collections::VecDeque;
 /// About two seconds. Nobody is ever that far behind anybody else.
 const KEPT: usize = 128;
 
-/// Inputs from frame 0 on, of which only the latest are kept.
+/// Inputs of which only the latest are kept.
 pub struct InputLog {
     players: usize,
-    /// The next frame to be added, which is also how many there have been.
+    /// The next frame to be added.
     next: u32,
     latest: VecDeque<Vec<Input>>,
 }
 
 impl InputLog {
-    pub fn new(players: usize) -> Self {
-        InputLog { players, next: 0, latest: VecDeque::new() }
+    /// `next` is the first frame that it holds: 0, or later for somebody who has come
+    /// back.
+    pub fn new(players: usize, next: u32) -> Self {
+        InputLog { players, next, latest: VecDeque::new() }
     }
 
     pub fn players(&self) -> usize {
@@ -87,7 +89,7 @@ mod tests {
 
     #[test]
     fn skipped_frames_repeat_the_last_input() {
-        let mut log = InputLog::new(1);
+        let mut log = InputLog::new(1, 0);
         log.push_at(2, frame(7));
         log.push_at(5, frame(9));
         let aims: Vec<u16> = log.since(0, 10).iter().map(|inputs| inputs[0].aim).collect();
@@ -96,7 +98,7 @@ mod tests {
 
     #[test]
     fn a_packet_adds_only_what_is_new_and_fits() {
-        let mut log = InputLog::new(1);
+        let mut log = InputLog::new(1, 0);
         assert!(log.add(0, &[frame(1), frame(2)], 100));
         assert!(log.add(1, &[frame(2), frame(3)], 100));
         assert_eq!(log.since(0, 10), [frame(1), frame(2), frame(3)]);
@@ -109,8 +111,17 @@ mod tests {
     }
 
     #[test]
+    fn a_log_can_begin_later() {
+        let mut log = InputLog::new(1, 500);
+        assert_eq!((log.next(), log.get(499), log.since(500, 9).len()), (500, None, 0));
+        log.push_at(502, frame(7));
+        assert_eq!(log.since(500, 9), [frame(0), frame(0), frame(7)]);
+        assert!(log.since(499, 9).is_empty());
+    }
+
+    #[test]
     fn only_the_latest_frames_are_kept() {
-        let mut log = InputLog::new(1);
+        let mut log = InputLog::new(1, 0);
         (0..300).for_each(|i| log.push(frame(i)));
         assert_eq!(log.since(299, 10), [frame(299)]);
         assert_eq!(log.since(10, 10), Vec::<Vec<Input>>::new());

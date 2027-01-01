@@ -3,7 +3,7 @@
 //! checks the numbers in it first.
 
 use serde::{Deserialize, Serialize};
-use sim::{Input, MatchConfig, ModifierPick, PlayerSetup};
+use sim::{Input, MatchConfig, ModifierPick, PlayerSetup, Standing};
 use std::net::SocketAddr;
 
 /// Bigger packets get split up on the way, and then one lost piece loses it all.
@@ -13,7 +13,7 @@ pub const MAX_PACKET: usize = 1200;
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
 /// that they can't talk, instead of misreading each other.
-const FORMAT: u8 = 5;
+const FORMAT: u8 = 6;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;
@@ -35,8 +35,57 @@ pub enum Packet {
     },
     Match {
         match_id: u64,
+        /// How often somebody had come back when the sender said this. Without it, late
+        /// news about somebody who was gone would throw them out again.
+        leg: u32,
         message: MatchMessage,
     },
+    /// Between somebody who wants back into a running match and everyone in it.
+    /// `visit` belongs to one try, the same way as in the lobby.
+    Back {
+        match_id: u64,
+        from: usize,
+        visit: u64,
+        message: BackMessage,
+    },
+}
+
+/// How somebody gets back into a match that goes on without them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum BackMessage {
+    /// "I was in this match, let me in again." From them to everyone, until they're in.
+    Knock {
+        build: String,
+        data: u64,
+        /// The result of a short trial match, once they know what's being played.
+        rules: Option<u64>,
+        /// One entry per machine: whether its answer has arrived.
+        heard: Vec<bool>,
+    },
+    /// What's being played, and who plays. From everyone in the match.
+    Answer {
+        plan: MatchPlan,
+        here: Vec<bool>,
+    },
+    Refused(Refusal),
+    /// "The next round begins, and you're in it."
+    Begin(Begin),
+    /// There's no match to come back to anymore.
+    Over,
+    /// "I don't want back in after all."
+    GiveUp,
+}
+
+/// Where a match goes on with somebody who has come back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Begin {
+    /// How often that has happened now. It gives every packet its place.
+    pub leg: u32,
+    pub standing: Standing,
+    /// One entry per machine: whether it's in the match now.
+    pub here: Vec<bool>,
+    /// And whether it has only just come back.
+    pub back: Vec<bool>,
 }
 
 /// Between the player who opened the match and one who joins. `visit` is a
@@ -111,9 +160,22 @@ pub struct LobbyEntry {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Refusal {
-    Full { seats: usize },
-    Build { name: String, build: String },
-    Data { name: String },
+    Full {
+        seats: usize,
+    },
+    Build {
+        name: String,
+        build: String,
+    },
+    Data {
+        name: String,
+    },
+    /// The same version, but a short trial match went differently.
+    Rules {
+        name: String,
+    },
+    /// The match has begun without them.
+    Running,
     OtherFormat,
 }
 
@@ -178,10 +240,21 @@ pub enum MatchMessage {
         first: u32,
         frames: Vec<Vec<Input>>,
     },
-    /// "I'm leaving."
-    Bye,
-    /// "We lost you and play on without you."
-    Dropped,
+    /// "I'm leaving." Somebody who only closes the game may come back, and the last one
+    /// in the match waits for that.
+    Bye {
+        for_good: bool,
+    },
+    /// "We lost you and play on without you." With one entry per machine: who that is.
+    Dropped {
+        here: Vec<bool>,
+    },
+    /// Somebody wants back in. For those who can't be found by them on their own.
+    Knocking {
+        machine: usize,
+        visit: u64,
+        address: SocketAddr,
+    },
     Drift(Drift),
 }
 

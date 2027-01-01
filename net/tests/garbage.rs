@@ -4,9 +4,9 @@
 mod common;
 
 use common::sim_tests::Bot;
-use common::{GOOD, Party, address, data, me, ms};
+use common::{BUILD, GOOD, Party, address, data, me, ms};
 use net::packet::{LobbyMessage, MAX_PACKET, Packet};
-use net::{FakeTransport, Settings, Stage, Transport};
+use net::{FakeTransport, OnlineGame, Settings, Stage, Transport};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -106,6 +106,40 @@ fn garbage_from_strangers_changes_nothing() {
     }
     assert!(party.assert_in_sync(&[0, 1, 2]) > 300);
     assert!(party.machines.iter().all(|it| it.departures.is_empty()));
+}
+
+/// The same while somebody tries to come back, from them and from everybody they talk to.
+#[test]
+fn garbage_around_somebody_who_comes_back_never_crashes() {
+    for seed in 0..8 {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let mut party = Party::new(seed, GOOD);
+        party.open(1, 3, Settings::default());
+        for (i, name) in ["Ann", "Bo"].into_iter().enumerate() {
+            let inner = party.network.connect(address(i + 1));
+            let transport = Box::new(Listening { inner, heard: heard.clone() });
+            party.join_through(transport, me(name, 1), data(), Settings::default());
+        }
+        party.run(ms(500));
+        party.machines[0].game.set_map("test".into());
+        party.machines[0].game.start();
+        party.run(ms(1500));
+        let ticket = party.machines[1].game.ticket().unwrap();
+        let inner = party.network.connect(address(9));
+        let transport = Box::new(Listening { inner, heard: heard.clone() });
+        party.machines[1].game =
+            OnlineGame::come_back(transport, data(), BUILD, ticket, Settings::default());
+        let mut fakes = [1, 2, 9].map(|it| party.network.connect(address(it)));
+        let mut random = Bot::new(seed + 20);
+        for step in 0..3000 {
+            let heard = heard.lock().unwrap();
+            let recent = &heard[heard.len().saturating_sub(150)..];
+            let bytes = garbage(&mut random, recent);
+            fakes[step % 3].send(address([0, 9, 2][step / 3 % 3]), &bytes);
+            drop(heard);
+            party.run(ms(3));
+        }
+    }
 }
 
 /// Someone in the match sends garbage: broken software, or a forged sender.

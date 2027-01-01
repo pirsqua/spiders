@@ -5,8 +5,12 @@
 //! [`Session::take_outgoing`]. It doesn't look at the clock either: whoever
 //! calls it says how much time has passed.
 
+mod comeback;
+
+pub use comeback::Arrival;
+
 use crate::inputs::InputLog;
-use crate::packet::{Drift, MatchMessage, MatchPlan, Play};
+use crate::packet::{Begin, Drift, MatchMessage, MatchPlan, Play};
 use crate::peer::{FRAMES_PER_SECOND, Peer, Presence, milliseconds};
 use crate::reason::EndReason;
 use crate::report::DriftReport;
@@ -40,6 +44,8 @@ pub struct Update {
     pub events: Vec<Event>,
     /// Who dropped out.
     pub departures: Vec<Departure>,
+    /// Who came back.
+    pub arrivals: Vec<Arrival>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +70,8 @@ pub struct Connection {
     /// How long nothing has come from there.
     pub silent_for: Duration,
     pub gone: bool,
+    /// Gone, but the connection is there again, so they're in the next round.
+    pub coming_back: bool,
 }
 
 pub struct Session {
@@ -82,12 +90,23 @@ pub struct Session {
     /// Time that has passed but hasn't been played yet, in seconds.
     waiting: f64,
     delay: u32,
-    /// The latest frame that GGRS got our inputs in.
-    asked_in: Option<u32>,
     /// Buttons pressed since the last frame, so that a quick tap isn't missed.
     taps: Vec<u16>,
     outgoing: Vec<(usize, MatchMessage)>,
     departures: Vec<Departure>,
+    /// How often somebody has come back into this match, and when it was us.
+    leg: u32,
+    since_leg: u32,
+    /// Machines that want back in and can be heard well, in both directions.
+    ready: Vec<usize>,
+    /// The latest frame before a round where it's settled who plays on.
+    settled_break: u32,
+    /// How the match went on when somebody came back last.
+    begin: Option<Begin>,
+    arrivals: Vec<Arrival>,
+    /// How long we've been the only one here.
+    alone_for: Duration,
+    for_good: bool,
     end: Option<EndReason>,
 }
 
@@ -100,6 +119,37 @@ impl Session {
         settings: Settings,
         now: Duration,
     ) -> Result<Self, EndReason> {
+        let copy_every = copy_every(&settings);
+        let timeline = Timeline::new(&plan.config, data, copy_every, settings.nudge_at)
+            .map_err(|error| EndReason::BadSetup(error.to_string()))?;
+        let here = vec![true; plan.machines.len()];
+        Self::from(plan, (data, build), settings, now, timeline, 0, &here)
+    }
+
+    /// Goes on in the middle of a match, for somebody who has come back into it.
+    pub fn resume(
+        plan: &MatchPlan,
+        begin: &Begin,
+        data: &GameData,
+        build: &str,
+        settings: Settings,
+        now: Duration,
+    ) -> Result<Self, EndReason> {
+        let copy_every = copy_every(&settings);
+        let timeline = Timeline::resume(&plan.config, data, &begin.standing, copy_every)
+            .map_err(|error| EndReason::BadSetup(error.to_string()))?;
+        Self::from(plan, (data, build), settings, now, timeline, begin.leg, &begin.here)
+    }
+
+    fn from(
+        plan: &MatchPlan,
+        (data, build): (&GameData, &str),
+        settings: Settings,
+        now: Duration,
+        timeline: Timeline,
+        leg: u32,
+        here: &[bool],
+    ) -> Result<Self, EndReason> {
         let me = plan.you;
         let seats = seats(plan);
         if seats.iter().any(Range::is_empty) {
@@ -108,13 +158,15 @@ impl Session {
         let ours = seats.get(me).cloned().unwrap_or_default();
         let compare_every = settings.compare_every.filter(|every| *every > 0);
         let settings = Settings { compare_every, ..settings };
-        let copy_every = compare_every.unwrap_or(10);
-        let timeline = Timeline::new(&plan.config, data, copy_every, settings.nudge_at)
-            .map_err(|error| EndReason::BadSetup(error.to_string()))?;
-        let delay = settings.input_delay.min(MOST_DELAY);
-        let rollback = Rollback::new(&seats, me, delay, settings.prediction_window).map_err(bug)?;
+        let first = timeline.sim().frame();
+        let rollback = Rollback::new(&seats, here, me, first, settings.prediction_window);
         let peer = |(i, seats): (usize, &Range<usize>)| {
-            (i != me).then(|| Peer::new(plan.machines[i].name.clone(), seats.clone(), now))
+            let name = plan.machines[i].name.clone();
+            let mut peer = Peer::new(name, seats.clone(), now, first, leg);
+            if !here.get(i).is_some_and(|here| *here) {
+                (peer.presence, peer.announced) = (Presence::Gone, true);
+            }
+            (i != me).then_some(peer)
         };
         Ok(Session {
             build: build.into(),
@@ -123,34 +175,51 @@ impl Session {
             peers: seats.iter().enumerate().map(peer).collect(),
             seats,
             timeline,
-            rollback,
+            rollback: rollback.map_err(bug)?,
             taps: vec![0; ours.len()],
-            ours: InputLog::new(ours.len()),
+            ours: InputLog::new(ours.len(), first),
             now,
             waiting: 0.0,
-            delay,
-            asked_in: None,
+            delay: settings.input_delay.min(MOST_DELAY),
             outgoing: Vec::new(),
             departures: Vec::new(),
+            leg,
+            since_leg: leg,
+            ready: Vec::new(),
+            settled_break: first,
+            begin: None,
+            arrivals: Vec::new(),
+            alone_for: Duration::ZERO,
+            for_good: false,
             end: None,
             settings,
         })
     }
 
-    /// Takes in a message from another machine.
-    pub fn hear(&mut self, from: usize, message: MatchMessage, now: Duration) {
+    /// Takes in a message from another machine. `leg` is how often somebody had come back
+    /// when it was sent.
+    pub fn hear(&mut self, from: usize, leg: u32, mut message: MatchMessage, now: Duration) {
         self.now = now;
         if self.end.is_some() {
             return self.explain_end(from);
         }
-        let Some(peer) = self.peers.get_mut(from).and_then(Option::as_mut) else { return };
-        if !peer.is_here() {
-            // They may not know yet that we gave up on them.
-            if !matches!(message, MatchMessage::Dropped | MatchMessage::Bye) {
-                self.outgoing.push((from, MatchMessage::Dropped));
-            }
+        let Some(since) = self.since_leg_of(from) else { return };
+        // From before they came back, or before we did.
+        if leg < since || self.is_here(from) && leg < self.since_leg {
             return;
         }
+        if let MatchMessage::Play(play) = &mut message {
+            // They don't know yet that somebody is back. That's no reason to throw them
+            // out again.
+            play.missing.retain(|(machine, _)| {
+                self.since_leg_of(*machine).is_some_and(|since| since <= leg)
+            });
+        }
+        let Some(peer) = self.peers.get_mut(from).and_then(Option::as_mut) else { return };
+        if !peer.is_here() {
+            return self.hear_from_outside(from, leg, &message);
+        }
+        peer.has_spoken = true;
         match message {
             MatchMessage::Play(play) => {
                 peer.hear(&play, now, self.rollback.frame() as f64 + self.waiting / FRAME);
@@ -159,6 +228,9 @@ impl Session {
                 }
             }
             MatchMessage::Relay { machine, first, frames } => {
+                if self.since_leg_of(machine).is_none_or(|since| since > leg) {
+                    return;
+                }
                 self.mark_leaving(machine);
                 let at = self.rollback.frame() as f64;
                 if let Some(Some(lost)) = self.peers.get_mut(machine)
@@ -167,12 +239,14 @@ impl Session {
                     lost.add_inputs(first, &frames, at);
                 }
             }
-            MatchMessage::Bye => {
-                peer.said_bye = true;
+            MatchMessage::Bye { for_good } => {
+                (peer.said_bye, peer.for_good) = (true, for_good);
                 self.mark_leaving(from);
             }
-            MatchMessage::Dropped => self.end = Some(EndReason::Dropped),
+            MatchMessage::Dropped { .. } => self.end = Some(EndReason::Dropped),
             MatchMessage::Drift(drift) => self.stop_for(drift),
+            // That's for whoever knows the addresses.
+            MatchMessage::Knocking { .. } => {}
         }
     }
 
@@ -203,6 +277,7 @@ impl Session {
             frames,
             events: self.timeline.take_events(),
             departures: std::mem::take(&mut self.departures),
+            arrivals: std::mem::take(&mut self.arrivals),
         }
     }
 
@@ -214,6 +289,9 @@ impl Session {
     ) -> Result<(), GgrsError> {
         self.notice_silence();
         self.settle_departures()?;
+        if self.has_to_wait_alone(elapsed)? {
+            return Ok(());
+        }
         self.waiting = (self.waiting + elapsed.as_secs_f64() * self.pace()).min(MOST_WAITING);
         while self.waiting >= FRAME {
             if !self.play_frame(inputs)? {
@@ -224,6 +302,9 @@ impl Session {
             }
             self.waiting -= FRAME;
             *frames += 1;
+            if self.is_alone_before_a_round() {
+                break;
+            }
         }
         Ok(())
     }
@@ -232,6 +313,19 @@ impl Session {
     /// false if we have to wait for the others instead.
     fn play_frame(&mut self, inputs: &[Input]) -> Result<bool, GgrsError> {
         let frame = self.rollback.frame();
+        // While we're waiting, and after the delay got shorter, there are inputs for this
+        // frame already. The taps are kept until the next one that needs some.
+        let takes_effect = frame + self.delay;
+        if takes_effect >= self.ours.next() {
+            let inputs = self.read_inputs(inputs, takes_effect);
+            self.ours.push_at(takes_effect, inputs);
+        }
+        self.advance()?;
+        Ok(self.rollback.frame() > frame)
+    }
+
+    /// Plays a frame with what's known so far.
+    fn advance(&mut self) -> Result<(), GgrsError> {
         for (machine, peer) in self.peers.iter().enumerate() {
             if let Some(peer) = peer
                 && peer.presence != Presence::Gone
@@ -239,28 +333,22 @@ impl Session {
                 self.rollback.give(machine, &peer.inputs);
             }
         }
-        // GGRS takes one input per frame. While we're waiting it ignores the
-        // rest, and also after the delay got shorter. The taps are kept until
-        // it does take one.
-        let takes_effect = frame + self.delay;
-        if self.asked_in != Some(frame) && takes_effect >= self.ours.next() {
-            let inputs = self.read_inputs(inputs);
-            self.ours.push_at(takes_effect, inputs);
-        }
-        self.asked_in = Some(frame);
-        let latest = self.ours.get(self.ours.next() - 1).cloned().unwrap_or_default();
-        let requests = self.rollback.advance(&latest, self.ours.next())?;
+        let ours = self.ours.get(self.rollback.frame()).cloned().unwrap_or_default();
+        let requests = self.rollback.advance(&ours)?;
         self.timeline.carry_out(requests);
-        self.timeline.finish(self.rollback.complete_until());
-        Ok(self.rollback.frame() > frame)
+        self.finish()
     }
 
-    fn read_inputs(&mut self, inputs: &[Input]) -> Vec<Input> {
+    fn read_inputs(&mut self, inputs: &[Input], frame: u32) -> Vec<Input> {
+        let vote = self.vote(frame);
         let read = |(i, tap): (usize, &mut u16)| {
             let mut input = inputs.get(i).copied().unwrap_or_default();
             input.buttons |= std::mem::take(tap);
             // Only the others can say that someone has left.
-            input.buttons &= !Buttons::LEFT;
+            input.buttons &= !(Buttons::LEFT | Buttons::ONLINE);
+            if i == 0 {
+                input.buttons |= vote;
+            }
             input
         };
         self.taps.iter_mut().enumerate().map(read).collect()
@@ -287,6 +375,7 @@ impl Session {
             frames.filter_map(|frame| Some((frame, self.timeline.final_hash(frame)?))).collect()
         });
         let missing = self.missing();
+        self.tell_the_lost();
         let most = fitting(self.ours.players());
         for (machine, peer) in self.peers.iter_mut().enumerate() {
             let Some(peer) = peer.as_mut().filter(|peer| peer.is_here()) else { continue };
@@ -358,8 +447,7 @@ impl Session {
     }
 
     fn settle_departures(&mut self) -> Result<(), GgrsError> {
-        let missing = self.missing();
-        if !self.here().all(|(_, peer)| peer.missing == missing) {
+        if !self.agree_on_who_leaves() {
             return Ok(());
         }
         for (machine, peer) in self.peers.iter_mut().enumerate() {
@@ -369,6 +457,9 @@ impl Session {
             self.rollback.give(machine, &peer.inputs);
             if self.rollback.drop_machine(machine)? {
                 peer.presence = Presence::Gone;
+                if std::mem::replace(&mut peer.announced, true) {
+                    continue;
+                }
                 self.departures.push(Departure {
                     name: peer.name.clone(),
                     players: peer.seats.clone(),
@@ -377,7 +468,24 @@ impl Session {
                 });
             }
         }
+        self.end_if_nobody_can_come_back();
         Ok(())
+    }
+
+    /// Whether everyone who's here lacks the same machines and has just as much from each
+    /// one. About somebody who's gone already, all of us have agreed before.
+    fn agree_on_who_leaves(&self) -> bool {
+        let missing = self.missing();
+        let is_leaving = |(machine, _): &&(usize, u32)| {
+            self.peers[*machine].as_ref().is_some_and(|it| it.presence == Presence::Leaving)
+        };
+        let leaving: Vec<&(usize, u32)> = missing.iter().filter(is_leaving).collect();
+        let is_known = |machine: usize| missing.iter().any(|(it, _)| *it == machine);
+        !leaving.is_empty()
+            && self.here().all(|(_, peer)| {
+                leaving.iter().all(|it| peer.missing.contains(it))
+                    && peer.missing.iter().all(|(machine, _)| is_known(*machine))
+            })
     }
 
     fn compare_hashes(&mut self) {
@@ -415,10 +523,12 @@ impl Session {
         })));
     }
 
-    /// Leaves the match. The others notice at once and play on.
-    pub fn leave(&mut self) {
+    /// Leaves the match. The others notice at once and play on. When it isn't for good, the
+    /// last one of them waits for us.
+    pub fn leave(&mut self, for_good: bool) {
         if self.end.is_none() {
-            self.say_to_all(MatchMessage::Bye);
+            self.for_good = for_good;
+            self.say_to_all(MatchMessage::Bye { for_good });
             self.end = Some(EndReason::YouLeft);
         }
     }
@@ -433,7 +543,9 @@ impl Session {
     /// Someone still plays, so our last words to them got lost.
     fn explain_end(&mut self, to: usize) {
         match &self.end {
-            Some(EndReason::YouLeft) => self.outgoing.push((to, MatchMessage::Bye)),
+            Some(EndReason::YouLeft) => {
+                self.outgoing.push((to, MatchMessage::Bye { for_good: self.for_good }));
+            }
             Some(EndReason::Drifted(report)) => {
                 let DriftReport { machines, hashes, agreed, differs, .. } = **report;
                 let drift = Drift { machines, hashes, agreed, differs };
@@ -451,11 +563,7 @@ impl Session {
     /// Changes how many frames the inputs of the players here are held back.
     /// More delay hides a slower connection. Works in the middle of a match.
     pub fn set_input_delay(&mut self, frames: u32) {
-        let frames = frames.min(MOST_DELAY);
-        match self.rollback.set_delay(frames) {
-            Ok(()) => self.delay = frames,
-            Err(error) => self.end = Some(bug(error)),
-        }
+        self.delay = frames.min(MOST_DELAY);
     }
 
     pub fn input_delay(&self) -> u32 {
@@ -485,15 +593,23 @@ impl Session {
     }
 
     pub fn connections(&self) -> Vec<Connection> {
-        let connection = |peer: &Peer| Connection {
+        let connection = |(i, peer): (usize, &Peer)| Connection {
             name: peer.name.clone(),
             players: peer.seats.clone(),
             ping: peer.ping.map(Duration::from_secs_f64),
             frames_behind: peer.lead.round() as i32,
             silent_for: self.now.saturating_sub(peer.last_heard),
             gone: !peer.is_here(),
+            coming_back: !peer.is_here() && self.ready.contains(&i),
         };
-        self.peers.iter().flatten().map(connection).collect()
+        let peers = self.peers.iter().enumerate();
+        peers.filter_map(|(i, peer)| Some(connection((i, peer.as_ref()?)))).collect()
+    }
+
+    /// The frame that this machine began with. It's 0, unless it has come back into the
+    /// match.
+    pub fn began(&self) -> u32 {
+        self.timeline.began()
     }
 
     /// Nothing up to this frame can change anymore.
@@ -551,6 +667,11 @@ pub(crate) fn seats(plan: &MatchPlan) -> Vec<Range<usize>> {
         first..next
     };
     plan.machines.iter().map(&mut seats).collect()
+}
+
+/// How often the game keeps a copy for a report.
+fn copy_every(settings: &Settings) -> u32 {
+    settings.compare_every.filter(|every| *every > 0).unwrap_or(10)
 }
 
 fn bug(error: GgrsError) -> EndReason {

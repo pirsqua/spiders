@@ -543,8 +543,37 @@ Two, three and eight machines and a couch with two friends online stay in sync a
 - **Two machines lose each other** while the rest still reaches both: the rest agrees on one of them to go, and that one is told. In a match with four or more it can hit both.
 - **A desync is found:** the match stops with a clear message that names the frames, and `net` hands over a report as bytes: build, setup, both hashes, the state at the last good and the first bad frame, and all inputs in between. That's enough to play the piece again. The client writes it into the folder `reports`, next to `data`, with the replay of the whole match beside it, and says so.
 - **Bad connection:** the client shows the ping under a name in yellow when it's above 180 ms, and the name gets a red box when nothing has come for 0.35 seconds.
-- **Only one player is left:** the match ends, because there's nobody to beat.
-- **Not built yet: coming back.** Someone who dropped out can't rejoin at the start of the next round. It needs a new session from a shared snapshot. Joining in the middle of a round isn't something GGRS does.
+- **Only one player is left:** the round ends and counts for nobody, and the match stands still. It waits up to 2 minutes (`wait_limit`) for somebody to come back. If everybody else has left for good, it ends at once. Somebody who only closes the window hasn't.
+
+### Coming back
+
+Whoever dropped out is in the same match again when the next round begins, with their seat, their look and their wins. That works after a lost connection and after the game was closed, for several at once and as often as it takes. Joining in the middle of a round isn't something GGRS does.
+
+**Almost nothing has to be handed over.** A round begins with a new map, new spiders and new weapons, so `Standing` (section 4) is all there is, in one packet. Nobody sends a snapshot.
+
+**A match has legs.** GGRS can't let anybody in, so a new session begins whenever somebody is back. It starts in the frame before the round, and the others play the few frames since then again, like after any wrong guess. Our own logs of inputs go on with the same frame numbers. Players who are missing keep pressing "has left" in the new session. Every packet says which leg it's from, so late news about somebody who was gone doesn't throw them out again.
+
+**Nobody decides who's back.** If one machine did, it could drop out after telling only one of the others. So each machine that hears the returning one well, and is heard by it, says so in its own inputs, in four bits that the game ignores. Everybody has the same inputs for every final frame, whoever drops out and whenever. So everybody counts the same votes from the last half second before the round: somebody is back if every machine that's still there wants them.
+
+How it goes, in `net/src/returning.rs`, `door.rs` and `session/comeback.rs`:
+
+1. The returning one **knocks** ten times a second at every address it knows, with its build, the hash of its data files and, once it knows the setup, the result of the trial match. Any difference is refused with a sentence that names it.
+2. Everybody in the match **answers** with the setup and with who's there. Whoever hears somebody at the door tells the others the address, so that all of them can open the way through their routers.
+3. At the next round they're **let in**. Everybody who stayed sends the same message with the standing. The returning one begins once it has that from all of them, because one alone may have dropped out in that moment with something that the others don't know.
+
+**To find the way back**, a game needs a ticket: the secret number of the match, its seat, and the addresses. It's one line of text, so the client can save it.
+
+**Two groups that lose each other** both play on. When they meet again, the one with more players keeps the match. Between two equal ones it's the one with the first machine, so usually the opener's. The others come back into it one by one, and what they played alone is gone.
+
+**Replays:** whoever stayed has the whole match, and it verifies. Whoever was away has it up to where they dropped out, because nobody can write down what they've missed.
+
+| 6 times each, 2 to 4 machines | The picture stands still for at most | Frames lost in the 2 seconds after it |
+|---|---|---|
+| 100 ms, 3% | 0.08 seconds | 5 |
+| 175 ms, 8% | 0.22 seconds | 9 |
+| 270 ms, 10% | 0.35 seconds | 25 |
+
+That's in the second before the fight, when nobody can move yet. `net/tests/comeback.rs` lets machines drop out at the worst moments: two at once, right before, while and after somebody else comes back, and the returning one itself in the moment when it's let in.
 
 ### Connecting
 

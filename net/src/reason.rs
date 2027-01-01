@@ -24,6 +24,12 @@ pub enum EndReason {
     BadSetup(String),
     /// The others lost the connection to this machine and play on without it.
     Dropped,
+    /// Everybody else is gone, and nobody came back.
+    Alone,
+    /// Nobody in the match that we wanted back into answers.
+    NobodyThere,
+    /// That match is over.
+    MatchIsOver,
     /// The games drifted apart.
     Drifted(Box<DriftReport>),
     /// A mistake in this program.
@@ -47,6 +53,9 @@ impl fmt::Display for EndReason {
             EndReason::Dropped => {
                 write!(f, "The others lost the connection to you and play on without you.")
             }
+            EndReason::Alone => write!(f, "Nobody else is in the match anymore."),
+            EndReason::NobodyThere => write!(f, "Nobody from that match answers anymore."),
+            EndReason::MatchIsOver => write!(f, "That match is over."),
             EndReason::Drifted(report) => write!(f, "{report}"),
             EndReason::Bug(what) => write!(f, "The match stopped because of a bug: {what}"),
         }
@@ -63,6 +72,11 @@ fn write_refusal(f: &mut fmt::Formatter, why: &Refusal) -> fmt::Result {
             f,
             "Your data files differ from the ones {name} has. Everyone needs the same data folder."
         ),
+        Refusal::Rules { name } => write!(
+            f,
+            "Your game plays by other rules than the one {name} has. Everyone needs the same build."
+        ),
+        Refusal::Running => write!(f, "That match has already begun."),
         Refusal::OtherFormat => {
             write!(f, "The other side has another version of the game. Everyone needs the same.")
         }

@@ -413,7 +413,7 @@ pub fn watch(session: &mut Session, path: &Path) {
 /// Back to the start, with a fight between nobody behind the menu.
 fn leave(session: &mut Session, seats: &mut Seats) {
     match session.online.take() {
-        Some(mut online) => online.leave(),
+        Some(mut online) => online.leave(true),
         None => show_a_fight(session),
     }
     seats.clear();
@@ -462,7 +462,7 @@ fn connect_again(session: &mut Session) {
 fn connect(session: &mut Session, plan: Plan) {
     // The old match has to let go of the port first.
     if let Some(mut old) = session.online.take() {
-        old.leave();
+        old.leave(true);
     }
     session.plan = Some(plan.clone());
     // Files that were saved during the last match count from now on.
@@ -529,7 +529,7 @@ pub fn say_goodbye(mut session: ResMut<Session>, mut exits: MessageReader<AppExi
         recording.finish_and_wait();
     }
     if let Some(online) = &mut session.online {
-        online.leave();
+        online.leave(false);
         if let Some(recording) = online.recording() {
             recording.finish_and_wait();
         }

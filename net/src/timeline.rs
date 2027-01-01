@@ -5,7 +5,9 @@
 use crate::events::EventLog;
 use crate::rollback::Request;
 use ggrs::InputStatus;
-use sim::{Buttons, Event, GameData, Input, MatchConfig, SetupError, Sim, Snapshot, View};
+use sim::{
+    Buttons, Event, GameData, Input, MatchConfig, SetupError, Sim, Snapshot, Standing, View,
+};
 use std::collections::BTreeMap;
 
 /// How many frames of hashes and inputs are remembered: about four seconds.
@@ -22,6 +24,11 @@ pub struct Timeline {
     /// Copies of every so many frames, for a report when the games drift apart.
     copies: BTreeMap<u32, Snapshot>,
     copy_every: u32,
+    /// Copies of every frame before a round. Somebody can come back into the match there.
+    breaks: BTreeMap<u32, Snapshot>,
+    /// The frame that this machine began in, when it has come back. Its map is still
+    /// empty there, so nobody else has the same hash.
+    came_back: Option<u32>,
     /// The inputs that each frame was played with.
     inputs: BTreeMap<u32, Vec<Input>>,
     /// Nothing up to this frame can change anymore.
@@ -38,22 +45,39 @@ impl Timeline {
         copy_every: u32,
         nudge_at: Option<u32>,
     ) -> Result<Self, SetupError> {
-        let sim = Sim::new(config, data)?;
+        Ok(Self::from(Sim::new(config, data)?, copy_every, nudge_at))
+    }
+
+    /// Goes on with a match that the others have played up to here.
+    pub fn resume(
+        config: &MatchConfig,
+        data: &GameData,
+        standing: &Standing,
+        copy_every: u32,
+    ) -> Result<Self, SetupError> {
+        let sim = Sim::resume(config, data, standing)?;
+        let (final_frame, came_back) = (sim.frame(), Some(sim.frame()));
+        Ok(Timeline { final_frame, came_back, ..Self::from(sim, copy_every, None) })
+    }
+
+    fn from(sim: Sim, copy_every: u32, nudge_at: Option<u32>) -> Self {
         let mut events = EventLog::default();
         events.add(sim.events());
         let view = sim.view();
-        Ok(Timeline {
+        Timeline {
             sim,
             events,
             views: [view.clone(), view],
             hashes: BTreeMap::new(),
             copies: BTreeMap::new(),
             copy_every: copy_every.max(1),
+            breaks: BTreeMap::new(),
+            came_back: None,
             inputs: BTreeMap::new(),
             final_frame: 0,
             longest_rollback: 0,
             nudge_at,
-        })
+        }
     }
 
     /// Does what GGRS asks for, in that order.
@@ -98,6 +122,14 @@ impl Timeline {
 
     fn save(&mut self) -> (u64, Snapshot) {
         let (frame, hash, copy) = (self.sim.frame(), self.sim.hash(), self.sim.save());
+        if self.came_back == Some(frame) {
+            return (hash, copy);
+        }
+        // A wrong guess may have put the end of a round somewhere else.
+        self.breaks.remove(&frame);
+        if self.sim.is_before_a_round() {
+            self.breaks.insert(frame, copy.clone());
+        }
         self.hashes.insert(frame, hash);
         if frame.is_multiple_of(self.copy_every) {
             self.copies.insert(frame, copy.clone());
@@ -124,6 +156,22 @@ impl Timeline {
         self.hashes = self.hashes.split_off(&oldest);
         self.copies = self.copies.split_off(&oldest);
         self.inputs = self.inputs.split_off(&oldest);
+        self.breaks = self.breaks.split_off(&oldest);
+    }
+
+    /// The next frame before a round, if it has been played already.
+    pub fn next_break(&self, after: u32) -> Option<u32> {
+        self.breaks.range(after + 1..).next().map(|(frame, _)| *frame)
+    }
+
+    /// Goes back to the frame before a round, which is final, to play on from there with
+    /// other players.
+    pub fn go_back_to_break(&mut self, frame: u32) -> Option<Standing> {
+        if self.sim.frame() != frame {
+            self.sim.load(self.breaks.get(&frame)?);
+            self.events.go_back_to(frame);
+        }
+        self.sim.standing()
     }
 
     pub fn sim(&self) -> &Sim {
@@ -132,6 +180,11 @@ impl Timeline {
 
     pub fn views(&self) -> &[View; 2] {
         &self.views
+    }
+
+    /// The first frame that there is here.
+    pub fn began(&self) -> u32 {
+        self.came_back.unwrap_or_default()
     }
 
     pub fn final_frame(&self) -> u32 {

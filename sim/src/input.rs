@@ -19,6 +19,9 @@ impl Buttons {
     pub const USE: u16 = 1 << 2;
     pub const THROW: u16 = 1 << 3;
     pub const GRAB: u16 = 1 << 4;
+    /// Four bits that mean nothing here. Online, the machines agree with them on who's let
+    /// back in (`net/src/session/comeback.rs`).
+    pub const ONLINE: u16 = 0b1111 << 11;
     /// This player has left. It travels as an input so that a replay shows the
     /// same thing.
     pub const LEFT: u16 = 1 << 15;

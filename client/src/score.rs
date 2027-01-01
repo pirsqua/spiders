@@ -199,6 +199,7 @@ mod tests {
             frames_behind: 0,
             silent_for: Duration::from_millis(silent_for),
             gone,
+            coming_back: false,
         }
     }
 

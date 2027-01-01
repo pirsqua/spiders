@@ -4,7 +4,7 @@
 mod common;
 
 use common::{BAD, FAIR, GOOD, Party, address, ms};
-use net::Conditions;
+use net::Stage;
 use sim::EventKind;
 use std::time::Duration;
 
@@ -48,7 +48,7 @@ fn one_of_four_loses_the_connection() {
 fn someone_leaves_on_purpose() {
     let mut party = Party::playing(&[1; 3], GOOD);
     party.run(Duration::from_secs(3));
-    party.machines[1].game.leave();
+    party.machines[1].game.leave(true);
     party.machines[1].on = false;
     let before = party.machines[0].session().final_frame();
     party.run(Duration::from_secs(3));
@@ -107,7 +107,8 @@ fn a_couch_drops_out_together() {
 }
 
 /// Two machines lose each other, but the third one still reaches both. One of
-/// them has to go, and it's told so.
+/// them has to go, and it's told so. It tries to get back in, but as long as one of the
+/// others can't hear it, that doesn't work.
 #[test]
 fn when_two_lose_each_other_the_rest_agrees_on_who_goes() {
     let mut party = Party::playing(&[1; 3], GOOD);
@@ -115,21 +116,16 @@ fn when_two_lose_each_other_the_rest_agrees_on_who_goes() {
     party.network.block(address(1), address(2));
     party.network.block(address(2), address(1));
     party.run(Duration::from_secs(6));
-    let out: Vec<usize> = (0..3).filter(|i| party.machines[*i].end().is_some()).collect();
+    let in_line = |machine: usize| match party.machines[machine].game.stage() {
+        Stage::Returning(returning) => Some(returning.is_in_line()),
+        _ => None,
+    };
+    let out: Vec<usize> = (0..3).filter(|i| in_line(*i).is_some()).collect();
     assert_eq!(out.len(), 1, "exactly one goes");
     assert_ne!(out[0], 0);
-    assert!(party.end_of(out[0]).contains("The others lost the connection to you"));
+    assert_eq!(in_line(out[0]), Some(false));
     let left: Vec<usize> = (0..3).filter(|i| *i != out[0]).collect();
     assert_went_on(&party, &left, &out);
-}
-
-#[test]
-fn the_last_one_plays_on_alone() {
-    let mut party = Party::playing(&[1, 1], Conditions::default());
-    party.run(Duration::from_secs(1));
-    party.machines[0].on = false;
-    party.run(Duration::from_secs(4));
-    assert_went_on(&party, &[1], &[0]);
 }
 
 /// A hiccup that's shorter than the limit is no reason to throw anyone out.
@@ -156,7 +152,7 @@ fn everyone_hears_the_same_results() {
     let mut party = Party::playing(&[1; 4], FAIR);
     party.run(Duration::from_secs(12));
     // Leaving also knocks out a spider.
-    party.machines[1].game.leave();
+    party.machines[1].game.leave(true);
     party.run(Duration::from_secs(4));
     let end = party.assert_in_sync(&[0, 2, 3]);
     let results = |machine: usize| {

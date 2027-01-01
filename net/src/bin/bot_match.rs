@@ -13,7 +13,7 @@
 #[path = "../../../sim/tests/common/mod.rs"]
 mod sim_tests;
 
-use net::{Me, OnlineGame, Session, Settings, Stage, Table, UdpTransport};
+use net::{EndReason, Me, OnlineGame, Session, Settings, Stage, Table, UdpTransport};
 use sim::{Input, Mode, PlayerSetup};
 use sim_tests::Bot;
 use std::net::SocketAddr;
@@ -118,7 +118,7 @@ fn play(mut game: OnlineGame, options: &Options) -> Result<(), String> {
         }
         let everyone_is_here = match game.stage() {
             Stage::Lobby(lobby) => lobby.machines.len() == options.machines,
-            Stage::Checking => false,
+            Stage::Checking | Stage::Returning(_) => false,
             Stage::Playing(session) => {
                 if bots.is_empty() {
                     let seats = session.my_players();
@@ -136,6 +136,8 @@ fn play(mut game: OnlineGame, options: &Options) -> Result<(), String> {
                 }
                 false
             }
+            // The others have seen enough, and so have we.
+            Stage::Ended(EndReason::Alone) if result.is_some() => break,
             Stage::Ended(reason) => return Err(reason.to_string()),
         };
         // Only does something for the one who opened the match.
@@ -144,7 +146,7 @@ fn play(mut game: OnlineGame, options: &Options) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(3));
     }
-    game.leave();
+    game.leave(true);
     let hash = result.ok_or("gave up: it took too long")?;
     println!("after {} frames: {hash:016x}", options.frames);
     Ok(())

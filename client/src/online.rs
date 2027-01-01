@@ -195,7 +195,7 @@ impl Online {
             Some(Stage::Lobby(lobby)) => Now::Lobby(lobby),
             Some(Stage::Playing(_)) => Now::Playing,
             // The next update finds out why it ended.
-            Some(Stage::Checking | Stage::Ended(_)) => Now::Checking,
+            Some(Stage::Checking | Stage::Returning(_) | Stage::Ended(_)) => Now::Checking,
         }
     }
 
@@ -241,6 +241,10 @@ impl Online {
             let names = (0..config.players.len()).map(name).collect();
             let folder = self.home.join(recording::FOLDER);
             self.recording = Recording::start(&folder, names, config, &self.data).ok();
+        }
+        // Nobody can write down what they've missed. The others have all of the match.
+        if let Some(Stage::Returning(_)) = self.game.as_ref().map(OnlineGame::stage) {
+            self.recording.iter_mut().for_each(Recording::finish);
         }
         if let Some(recording) = &mut self.recording
             && let Some(session) = self.game.as_ref().and_then(OnlineGame::session)
@@ -289,16 +293,6 @@ impl Online {
             };
             self.news = Some((news, Duration::ZERO));
         }
-        let still_playing = |session: &net::Session| {
-            let others = session.connections().into_iter().filter(|it| !it.gone);
-            session.my_players().len() + others.map(|it| it.players.len()).sum::<usize>()
-        };
-        if !departures.is_empty() && self.session().map(still_playing) == Some(1) {
-            let news = self.news.take().map(|(news, _)| news + "\n").unwrap_or_default();
-            self.over = Some(news + "Nobody else is in the match anymore.");
-            // The spiders stop where they are, instead of winning on their own.
-            self.leave();
-        }
     }
 
     fn notice_hash(&mut self) {
@@ -344,6 +338,10 @@ impl Online {
         const DATA: &str = "That's usually a changed number in data/feel.toml. Copy the data \
             folder from one computer to the others and try again.";
         match reason {
+            EndReason::Alone => match &self.news {
+                Some((news, _)) => format!("{news}\n{reason}"),
+                None => reason.to_string(),
+            },
             EndReason::NoAnswer(_) if self.plan.again => EndReason::Closed.to_string(),
             EndReason::Refused(Refusal::Data { .. })
             | EndReason::NotStarted {
@@ -403,10 +401,10 @@ impl Online {
                 || matches!(ended, Some(Stage::Ended(_))))
     }
 
-    /// Tells the others that we're gone.
-    pub fn leave(&mut self) {
+    /// Tells the others that we're gone. Somebody who only closes the window may come back.
+    pub fn leave(&mut self, for_good: bool) {
         if let Some(game) = &mut self.game {
-            game.leave();
+            game.leave(for_good);
         }
     }
 
@@ -554,7 +552,7 @@ mod tests {
             assert_eq!(names, ["Ann 1", "Ann 2", "Bo"].map(|name| Some(name.to_string())));
         }
         assert_eq!(both[1].session().unwrap().my_players(), 2..3);
-        both[0].leave();
+        both[0].leave(true);
         run_until(&mut both, "the guest is alone", |both| !end(&both[1]).is_empty());
         assert_eq!(end(&both[1]), "Ann left.\nNobody else is in the match anymore.");
     }

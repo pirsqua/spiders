@@ -58,7 +58,9 @@ impl FakeNetwork {
         FakeNetwork { shared: Arc::new(Mutex::new(shared)) }
     }
 
+    /// Whatever was on its way to somebody who had this address before is lost.
     pub fn connect(&self, address: SocketAddr) -> FakeTransport {
+        self.lock().on_the_way.remove(&address);
         FakeTransport { address, network: self.clone() }
     }
 
@@ -73,6 +75,10 @@ impl FakeNetwork {
     /// Nothing gets from one address to the other anymore. The way back still works.
     pub fn block(&self, from: SocketAddr, to: SocketAddr) {
         self.lock().blocked.insert((from, to));
+    }
+
+    pub fn unblock(&self, from: SocketAddr, to: SocketAddr) {
+        self.lock().blocked.remove(&(from, to));
     }
 
     /// How many packets and how many bytes were sent, lost ones included.

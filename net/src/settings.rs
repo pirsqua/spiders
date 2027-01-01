@@ -21,6 +21,9 @@ pub struct Settings {
     pub lobby_limit: Duration,
     /// How long everyone has to find everyone else before a match.
     pub check_limit: Duration,
+    /// How long the last one in a match waits for somebody to come back, and how long
+    /// somebody tries to get back in when nobody answers.
+    pub wait_limit: Duration,
     /// For tests: gets one bit of the inputs wrong in this frame, on this
     /// machine only, so that the games drift apart.
     pub nudge_at: Option<u32>,
@@ -35,6 +38,7 @@ impl Default for Settings {
             silence_limit: Duration::from_secs(2),
             lobby_limit: Duration::from_secs(5),
             check_limit: Duration::from_secs(8),
+            wait_limit: Duration::from_secs(120),
             nudge_at: None,
         }
     }

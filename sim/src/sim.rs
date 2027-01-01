@@ -298,6 +298,11 @@ impl Sim {
         self.state.frame
     }
 
+    /// What the match is doing right now.
+    pub fn phase(&self) -> Phase {
+        self.state.phase
+    }
+
     pub fn config(&self) -> &MatchConfig {
         &self.config
     }

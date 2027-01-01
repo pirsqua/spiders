@@ -11,6 +11,8 @@
 //! - `lobby.rs`: one player opens the match, the others join.
 //! - `check.rs`: everyone makes sure to reach everyone and to have the same game.
 //! - `session.rs`: the running match, with `peer.rs` for each other machine.
+//!   `session/comeback.rs` lets somebody in again who has dropped out.
+//! - `door.rs`: who wants back into our match, and `returning.rs`: we want back into one.
 //! - `rollback.rs`: the only file that talks to GGRS.
 //! - `timeline.rs`: plays the frames, saves them and goes back. `events.rs`
 //!   makes sure that nothing gets reported twice.
@@ -19,6 +21,7 @@
 //! it doesn't look at the clock: the caller says how much time has passed.
 
 mod check;
+mod door;
 mod events;
 mod fake;
 mod game;
@@ -28,6 +31,7 @@ pub mod packet;
 mod peer;
 mod reason;
 mod report;
+mod returning;
 mod rollback;
 mod session;
 mod settings;
@@ -37,11 +41,12 @@ mod transport;
 pub use fake::{Conditions, FakeNetwork, FakeTransport};
 pub use game::{OnlineGame, Stage};
 pub use lobby::{Me, Table};
-pub use packet::{Drift, Lobby, LobbyEntry, MatchMessage, Refusal};
+pub use packet::{BackMessage, Begin, Drift, Lobby, LobbyEntry, MatchMessage, Refusal};
 pub use reason::EndReason;
 pub use report::DriftReport;
+pub use returning::{Returning, Ticket};
 pub use rollback::Types;
-pub use session::{Connection, Departure, Session, Update};
+pub use session::{Arrival, Connection, Departure, Session, Update};
 pub use settings::Settings;
 pub use timeline::Timeline;
 pub use transport::{Transport, UdpTransport};

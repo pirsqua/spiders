@@ -287,7 +287,7 @@ fn leaving_the_lobby_makes_room() {
     join(&mut party, "Ann");
     party.run(Duration::from_secs(1));
     assert_eq!(party.in_lobby(), 2);
-    party.machines[1].game.leave();
+    party.machines[1].game.leave(true);
     party.run(ms(200));
     assert_eq!(party.in_lobby(), 1);
     // Someone who just vanishes takes a little longer.
@@ -303,7 +303,7 @@ fn a_closed_lobby_and_a_wrong_address_have_their_own_messages() {
     let mut party = opened(GOOD);
     join(&mut party, "Ann");
     party.run(Duration::from_secs(1));
-    party.machines[0].game.leave();
+    party.machines[0].game.leave(true);
     party.run(Duration::from_secs(1));
     assert_eq!(party.end_of(1), "The player who opened the match is gone.");
 
@@ -507,7 +507,7 @@ fn leaving_during_the_check_tells_the_others() {
     party.machines[0].game.start();
     party
         .run_until("Ann checks", |party| matches!(party.machines[1].game.stage(), Stage::Checking));
-    party.machines[1].game.leave();
+    party.machines[1].game.leave(true);
     party.run(Duration::from_secs(2));
     assert_eq!(party.end_of(0), "The match didn't start: Ann left.");
     assert_eq!(party.end_of(2), "The match didn't start: Ann left.");

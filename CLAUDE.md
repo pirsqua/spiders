@@ -59,6 +59,7 @@ cargo run -p harness --release --example rivals        who wins how often, of th
 cargo run -p harness --release --example mixed_matches -- seeds=100     random matches with everything mixed, looks for what must never happen
 cargo run -p harness --release --example speed         how long a frame and the worst rollback take
 CHAOS=0..200 cargo test -p net --release --test chaos  online matches in which everything goes wrong at random
+MONKEY=0..40 cargo test -p client monkey            random presses, lost gamepads and broken files, for whole evenings
 cargo run -p client --release                 the game [6]
 cargo run -p sound --release --bin listen -- tour tour.wav     every sound, one after another
 cargo test -p client evening                  whole evenings with pretend gamepads, without a window [6]

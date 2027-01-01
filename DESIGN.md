@@ -245,16 +245,24 @@ The first version of the blade collided with the map. A blade pointing up then j
 
 ### Speed
 
-Measured on a cloud machine with random play, median and worst of 6,000 frames:
+Measured on a cloud machine with `harness/examples/speed.rs`, on 1 January 2027. Bots play on both maps, "everything" is many weapons and every modifier on strong, and the numbers are the middle one and the worst of 12,000 frames. They come from the slowest of three runs, because such a machine isn't equally fast all the time. The fastest run was about a third quicker.
 
 | | 2 spiders | 4 spiders | 8 spiders |
 |---|---|---|---|
-| One frame | 0.014 ms, worst 0.11 | 0.020 ms, worst 0.09 | 0.027 ms, worst 0.15 |
-| Save | 0.002 ms | 0.003 ms | 0.004 ms |
-| Hash | 0.005 ms | 0.008 ms | 0.014 ms |
-| Size as bytes | 4 KB | 7 KB | 12 KB |
+| One frame, swords only | 0.040 ms, worst 1.2 | 0.079 ms, worst 0.6 | 0.118 ms, worst 1.2 |
+| One frame, everything | 0.072 ms, worst 1.1 | 0.112 ms, worst 0.7 | 0.141 ms, worst 0.8 |
+| Going back 8 frames, swords only | 0.6 ms, worst 3.2 | 1.1 ms, worst 3.9 | 1.6 ms, worst 5.3 |
+| Going back 8 frames, everything | 1.0 ms, worst 3.0 | 1.5 ms, worst 3.6 | 1.9 ms, worst 6.8 |
 
-A frame has 16.7 ms, and the worst rollback re-runs 8 frames. That leaves plenty of room, but a Steam Deck is slower and still has to be measured.
+Saving takes about 0.01 ms and hashing 0.05 ms, and both are part of going back. 8 frames is the most that online play goes back at once.
+
+**At 60 pictures a second** there are 16.7 ms for each. With four spiders the slowest way back takes 3.9 of them, and one in the middle takes 1.5, so about 13 ms stay for the drawing even then. A processor four times slower would need nearly the whole picture for the slowest one, and a picture would come late now and then. Nothing would go wrong in the match.
+
+**Bots to fight against** think for 0.03 ms in all when there are three hard ones. Only when a round begins on another map they need 7 to 9 ms once, to learn the map. That's in the same picture in which the map changes.
+
+**A long round** doesn't get slower with time. Somebody who practices alone for 30 minutes with many weapons has 14 of them lying around and a state of 32 KB in the end.
+
+**Not known:** how fast a Steam Deck does this, and how long the drawing takes on any real graphics card. There's only a software renderer here, and its speed says nothing about that. On the Deck, `cargo run -p harness --release --example speed` answers the first question.
 
 ## 5. Data files
 
@@ -772,6 +780,7 @@ The menu has seven entries: play here, open, join, watch a replay, the volume, s
 - `watch.rs` plays a replay: speed, pause, single frames and jumps, without graphics. `watch_screen.rs` has the buttons and the time bar under it.
 - `script.rs` lets a script play, after `--control` (section 9). `pretend.rs` has its gamepads.
 - `evening.rs` is a test: pretend gamepads go through whole evenings without a window, on one screen and between two computers.
+- `monkey.rs` is a test, too: somebody presses anything at random for a whole evening, while gamepads come and go, the window loses the focus, and data files break, disappear and come back. It looks for crashes, for screens that nobody gets out of, and for matches with more people than spiders (`MONKEY=0..200` for more of them). A sword or a map that's gone since somebody picked it gives way to one that exists, and if a match can't begin, the menu stays open and says why.
 - `banner.rs` says which modifiers are on when a round begins, under the big words. Once the fight is on, it goes as soon as a sword could reach it.
 - `score.rs` puts names under the score, online and in a replay, and what's wrong with a connection. The names leave while people fight, because spiders like to hang right there, and only those with something under their name stay: a bad connection, or that they dropped out, are in the next round, or are back. That has an edge in the player's color for 5 seconds. A good ping is no news, so it's only in the details (F1). `address.rs` reads what someone typed and finds this computer's own addresses. `remembered.rs` keeps the last name, the last address, the volume, how much the screen shakes and flashes, the map, how many rounds win, the weapons, the swords and what everybody looked like in `online.txt`, next to `data`. `way_back.rs` has the line in there that leads back into a match.
 - `picks.rs` knows what there is to pick from. It asks the data files, so a new sword or map shows up in the menu by itself.

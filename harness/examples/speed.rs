@@ -1,6 +1,7 @@
 //! How long a frame takes, and the worst thing that online play asks for: going back and
 //! playing 8 frames again, with a copy and a hash of each. Once with swords only, and once
-//! with every weapon and every modifier on strong. Nothing else should be running.
+//! with every weapon and every modifier on strong. Last comes what the computer's own bots
+//! think for, in a fight of one person and three of the hardest. Nothing else should be running.
 //!
 //! ```text
 //! cargo run -p harness --release --example speed
@@ -12,6 +13,7 @@
 
 use harness::bots::Bot;
 use harness::data;
+use harness::rivals::{Rival, Skills};
 use sim::{Buttons, FRAMES_PER_SECOND, GameData, Input, Level, MatchConfig, ModifierPick, Often};
 use sim::{PlayerSetup, Sim, WeaponPicks};
 use std::path::Path;
@@ -31,6 +33,7 @@ fn main() -> Result<(), String> {
                 fight(&data, players, false);
                 fight(&data, players, true);
             }
+            against_bots(&data)?;
         }
     }
     Ok(())
@@ -81,6 +84,29 @@ fn fight(data: &GameData, players: usize, everything: bool) {
     println!(
         "{players} spiders, {what}: frame {step}, copy {save}, hash {hash}, 8 frames again {again}"
     );
+}
+
+fn against_bots(data: &GameData) -> Result<(), String> {
+    let skills = std::fs::read_to_string("data/bots.toml").map_err(|error| error.to_string())?;
+    let skills = Skills::read(&skills)?;
+    let hard = skills.called("Hard").ok_or("no Hard in bots.toml")?;
+    let (mut think, mut step) = (Times::new(), Times::new());
+    for seed in 1..=3 {
+        let mut sim = Sim::new(&config(data, 4, seed, true), data).expect("a setup");
+        let mut somebody = Bot::new(seed);
+        let mut bots: Vec<Rival> = (1..4).map(|i| Rival::new(hard, &sim, seed * 100 + i)).collect();
+        for _ in 0..8000 {
+            let view = sim.view();
+            let mut inputs = vec![somebody.next(&view, &sim.solids(), 0)];
+            think.time(|| {
+                let next = |(i, bot): (usize, &mut Rival)| bot.next(&sim, &view, i + 1);
+                inputs.extend(bots.iter_mut().enumerate().map(next));
+            });
+            step.time(|| sim.step(&inputs));
+        }
+    }
+    println!("somebody and 3 hard bots, everything: frame {step}, all bots think {think}");
+    Ok(())
 }
 
 fn alone(data: &GameData, minutes: u32) {

@@ -393,7 +393,10 @@ fn play_here(session: &mut Session, seats: &mut Seats) {
     }
     session.game.paused = false;
     // Someone who plays alone and wants no bots gets a second spider to practice on.
-    restart(session, people.max(TO_START_WITH - bots.min(1)), bots);
+    if !restart(session, people.max(TO_START_WITH - bots.min(1)), bots) {
+        // The mistake is on the screen. Nobody should end up in the fight behind the menu.
+        return;
+    }
     session.menu.show(Screen::Closed);
     // Buttons that are still down belong to the last match, or to the menu.
     seats.let_go();
@@ -535,7 +538,8 @@ fn connect(session: &mut Session, plan: Plan) {
         return session.menu.show(Screen::Over(why));
     }
     session.seed += 1;
-    let plan = Plan { seed: session.seed, ..plan };
+    let picks = plan.picks.fit(session.game.data());
+    let plan = Plan { seed: session.seed, picks, ..plan };
     let screen = match plan.back {
         Some(_) => Screen::Returning,
         None => Screen::Lobby(goal(&plan)),

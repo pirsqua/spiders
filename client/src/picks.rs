@@ -137,6 +137,12 @@ impl Picks {
             self.maps = data.maps.keys().cloned().collect();
         } else if self.maps.iter().all(|map| !data.maps.contains_key(map)) {
             self.maps = Picks::default().maps;
+            // That one may be gone as well.
+            if !data.maps.contains_key(MAP)
+                && let Some(other) = data.maps.keys().next()
+            {
+                self.maps = vec![other.clone()];
+            }
         }
         for (seat, sword) in self.swords.iter_mut().enumerate() {
             if !data.spiders.contains_key(&spider_with(sword)) {
@@ -486,6 +492,13 @@ mod tests {
         assert_eq!(fits.modifiers, [strong_dust]);
         assert_eq!(fits.looks, [Look { color: "".into(), head: "alien".into() }]);
         assert_eq!(Picks { swords: Vec::new(), ..fits }.sword(2), "short");
+    }
+
+    #[test]
+    fn without_the_usual_map_any_other_one_does() {
+        let mut data = data();
+        data.maps.remove(MAP);
+        assert_eq!(Picks::default().fit(&data).maps, ["switchback"]);
     }
 
     #[test]

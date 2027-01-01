@@ -36,7 +36,7 @@ const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 pub struct Computer {
     pub app: App,
     pads: PretendPads,
-    home: PathBuf,
+    pub home: PathBuf,
 }
 
 impl Drop for Computer {
@@ -84,7 +84,7 @@ impl Computer {
         computer
     }
 
-    fn session(&self) -> &Session {
+    pub fn session(&self) -> &Session {
         self.app.world().resource::<Session>()
     }
 
@@ -92,7 +92,7 @@ impl Computer {
         self.app.world_mut().resource_mut::<Session>()
     }
 
-    fn seats(&self) -> &Seats {
+    pub fn seats(&self) -> &Seats {
         self.app.world().resource::<Seats>()
     }
 
@@ -104,7 +104,7 @@ impl Computer {
         self.session().shown().sim().frame()
     }
 
-    fn picture(&mut self) {
+    pub fn picture(&mut self) {
         self.app.update();
     }
 
@@ -115,7 +115,7 @@ impl Computer {
     }
 
     /// Someone holds a gamepad like this from now on. Nothing pulls it out.
-    fn hold(&mut self, number: usize, pad: Option<Pad>) {
+    pub fn hold(&mut self, number: usize, pad: Option<Pad>) {
         self.pads.hold(number, pad);
         let world = self.app.world_mut();
         let mut state = SystemState::<Driver>::new(world);
@@ -128,7 +128,7 @@ impl Computer {
         self.hold(number, Some(Pad::default()));
     }
 
-    fn pull_out(&mut self, number: usize) {
+    pub fn pull_out(&mut self, number: usize) {
         self.hold(number, None);
     }
 
@@ -773,6 +773,25 @@ fn the_feel_file_counts_at_once_and_a_typo_changes_nothing() {
     assert_eq!(couch.session().game.data().hash(), first);
 }
 
+/// Somebody tidies up the data folder while others are in the menu.
+#[test]
+fn a_sword_that_is_gone_keeps_nobody_from_playing() {
+    let mut couch = Computer::new("gone");
+    (0..2).for_each(|number| couch.plug_in(number));
+    couch.pick(0, Item::PlayHere);
+    (0..2).for_each(|number| couch.tap(number, PadButton::A));
+    couch.tap(0, PadButton::Left);
+    assert_eq!(couch.seats().swords()[0], "short");
+    std::fs::remove_file(couch.home.join("data/spiders/short.toml")).unwrap();
+    couch.session_mut().folder.forget();
+    couch.wait(1.0);
+    couch.tap(0, PadButton::A);
+    couch.wait(0.5);
+    couch.tap(0, PadButton::A);
+    assert_eq!((couch.screen(), &couch.session().problem), (&Screen::Closed, &None));
+    assert_eq!(played_with(&couch).0, ["regular", "long"]);
+}
+
 /// Pictures on both computers in turn, until something has happened.
 fn until(both: &mut [Computer; 2], what: &str, done: impl Fn(&[Computer; 2]) -> bool) {
     for _ in 0..60 * 60 {
@@ -802,7 +821,7 @@ fn is_playing(computer: &Computer) -> bool {
 }
 
 /// Ann opens a match, and Bo joins it.
-fn meet_in_lobby(both: &mut [Computer; 2]) {
+pub fn meet_in_lobby(both: &mut [Computer; 2]) {
     // Other tests may run at the same time, so it takes a port that's free. It has
     // to be the same one after the match.
     let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();

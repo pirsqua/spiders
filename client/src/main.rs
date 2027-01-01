@@ -668,8 +668,9 @@ fn shortcuts(
     }
 }
 
-/// A new match for so many people, and bots in the seats after them.
-fn restart(session: &mut Session, people: usize, bots: usize) {
+/// A new match for so many people, and bots in the seats after them. Says whether there is
+/// one. If not, the old one goes on.
+fn restart(session: &mut Session, people: usize, bots: usize) -> bool {
     if session.game.by_script {
         // People get it back. The feel values may have been the script's own.
         reload_files(session);
@@ -678,14 +679,18 @@ fn restart(session: &mut Session, people: usize, bots: usize) {
     session.seed += 1;
     session.over_for = 0.0;
     let swords = &session.menu.choices.swords;
-    let config = session.picks.with_bots(people, bots, session.seed, swords);
+    // A file with somebody's sword or map may be gone since they picked it.
+    let picks = session.picks.clone().fit(session.game.data());
+    let config = picks.with_bots(people, bots, session.seed, swords);
     if let Err(error) = session.game.restart(&config) {
         session.problem = Some(error.to_string());
+        return false;
     }
     if bots > 0 {
         session.game.add_bots(people, &session.picks.bots.skill, &session.skills);
     }
     session.clear_stage();
+    true
 }
 
 /// How long a message stays that nobody has to act on, in seconds.
@@ -743,6 +748,8 @@ fn reload_files(session: &mut Session) {
     let applied =
         loaded.and_then(|data| session.game.reload(data).map_err(|error| error.to_string()));
     let applied = applied.and_then(|()| {
+        // What there is to pick from goes with the match, whatever the bots' file says.
+        session.menu.offer(Choices::new(session.game.data()));
         session.skills = session.folder.read_skills()?;
         session.game.teach_bots(&session.skills);
         session.menu.offer_skills(session.skills.names());
@@ -750,9 +757,6 @@ fn reload_files(session: &mut Session) {
     });
     // After a mistake the old values stay.
     session.problem = applied.err();
-    if session.problem.is_none() {
-        session.menu.offer(Choices::new(session.game.data()));
-    }
 }
 
 /// Reads the controls and moves the match forward.
@@ -1087,3 +1091,5 @@ fn take_pictures(
 mod evening;
 #[cfg(test)]
 mod fits;
+#[cfg(test)]
+mod monkey;

@@ -1,6 +1,7 @@
 //! We've dropped out of a match and want back in. Everybody who's still in it has to hear
 //! us and has to be heard by us. Then they let us in when the next round begins.
 
+use crate::address::Address;
 use crate::door::Knock;
 use crate::lobby::Outgoing;
 use crate::packet::{BackMessage, Begin, MatchPlan, Packet, readable};
@@ -9,7 +10,6 @@ use crate::session::Session;
 use serde::{Deserialize, Serialize};
 use sim::{GameData, trial_match};
 use std::fmt;
-use std::net::SocketAddr;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ pub struct Ticket {
     /// Which machine we were.
     pub you: usize,
     /// Where everybody was. Nothing for ourselves.
-    pub addresses: Vec<Option<SocketAddr>>,
+    pub addresses: Vec<Option<Address>>,
 }
 
 impl fmt::Display for Ticket {
@@ -150,7 +150,7 @@ impl Returning {
 
     pub(crate) fn hear(
         &mut self,
-        (from, visit, address): (usize, u64, SocketAddr),
+        (from, visit, address): (usize, u64, Address),
         message: BackMessage,
         data: &GameData,
         now: Duration,
@@ -212,7 +212,7 @@ impl Returning {
     }
 
     /// Somebody in the match is at this address, and hasn't heard us yet.
-    pub(crate) fn learn_address(&mut self, machine: usize, address: SocketAddr) {
+    pub(crate) fn learn_address(&mut self, machine: usize, address: Address) {
         if machine < self.hosts.len() && machine != self.ticket.you && !self.hears(machine) {
             self.ticket.addresses[machine] = Some(address);
         }

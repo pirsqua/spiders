@@ -2,19 +2,20 @@
 //! make sense: a packet that can't be read is dropped, and whoever uses one
 //! checks the numbers in it first.
 
+use crate::address::Address;
 use serde::{Deserialize, Serialize};
 use sim::{Input, MatchConfig, ModifierPick, PlayerSetup, Standing, WeaponPicks};
-use std::net::SocketAddr;
 
-/// Bigger packets get split up on the way, and then one lost piece loses it all.
-pub const MAX_PACKET: usize = 1200;
+/// Bigger packets get split up on the way, and then one lost piece loses it all. And through
+/// iroh, 1162 bytes is the most that gets everywhere.
+pub const MAX_PACKET: usize = 1150;
 
 /// The first bytes of every packet of ours. Anything else is somebody else's.
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
 /// that they can't talk, instead of misreading each other. Also when a rule changes that
 /// the short trial match before every match can't notice, like what grenades stick to.
-const FORMAT: u8 = 9;
+const FORMAT: u8 = 10;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;
@@ -159,6 +160,9 @@ pub struct LobbyEntry {
     pub name: String,
     /// One for everyone who plays on it.
     pub players: Vec<PlayerSetup>,
+    /// As the opener sees it, so that the guests can look for the way to each other already.
+    /// Nothing for the opener.
+    pub address: Option<Address>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,7 +204,7 @@ pub struct PlannedMachine {
     pub players: usize,
     /// As the opener sees it. Nothing for the opener itself: everyone else
     /// already knows how to reach that one.
-    pub address: Option<SocketAddr>,
+    pub address: Option<Address>,
 }
 
 /// What has to be the same on every machine, and who has been heard so far.
@@ -258,7 +262,7 @@ pub enum MatchMessage {
     Knocking {
         machine: usize,
         visit: u64,
-        address: SocketAddr,
+        address: Address,
     },
     Drift(Drift),
 }
@@ -337,4 +341,61 @@ impl Packet {
 pub fn readable(name: &str) -> String {
     let name: String = name.chars().filter(|c| !c.is_control()).take(NAME_LENGTH).collect();
     if name.trim().is_empty() { "Somebody".into() } else { name.trim().into() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::address::Key;
+    use sim::{Level, Look, Often, WeaponKind};
+
+    /// With everything in there that a menu can put in, and a bit more.
+    #[test]
+    fn the_biggest_packets_still_fit() {
+        let (name, address) = ("\u{1f577}".repeat(NAME_LENGTH), Some(Address::Key(Key([9; 32]))));
+        let long = || "a name of 16 ltr".to_string();
+        let look = Look { color: long(), head: long() };
+        let player = PlayerSetup { spider: long(), look };
+        let machine = LobbyEntry { name: name.clone(), players: vec![player.clone()], address };
+        let maps = vec![long(); 6];
+        let modifiers = vec![ModifierPick { modifier: long(), level: Level::Strong }; 8];
+        let weapons = WeaponPicks { often: Often::default(), off: WeaponKind::ALL.to_vec() };
+        let most = u64::MAX;
+        let lobby = Lobby {
+            machines: vec![machine; 4],
+            maps: maps.clone(),
+            modifiers: modifiers.clone(),
+            wins_needed: Some(u32::MAX),
+            weapons: weapons.clone(),
+            you: 3,
+        };
+        let mut config = MatchConfig::new("", vec![player; 4], most);
+        (config.maps, config.modifiers, config.weapons) = (maps, modifiers, weapons);
+        config.wins_needed = Some(u32::MAX);
+        let machine = PlannedMachine { name, players: 1, address };
+        let plan = MatchPlan { match_id: most, config, machines: vec![machine; 4], you: 3 };
+        let answer = BackMessage::Answer { plan: plan.clone(), here: vec![true; 4] };
+        let input = Input { move_x: -1, move_y: -1, aim: 65535, web: 65535, buttons: 65535 };
+        let play = Play {
+            first: u32::MAX,
+            frames: vec![vec![input; 4]; crate::session::fitting(4)],
+            wants: u32::MAX,
+            now_at: u32::MAX,
+            sent: u32::MAX,
+            echo: Some((u32::MAX, u32::MAX)),
+            hashes: vec![(u32::MAX, most); 3],
+            missing: vec![(3, u32::MAX); 3],
+        };
+        let play = MatchMessage::Play(play);
+        let packets = [
+            Packet::Lobby(LobbyMessage::Welcome { visit: most, lobby, change: u32::MAX }),
+            Packet::Lobby(LobbyMessage::Start { visit: most, plan }),
+            Packet::Back { match_id: most, from: 3, visit: most, message: answer },
+            Packet::Match { match_id: most, leg: u32::MAX, message: play },
+        ];
+        for packet in packets {
+            let bytes = packet.to_bytes();
+            assert!(bytes.len() <= MAX_PACKET, "{} bytes: {packet:?}", bytes.len());
+        }
+    }
 }

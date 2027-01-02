@@ -2,10 +2,10 @@
 //! play with. That shows whether all of them can reach each other, and whether
 //! they'd all play the same game.
 
+use crate::address::Address;
 use crate::lobby::Outgoing;
 use crate::packet::{Check, Difference, MatchPlan, Packet, Problem};
 use sim::{GameData, SetupError};
-use std::net::SocketAddr;
 use std::time::Duration;
 
 const REPEAT: Duration = Duration::from_millis(100);
@@ -13,7 +13,7 @@ const REPEAT: Duration = Duration::from_millis(100);
 pub struct Checking {
     pub plan: MatchPlan,
     /// Where each machine is. Nothing for ourselves.
-    pub addresses: Vec<Option<SocketAddr>>,
+    pub addresses: Vec<Option<Address>>,
     mine: Check,
     /// Who has heard whom, as each machine reports it.
     heard: Vec<Option<Vec<bool>>>,
@@ -30,7 +30,7 @@ impl Checking {
     /// that's us. Then `starts` tells the others.
     pub fn new(
         plan: MatchPlan,
-        opener: Option<SocketAddr>,
+        opener: Option<Address>,
         starts: Outgoing,
         build: &str,
         data: &GameData,
@@ -57,7 +57,7 @@ impl Checking {
     }
 
     /// Takes in what another machine would play with. An error ends it for everyone.
-    pub fn hear(&mut self, from: SocketAddr, sender: usize, check: Check) -> Result<(), Problem> {
+    pub fn hear(&mut self, from: Address, sender: usize, check: Check) -> Result<(), Problem> {
         let machines = self.plan.machines.len();
         if sender >= machines || sender == self.plan.you || check.heard.len() != machines {
             return Ok(());
@@ -107,7 +107,7 @@ impl Checking {
         }
         if self.last_sent.is_none_or(|sent| now.saturating_sub(sent) >= REPEAT) {
             self.last_sent = Some(now);
-            let unheard = |to: &SocketAddr| {
+            let unheard = |to: &Address| {
                 let i = self.addresses.iter().position(|address| *address == Some(*to));
                 i.is_some_and(|i| !self.mine.heard[i])
             };

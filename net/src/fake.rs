@@ -3,8 +3,8 @@
 //! a bad connection in a moment and repeat it exactly.
 
 use crate::Transport;
+use crate::address::Address;
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -30,16 +30,16 @@ pub struct FakeNetwork {
 
 /// Packets by arrival time. The number keeps those apart that arrive at the
 /// same moment. Each comes with its sender.
-type Queue = BTreeMap<(Duration, u64), (SocketAddr, Vec<u8>)>;
+type Queue = BTreeMap<(Duration, u64), (Address, Vec<u8>)>;
 
 struct Shared {
     now: Duration,
     random: u64,
     conditions: Conditions,
     /// From and to, for packets that never arrive.
-    blocked: BTreeSet<(SocketAddr, SocketAddr)>,
+    blocked: BTreeSet<(Address, Address)>,
     /// What's on its way to each address.
-    on_the_way: BTreeMap<SocketAddr, Queue>,
+    on_the_way: BTreeMap<Address, Queue>,
     packets: u64,
     bytes: u64,
 }
@@ -59,7 +59,7 @@ impl FakeNetwork {
     }
 
     /// Whatever was on its way to somebody who had this address before is lost.
-    pub fn connect(&self, address: SocketAddr) -> FakeTransport {
+    pub fn connect(&self, address: Address) -> FakeTransport {
         self.lock().on_the_way.remove(&address);
         FakeTransport { address, network: self.clone() }
     }
@@ -73,11 +73,11 @@ impl FakeNetwork {
     }
 
     /// Nothing gets from one address to the other anymore. The way back still works.
-    pub fn block(&self, from: SocketAddr, to: SocketAddr) {
+    pub fn block(&self, from: Address, to: Address) {
         self.lock().blocked.insert((from, to));
     }
 
-    pub fn unblock(&self, from: SocketAddr, to: SocketAddr) {
+    pub fn unblock(&self, from: Address, to: Address) {
         self.lock().blocked.remove(&(from, to));
     }
 
@@ -101,7 +101,7 @@ impl Shared {
         (self.random >> 11) as f64 / (1u64 << 53) as f64
     }
 
-    fn send(&mut self, from: SocketAddr, to: SocketAddr, bytes: &[u8]) {
+    fn send(&mut self, from: Address, to: Address, bytes: &[u8]) {
         self.packets += 1;
         self.bytes += bytes.len() as u64;
         let Conditions { delay, jitter, loss, repeats } = self.conditions;
@@ -117,7 +117,7 @@ impl Shared {
         }
     }
 
-    fn receive(&mut self, at: SocketAddr) -> Option<(SocketAddr, Vec<u8>)> {
+    fn receive(&mut self, at: Address) -> Option<(Address, Vec<u8>)> {
         let queue = self.on_the_way.get_mut(&at)?;
         let next = queue.first_entry()?;
         (next.key().0 <= self.now).then(|| next.remove())
@@ -126,16 +126,16 @@ impl Shared {
 
 /// One machine's connection to a [`FakeNetwork`].
 pub struct FakeTransport {
-    address: SocketAddr,
+    address: Address,
     network: FakeNetwork,
 }
 
 impl Transport for FakeTransport {
-    fn send(&mut self, to: SocketAddr, bytes: &[u8]) {
+    fn send(&mut self, to: Address, bytes: &[u8]) {
         self.network.lock().send(self.address, to, bytes);
     }
 
-    fn receive(&mut self) -> Option<(SocketAddr, Vec<u8>)> {
+    fn receive(&mut self) -> Option<(Address, Vec<u8>)> {
         self.network.lock().receive(self.address)
     }
 }

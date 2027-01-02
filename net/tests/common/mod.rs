@@ -8,7 +8,9 @@ pub mod sim_tests;
 pub mod together;
 
 pub use net::Conditions;
-use net::{Arrival, Departure, EndReason, FakeNetwork, Me, OnlineGame, Session, Settings};
+use net::{
+    Address, Arrival, Departure, EndReason, FakeNetwork, Key, Me, OnlineGame, Session, Settings,
+};
 use net::{Stage, Table, Ticket, Transport};
 use sim::{
     About, Buttons, Event, EventKind, GameData, Input, Mode, Origin, PlayerSetup, Recorder, Replay,
@@ -18,7 +20,6 @@ use sim_tests::Bot;
 use sound::director::{Director, Ears};
 use sound::mixer::{Order, Play};
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
 use std::time::Duration;
 
 /// How finely time is cut. Every machine draws its pictures at its own pace.
@@ -60,8 +61,12 @@ pub fn data() -> GameData {
     GameData::from_files(&files).unwrap()
 }
 
-pub fn address(machine: usize) -> SocketAddr {
-    SocketAddr::from(([10, 0, 0, machine as u8 + 1], 7777))
+/// Every second machine is found by a key. That makes no difference to anybody.
+pub fn address(machine: usize) -> Address {
+    match machine % 2 {
+        0 => Address::Ip(([10, 0, 0, machine as u8 + 1], 7777).into()),
+        _ => Address::Key(Key([machine as u8; 32])),
+    }
 }
 
 pub fn me(name: &str, players: usize) -> Me {
@@ -308,7 +313,7 @@ impl Party {
 
     /// Somebody closes their game without a word, and opens it again at this address to get
     /// back into the match.
-    pub fn restart(&mut self, machine: usize, address: SocketAddr, build: &str, data: GameData) {
+    pub fn restart(&mut self, machine: usize, address: Address, build: &str, data: GameData) {
         let ticket = self.machines[machine].game.ticket().expect("there's a match to go back to");
         // The way from the file.
         let ticket: Ticket = ticket.to_string().parse().unwrap();

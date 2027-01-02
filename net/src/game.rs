@@ -1,6 +1,7 @@
 //! An online game from the lobby to the end, for a program that draws pictures:
 //! call [`OnlineGame::update`] once per picture. It never waits for anything.
 
+use crate::address::Address;
 use crate::check::Checking;
 use crate::door::{Door, Knock};
 use crate::lobby::{JoinedLobby, Me, Next, OpenLobby, Outgoing, Table};
@@ -12,10 +13,10 @@ use crate::reason::EndReason;
 use crate::returning::{self, Returning, Ticket};
 use crate::session::{Session, Update};
 use crate::settings::Settings;
+use crate::transport::{Route, Signal};
 use crate::{MatchMessage, Transport};
 use sim::{EventKind, GameData, Input, ModifierPick, PlayerSetup, WeaponPicks};
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::net::SocketAddr;
 use std::time::Duration;
 
 /// A flood of packets must not stop the picture.
@@ -46,7 +47,7 @@ enum State {
 struct Playing {
     session: Session,
     match_id: u64,
-    addresses: Vec<Option<SocketAddr>>,
+    addresses: Vec<Option<Address>>,
     you: usize,
     door: Door,
     /// The numbers of the visits of those we've let in, for the packets that tell them.
@@ -91,7 +92,7 @@ impl OnlineGame {
         transport: Box<dyn Transport>,
         data: GameData,
         me: Me,
-        opener: SocketAddr,
+        opener: Address,
         settings: Settings,
     ) -> Self {
         let me = Me { name: readable(&me.name), ..me };
@@ -133,6 +134,10 @@ impl OnlineGame {
         }
         let update = self.move_on(elapsed, inputs, &mut out);
         self.send(out);
+        if let State::Joined(lobby) = &self.state {
+            // Everybody has to reach everybody, and the match may begin any moment.
+            lobby.other_guests().for_each(|guest| self.transport.prepare(guest));
+        }
         update
     }
 
@@ -142,7 +147,7 @@ impl OnlineGame {
         }
     }
 
-    fn hear(&mut self, from: SocketAddr, packet: Packet, out: &mut Outgoing) {
+    fn hear(&mut self, from: Address, packet: Packet, out: &mut Outgoing) {
         let now = self.now;
         match (&mut self.state, packet) {
             (State::Open(lobby), Packet::Lobby(message)) => lobby.hear(from, message, now, out),
@@ -191,7 +196,7 @@ impl OnlineGame {
 
     /// Someone has a version of the game with other packets. Tell them, since
     /// all they can read from us is the same.
-    fn hear_other_version(&mut self, from: SocketAddr, out: &mut Outgoing) {
+    fn hear_other_version(&mut self, from: Address, out: &mut Outgoing) {
         match &self.state {
             State::Open(_) => {
                 let refused = LobbyMessage::Refused { visit: 0, why: Refusal::OtherFormat };
@@ -212,15 +217,21 @@ impl OnlineGame {
         }
     }
 
-    fn go_to(&mut self, next: Next, opener: SocketAddr) {
+    fn go_to(&mut self, next: Next, opener: Address) {
         match next {
             Next::Wait => {}
+            Next::End(EndReason::NoAnswer(address)) => {
+                self.state = State::Ended(match (address, self.transport.route(address)) {
+                    (Address::Key(_), Route::None(why)) => EndReason::CodeLeadsNowhere(why),
+                    _ => EndReason::NoAnswer(address),
+                });
+            }
             Next::End(reason) => self.state = State::Ended(reason),
             Next::Start(plan) => self.check(plan, Some(opener), Outgoing::new()),
         }
     }
 
-    fn check(&mut self, plan: MatchPlan, opener: Option<SocketAddr>, starts: Outgoing) {
+    fn check(&mut self, plan: MatchPlan, opener: Option<Address>, starts: Outgoing) {
         let limit = self.settings.check_limit;
         let checking =
             Checking::new(plan, opener, starts, &self.build, &self.data, self.now, limit);
@@ -288,12 +299,7 @@ impl OnlineGame {
     }
 
     /// From the first frame, or from where somebody lets us in again.
-    fn play(
-        &mut self,
-        plan: &MatchPlan,
-        addresses: Vec<Option<SocketAddr>>,
-        begin: Option<&Begin>,
-    ) {
+    fn play(&mut self, plan: &MatchPlan, addresses: Vec<Option<Address>>, begin: Option<&Begin>) {
         let (settings, build, data) = (self.settings.clone(), &self.build, &self.data);
         let session = match begin {
             None => Session::new(plan, data, build, settings, self.now),
@@ -424,6 +430,36 @@ impl OnlineGame {
         }
     }
 
+    /// How packets get to another machine, in the lobby and in the match. Nothing for
+    /// ourselves.
+    pub fn route(&self, machine: usize) -> Option<Route> {
+        let address = match &self.state {
+            State::Open(lobby) => lobby.address_of(machine),
+            State::Joined(lobby) => lobby.address_of(machine),
+            State::Checking(checking) => *checking.addresses.get(machine)?,
+            State::Playing(playing) => *playing.addresses.get(machine)?,
+            State::Returning(returning) => *returning.ticket().addresses.get(machine)?,
+            State::Ended(_) => None,
+        };
+        address.map(|address| self.transport.route(address))
+    }
+
+    /// Whether others can find us.
+    pub fn signal(&self) -> Signal {
+        self.transport.signal()
+    }
+
+    /// For another lobby with the same people, who are still connected through this.
+    pub fn into_transport(self) -> Box<dyn Transport> {
+        self.transport
+    }
+
+    /// Waits until everything that was said is on its way. Only for the moment before the
+    /// program ends.
+    pub fn finish(&mut self) {
+        self.transport.finish();
+    }
+
     /// The match, also after it has ended, so that there's still something to draw.
     pub fn session(&self) -> Option<&Session> {
         match &self.state {
@@ -444,7 +480,7 @@ impl OnlineGame {
 }
 
 impl Playing {
-    fn hear(&mut self, from: SocketAddr, packet: Packet, now: Duration, out: &mut Outgoing) {
+    fn hear(&mut self, from: Address, packet: Packet, now: Duration, out: &mut Outgoing) {
         let packet = match packet {
             Packet::Back { match_id, from: who, visit, message } if match_id == self.match_id => {
                 return self.hear_knock((who, visit, from), message, now, out);
@@ -506,7 +542,7 @@ impl Playing {
     /// Somebody wants back into this match.
     fn hear_knock(
         &mut self,
-        (who, visit, address): (usize, u64, SocketAddr),
+        (who, visit, address): (usize, u64, Address),
         message: BackMessage,
         now: Duration,
         out: &mut Outgoing,
@@ -602,7 +638,7 @@ impl Playing {
 
 /// Somebody wants back into a match that we aren't in anymore.
 fn answer_that_its_over(
-    to: SocketAddr,
+    to: Address,
     (match_id, who, visit): (u64, usize, u64),
     message: &BackMessage,
     out: &mut Outgoing,
@@ -616,7 +652,7 @@ fn answer_that_its_over(
 
 fn hear_while_checking(
     checking: &mut Checking,
-    from: SocketAddr,
+    from: Address,
     packet: Packet,
 ) -> Result<(), Problem> {
     let ours = checking.plan.match_id;

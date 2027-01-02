@@ -167,7 +167,8 @@ impl Online {
             settings.lobby_limit = settings.lobby_limit.max(WAIT_FOR_OPENER);
         }
         let data = self.data.clone();
-        self.game = Some(OnlineGame::join(Box::new(transport), data, self.me(), opener, settings));
+        self.game =
+            Some(OnlineGame::join(Box::new(transport), data, self.me(), opener.into(), settings));
     }
 
     /// Whoever has opened the match takes the same port as before, if it's free. The others
@@ -380,6 +381,7 @@ impl Online {
                 EndReason::NobodyThere
                 | EndReason::Refused(_)
                 | EndReason::NoAnswer(_)
+                | EndReason::CodeLeadsNowhere(_)
                 | EndReason::Closed
                 | EndReason::NotStarted { .. },
             ) => return,
@@ -441,7 +443,9 @@ impl Online {
                 let all: Vec<_> = others.iter().map(|it| what_happened(it) + ".").collect();
                 format!("{}\n{reason}", all.join(" "))
             }
-            EndReason::NoAnswer(_) if self.plan.again => EndReason::Closed.to_string(),
+            EndReason::NoAnswer(_) | EndReason::CodeLeadsNowhere(_) if self.plan.again => {
+                EndReason::Closed.to_string()
+            }
             EndReason::Refused(Refusal::Data { .. })
             | EndReason::NotStarted {
                 problem: Problem::Different { what: Difference::Data, .. },

@@ -6,8 +6,7 @@ mod common;
 use common::sim_tests::Bot;
 use common::{BUILD, GOOD, Party, address, data, me, ms};
 use net::packet::{LobbyMessage, MAX_PACKET, Packet};
-use net::{FakeTransport, OnlineGame, Settings, Stage, Transport};
-use std::net::SocketAddr;
+use net::{Address, FakeTransport, OnlineGame, Settings, Stage, Transport};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,12 +17,12 @@ struct Listening {
 }
 
 impl Transport for Listening {
-    fn send(&mut self, to: SocketAddr, bytes: &[u8]) {
+    fn send(&mut self, to: Address, bytes: &[u8]) {
         self.heard.lock().unwrap().push(bytes.to_vec());
         self.inner.send(to, bytes);
     }
 
-    fn receive(&mut self) -> Option<(SocketAddr, Vec<u8>)> {
+    fn receive(&mut self) -> Option<(Address, Vec<u8>)> {
         self.inner.receive()
     }
 }

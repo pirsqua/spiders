@@ -2,12 +2,12 @@
 //! seats, the others only type that player's address. Once the match starts,
 //! nobody is special anymore.
 
+use crate::address::Address;
 use crate::packet::{
     Lobby, LobbyEntry, LobbyMessage, MatchPlan, Packet, PlannedMachine, Refusal, readable,
 };
 use crate::reason::EndReason;
 use sim::{Look, MatchConfig, Mode, ModifierPick, PlayerSetup, WeaponPicks};
-use std::net::SocketAddr;
 use std::time::Duration;
 
 /// How often everything in the lobby is said again.
@@ -18,7 +18,7 @@ const REPEAT: Duration = Duration::from_millis(200);
 const NAME_LENGTH: usize = 40;
 
 /// Packets to send, and where to.
-pub type Outgoing = Vec<(SocketAddr, Packet)>;
+pub type Outgoing = Vec<(Address, Packet)>;
 
 /// Who plays on this machine, and with what.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub struct Table {
 }
 
 struct Guest {
-    address: SocketAddr,
+    address: Address,
     visit: u64,
     name: String,
     players: Vec<PlayerSetup>,
@@ -118,7 +118,7 @@ impl OpenLobby {
 
     pub fn hear(
         &mut self,
-        from: SocketAddr,
+        from: Address,
         message: LobbyMessage,
         now: Duration,
         out: &mut Outgoing,
@@ -202,11 +202,21 @@ impl OpenLobby {
 
     /// `you` is the machine that it's for. The first one is ours.
     pub fn lobby(&self, you: usize) -> Lobby {
-        let me = LobbyEntry { name: self.me.name.clone(), players: self.me.players.clone() };
-        let guest = |it: &Guest| LobbyEntry { name: it.name.clone(), players: it.players.clone() };
+        let entry = |name: &String, players: &Vec<PlayerSetup>, address| LobbyEntry {
+            name: name.clone(),
+            players: players.clone(),
+            address,
+        };
+        let me = entry(&self.me.name, &self.me.players, None);
+        let guest = |it: &Guest| entry(&it.name, &it.players, Some(it.address));
         let machines = std::iter::once(me).chain(self.guests.iter().map(guest)).collect();
         let Table { maps, modifiers, wins_needed, weapons, .. } = self.table.clone();
         Lobby { machines, maps, modifiers, wins_needed, weapons, you }
+    }
+
+    /// Nothing for ourselves.
+    pub fn address_of(&self, machine: usize) -> Option<Address> {
+        Some(self.guests.get(machine.checked_sub(1)?)?.address)
     }
 
     /// Hands out the seats. The answer is the plan from our own point of view,
@@ -257,7 +267,7 @@ impl OpenLobby {
 pub struct JoinedLobby {
     me: Me,
     data: u64,
-    pub opener: SocketAddr,
+    pub opener: Address,
     visit: u64,
     /// How often our own players have changed something.
     change: u32,
@@ -276,7 +286,7 @@ pub enum Next {
 }
 
 impl JoinedLobby {
-    pub fn new(me: Me, data: u64, opener: SocketAddr, visit: u64, limit: Duration) -> Self {
+    pub fn new(me: Me, data: u64, opener: Address, visit: u64, limit: Duration) -> Self {
         let (lobby, last_heard, last_sent) = (None, Duration::ZERO, None);
         JoinedLobby { me, data, opener, visit, change: 0, lobby, limit, last_heard, last_sent }
     }
@@ -291,7 +301,7 @@ impl JoinedLobby {
         }
     }
 
-    pub fn hear(&mut self, from: SocketAddr, message: LobbyMessage, now: Duration) -> Next {
+    pub fn hear(&mut self, from: Address, message: LobbyMessage, now: Duration) -> Next {
         if from != self.opener {
             return Next::Wait;
         }
@@ -364,6 +374,20 @@ impl JoinedLobby {
             machine.players.clone_from(&self.me.players);
         }
         lobby
+    }
+
+    /// Nothing for ourselves. The opener is where we look for them, even before they answer.
+    pub fn address_of(&self, machine: usize) -> Option<Address> {
+        if machine == 0 {
+            return Some(self.opener);
+        }
+        let (lobby, _) = self.lobby.as_ref()?;
+        lobby.machines.get(machine).filter(|_| machine != lobby.you)?.address
+    }
+
+    pub fn other_guests(&self) -> impl Iterator<Item = Address> {
+        let machines = self.lobby.as_ref().map_or(0, |(lobby, _)| lobby.machines.len());
+        (1..machines).filter_map(|machine| self.address_of(machine))
     }
 
     pub fn leave(&self, out: &mut Outgoing) {

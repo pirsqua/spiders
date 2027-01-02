@@ -4,11 +4,10 @@ mod common;
 
 use common::{BAD, GOOD, Party, address, data, holding, me, me_with, ms, sim_tests, sword_data};
 use net::packet::{LobbyMessage, MatchPlan, Packet};
-use net::{Conditions, FakeTransport, Me, OnlineGame, Settings, Stage, Transport};
+use net::{Address, Conditions, FakeTransport, Me, OnlineGame, Settings, Stage, Transport};
 use sim::{
     GameData, Input, Level, Look, ModifierPick, Often, PlayerSetup, WeaponKind, WeaponPicks,
 };
-use std::net::SocketAddr;
 use std::time::Duration;
 
 /// A lobby with someone who opened it, for up to four players.
@@ -373,13 +372,13 @@ struct Tampering {
 }
 
 impl Transport for Tampering {
-    fn send(&mut self, to: SocketAddr, bytes: &[u8]) {
+    fn send(&mut self, to: Address, bytes: &[u8]) {
         let mut packet = Packet::from_bytes(bytes).unwrap();
         (self.change)(&mut packet);
         self.inner.send(to, &packet.to_bytes());
     }
 
-    fn receive(&mut self) -> Option<(SocketAddr, Vec<u8>)> {
+    fn receive(&mut self) -> Option<(Address, Vec<u8>)> {
         self.inner.receive()
     }
 }

@@ -1,16 +1,19 @@
 //! Why an online game is over, in words for the person at the screen.
 
+use crate::address::Address;
 use crate::packet::{Difference, Problem, Refusal};
 use crate::report::DriftReport;
+use crate::transport::Trouble;
 use std::fmt;
-use std::net::SocketAddr;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EndReason {
     /// The player here left.
     YouLeft,
     /// Nobody answered at the typed address.
-    NoAnswer(SocketAddr),
+    NoAnswer(Address),
+    /// There's no way to whoever has opened a match with the code.
+    CodeLeadsNowhere(Trouble),
     Refused(Refusal),
     /// The one who opened the match went away before it started.
     Closed,
@@ -40,10 +43,14 @@ impl fmt::Display for EndReason {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             EndReason::YouLeft => write!(f, "You left the match."),
-            EndReason::NoAnswer(address) => write!(
+            EndReason::NoAnswer(Address::Ip(address)) => write!(
                 f,
                 "Nobody answers at {address}. Is the match open, and is the address right?"
             ),
+            EndReason::NoAnswer(Address::Key(_)) => {
+                write!(f, "Whoever has that code has no open match right now.")
+            }
+            EndReason::CodeLeadsNowhere(trouble) => write_trouble(f, *trouble),
             EndReason::Refused(why) => write_refusal(f, why),
             EndReason::Closed => write!(f, "The player who opened the match is gone."),
             EndReason::NotStarted { problem, machines, you } => {
@@ -60,6 +67,21 @@ impl fmt::Display for EndReason {
             EndReason::Bug(what) => write!(f, "The match stopped because of a bug: {what}"),
         }
     }
+}
+
+fn write_trouble(f: &mut fmt::Formatter, trouble: Trouble) -> fmt::Result {
+    f.write_str(match trouble {
+        Trouble::Offline => {
+            "This computer doesn't get through to the internet, and a code needs that. Friends in \
+             the same network can type the address instead."
+        }
+        Trouble::Unknown => {
+            "Nobody has a match open with that code. Is every letter right, and is the match open?"
+        }
+        Trouble::Silent | Trouble::Looking => {
+            "Nobody answers to that code anymore. Is the match still open?"
+        }
+    })
 }
 
 fn write_refusal(f: &mut fmt::Formatter, why: &Refusal) -> fmt::Result {
@@ -110,8 +132,8 @@ fn write_problem(
             let pairs = pairs.collect::<Vec<_>>().join(", ");
             write!(
                 f,
-                "no connection between {pairs}. During a match, every machine has to reach every \
-                 other one directly. A private network app like Tailscale on all of them helps."
+                "no connection between {pairs}. Everybody has to reach everybody. With the code \
+                 that works from anywhere, and with an address mostly in one network."
             )
         }
         Problem::Left { machine } => write!(f, "{} left.", name(*machine)),

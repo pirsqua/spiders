@@ -1467,6 +1467,7 @@ mod tests {
         let machine = |(i, name): (usize, &&str)| LobbyEntry {
             name: format!("{name} {i}"),
             players: vec![long.clone()],
+            address: None,
         };
         let machines = NAMES.iter().enumerate().map(machine).collect();
         let modifiers = all_strong();

@@ -2,10 +2,10 @@
 //! back in. This finds out whether they have the same game, and whether we and they can
 //! hear each other. What happens then is up to `session/comeback.rs`.
 
+use crate::address::Address;
 use crate::packet::{BackMessage, MatchPlan, Refusal};
 use crate::session::Session;
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
 use std::time::Duration;
 
 /// They knock ten times a second. After this long without one, they're gone again.
@@ -14,7 +14,7 @@ const FRESH: Duration = Duration::from_secs(1);
 struct Visitor {
     /// A random number for this try. It tells late packets from an earlier one apart.
     visit: u64,
-    address: SocketAddr,
+    address: Address,
     last_heard: Duration,
     /// Our answers reach them, and they have the same rules.
     is_ready: bool,
@@ -50,10 +50,10 @@ impl Door {
     /// Somebody knocks. Returns what to answer, if they can come in at all.
     pub fn hear(
         &mut self,
-        (from, visit, address): (usize, u64, SocketAddr),
+        (from, visit, address): (usize, u64, Address),
         knock: Knock,
         session: &mut Session,
-        addresses: &[Option<SocketAddr>],
+        addresses: &[Option<Address>],
         now: Duration,
     ) -> Option<BackMessage> {
         if from == self.plan.you || from >= self.plan.machines.len() {
@@ -86,12 +86,7 @@ impl Door {
         Some(self.answer(from, session, addresses))
     }
 
-    fn answer(
-        &self,
-        to: usize,
-        session: &Session,
-        addresses: &[Option<SocketAddr>],
-    ) -> BackMessage {
+    fn answer(&self, to: usize, session: &Session, addresses: &[Option<Address>]) -> BackMessage {
         let mut plan = self.plan.clone();
         plan.you = to;
         for (machine, planned) in plan.machines.iter_mut().enumerate() {
@@ -107,7 +102,7 @@ impl Door {
         &mut self,
         (machine, visit): (usize, u64),
         session: &Session,
-        addresses: &[Option<SocketAddr>],
+        addresses: &[Option<Address>],
         now: Duration,
     ) -> Option<BackMessage> {
         self.forget_if_it_failed((machine, visit), session);
@@ -140,14 +135,14 @@ impl Door {
     }
 
     /// Everyone at the door right now, with the number of their visit and where they are.
-    pub fn visitors(&self, now: Duration) -> Vec<(usize, u64, SocketAddr)> {
+    pub fn visitors(&self, now: Duration) -> Vec<(usize, u64, Address)> {
         let fresh = self.visitors.iter().filter(|(machine, _)| self.is_fresh(**machine, now));
         fresh.map(|(machine, visitor)| (*machine, visitor.visit, visitor.address)).collect()
     }
 
     /// They're in the match now. Returns the number of their visit and where they are.
     /// Nothing if only the others have heard them so far.
-    pub fn let_in(&mut self, machine: usize) -> Option<(u64, SocketAddr)> {
+    pub fn let_in(&mut self, machine: usize) -> Option<(u64, Address)> {
         let visitor = self.visitors.remove(&machine)?;
         self.let_in.push(visitor.visit);
         Some((visitor.visit, visitor.address))

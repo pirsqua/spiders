@@ -4,7 +4,7 @@ A physics brawler for 1 to 4 players: spiders that swing on webs, crawl on any s
 
 This is a project for three friends, on PC and Steam Deck. The goal of the first six milestones is versus with one spider type, one blade and one map that feel good and stay in sync online. More modes and content come after that.
 
-Status: milestones 1, 2 and 2b are done. The rest of the movement (2c) is built and tuned toward measured footage (section 5), and waits for the owner to try it. Online play (3) is built, from the lobby to the end of a match, and waits for the first match between two homes. Replays (4) and the harness (5) are built. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
+Status: milestones 1, 2 and 2b are done. The rest of the movement (2c) is built and tuned toward measured footage (section 5), and waits for the owner to try it. Online play (3) is built, with codes that lead into other homes, and waits for the first match between two of them. Replays (4) and the harness (5) are built. Numbers marked "measured" come from throwaway tests run on 26 December 2026, unless a line says otherwise.
 
 ## 1. Decisions
 
@@ -33,7 +33,7 @@ The rest of this document already follows each of these six.
 | What are "mods"? | Match modifiers like SpiderHeck's, added by the owner as data files. Players don't write their own. Section 6 is built on this. |
 | Maps | Easy to add, but very low priority. One file per map is enough for now, with no editor. |
 | When can we feel the swing? | A rough playable client comes right after milestone 2, before netplay. Whether swinging is fun is the biggest risk, and it's cheaper to change early. |
-| How do three friends connect? | Typed addresses first, over the same network or a free private-network app such as Tailscale. Room codes come later through matchbox, which needs a small server. |
+| How do three friends connect? | With a code, from three homes, with no other app and nothing to set up in a router (1 January 2027). The library iroh finds the way, so there's no server of ours. Typed addresses still work, for one network without internet. Section 7 says how. |
 | Branches | Everything goes straight to `main` until there's a big change to a big project. |
 | Public or private repo? | Public since 27 December 2026. Test minutes are free for public repos, so Windows, Linux and Mac are all checked on every push. If it's ever private again, the workflow notices by itself and leaves the Mac out, because its minutes are limited then. |
 
@@ -63,7 +63,7 @@ The client also uses the harness, but only for the commands that a script can gi
 | Crate | Owns | Must not use |
 |---|---|---|
 | `sim` | Physics, spiders, weapons, rules, random numbers, state hash, data types, replay format | Bevy, GGRS, files, clock, threads, `std` |
-| `net` | Rollback session, transports, lobby, and tests on bad connections | Bevy, game rules, files, the clock |
+| `net` | Rollback session, transports, lobby, and tests on bad connections | Bevy, game rules, files, the clock (except in `iroh.rs`) |
 | `harness` | Checking and recording replays, bots, commands for scripts, plain pictures | Bevy, game rules, any network |
 | `sound` | Making every sound, deciding which one plays when, mixing them | Bevy, loudspeakers, any decision that affects the match |
 | `client` | Window, drawing, the loudspeaker, gamepads, watching the feel file | Any decision that affects the match |
@@ -82,6 +82,7 @@ Pinned exactly in `Cargo.toml` and `Cargo.lock`. Read on 26 December 2026.
 | rapier2d | 0.36.1 | With `enhanced-determinism` and `serde-serialize`. Never `simd8`. |
 | ggrs | 0.13.0 | Same version as the netspike test. |
 | bevy | 0.20.1 | Client only. Needs Rust 1.97.1 or newer. |
+| iroh | 1.7.0 | `net` only, for codes. Read on 1 January 2027. Its makers keep their public relays working for the latest version, and may drop old ones, so this one needs a look now and then. |
 | serde_json | 1.0.157 | Harness only, for commands and answers. |
 
 A version bump of Rust or Rapier is its own change, never mixed with other work, because it can change every match and retire old replays.
@@ -498,11 +499,11 @@ Every machine runs the full game. Each sends only its own inputs to the others. 
 
 Nobody is the host during play, so nobody has a better connection than the rest.
 
-The crate `net` does all of this, and the client uses it (section 10). Three copies of the game on one computer have played whole matches with the same hashes. **Nobody has played between two homes yet.**
+The crate `net` does all of this, and the client uses it (section 10). Three copies of the game on one computer have played whole matches with the same hashes, and so have bots in four pretend homes with routers between them. **Nobody has played between two real homes yet.**
 
 ### Starting a match
 
-One player opens the match, the others type only that player's address. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the maps, how many rounds win, the weapons, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one directly.
+One player opens the match, the others type only the code or the address that it has. Several players on one machine count as one, so a couch and friends online go together. The opener hands out the seats, the seed, the mode, the maps, how many rounds win, the weapons, the modifiers, the spiders and everyone's address. From then on every machine talks to every other one, and nobody passes anything on. The guests learn each other's address in the lobby already, and look for the way while everybody is still choosing a sword.
 
 Until the start, everybody can still pick another sword, color or head, and the opener another map or all of them, other weapons, other modifiers and another number of rounds. A guest says five times a second what they have, and at once when it changes, and the opener sends everyone the whole picture just as often. Both are numbered, because packets overtake each other and an old pick must not come back. The start signal holds what the opener knew at that moment. Whatever arrives later changes nothing, on no machine.
 
@@ -596,24 +597,60 @@ That's in the second before the fight, when nobody can move yet. `net/tests/chao
 
 ### Connecting
 
-The transport is a small interface. Two versions exist, a third is planned:
+The transport is a small interface: send, receive, and how packets get to somebody at the moment. There are three:
 
-1. A pretend network with delay, jitter, loss, repeated and overtaking packets, for tests. Its clock only moves when a test says so.
-2. Plain UDP to typed addresses, also tested between separate programs.
-3. Room codes through matchbox, later.
+1. **A pretend network** with delay, jitter, loss, repeated and overtaking packets, for tests. Its clock only moves when a test says so.
+2. **Plain UDP** to typed addresses, also tested between separate programs.
+3. **The way into other homes**, for codes, through the library iroh (`net/src/iroh.rs`).
+
+Whoever opens a match listens on the second and the third at once (`Ways`), and everybody who joins uses one of them. Everybody has to reach everybody, so in one match they should all take the same one.
+
+**Why it takes a library.** A router throws away every packet that nobody behind it has asked for. So two homes have to knock at the same moment, and somebody has to tell both of them when and where. iroh does that with two kinds of computers on the internet, which its makers run for everybody and for free: a list where keys are looked up, and relays. The first words go through a relay, and after a fraction of a second nearly everybody talks directly. Some routers allow no direct way at all, and then the relay carries the whole match. iroh says that's about 1 in 10. It's encrypted from one end to the other, so nobody in between can read along. iroh asks the router to open a port as well, where that's allowed, and it runs in a thread of its own, so the game never waits for it.
+
+**The code is the key.** iroh finds a computer by its public key, and that's 64 letters long. Nobody types that with a gamepad. So whoever opens a match works out the secret key from a code of 6 letters, like `K7M-2QX`, and everybody who has the code works out the same and knows whom to look for. No list of codes exists anywhere, so there's nothing for us to run. It means that whoever has the code can join, and could open a match under it, which is fine between friends. There are a billion codes, and each takes a few hundredths of a second to try, on purpose. Letters that look like another one (I, L, O and U) never appear in a code, and count as the other one when somebody types them. Guests have a new random key each time.
+
+**Where the library's own way doesn't fit a game**, `iroh.rs` changes it:
+
+- **Lost packets don't slow it down.** The library sends less when packets get lost, to be fair to other downloads. That made packets wait for up to 0.08 seconds on a bad line. A match is as small as a phone call, and a packet that waits is worse than one that's lost.
+- **When the direct way dies**, for example because a router has started again, the library notices after 4 seconds and not after 15. Then the relay takes over, and the direct way is tried again once a minute.
+- **Our packets have at most 1,150 bytes.** The library adds something to each, and 1,162 is the most that fits through everywhere.
+
+**Coming back** works the same as with addresses. The opener's key belongs to the code, so it's the same again after a crash, in another network too. A guest has a new one, and the others learn it when that guest knocks.
+
+**The public relays** are meant for trying things out and for small projects like this one. Nobody promises that they always work, and the limit for one connection isn't published: above it, packets wait. If they ever go away or turn out too slow, `Helpers` in `iroh.rs` leads to others, and iroh's own programs for both are free.
+
+I built a small internet on one Linux computer to measure it, with a router for each home and with delay and lost packets in between. 1 January 2027, two homes, speed of the match:
+
+| Ping, lost packets | Typed address | Code, direct | Code, all through the relay |
+|---|---|---|---|
+| 100 ms, 3% | 100% | 100% | 99% |
+| 175 ms, 8% | 100% | 100% | 75% |
+| 270 ms, 10% | 96% | 96% | 39 to 51% |
+
+So the direct way costs nothing. The relay goes over a kind of connection that repeats everything that got lost, and everybody waits for that. Only bad lines show it.
+
+- **Finding each other** takes about 0.2 seconds, and the direct way 0.1 to 0.3 more.
+- **All kinds of routers at once:** four homes, one normal, two with the strict kind that gives each connection another port, and one that blocks games altogether. Everybody reached everybody, and all had the same hash.
+- **A line that's dead for 1, 5 and 6 seconds**, and a router that suddenly blocks the direct way in the middle of a match: it goes on or they come back, with the same hash.
+- **How much it sends:** 14 KB per second for two and 37 for four, from each. Through the relay it's 25 and 65, because every packet gets a wrapping.
+
+`net/tests/codes.rs` has a relay and a list of its own, so that every system checks this on every push without the internet.
 
 ### What only real homes can show
 
-- **Routers.** Nothing here opens a port. The opener's has to be forwarded, and two guests behind two routers may not reach each other at all. A private-network app such as Tailscale avoids both.
+- **Real routers.** The pretend ones follow the rules of Linux, and most real ones do, too.
+- **The public relays.** Nothing here has talked to them yet. What a match needs is above, and only trying shows whether they let that through.
 - **Real Wi-Fi**, which drops several packets in a row and pauses for a moment. The pretend network loses each packet by itself.
 - **Different computers and systems in one live match.** CI shows that each system gets the same numbers, but only one at a time.
 
 Bots can try a connection without graphics. Both sides have to print the same last line:
 
 ```
-cargo run -p net --release --bin bot_match -- open 0.0.0.0:7777 machines=2
-cargo run -p net --release --bin bot_match -- join ADDRESS:7777
+cargo run -p net --release --bin bot_match -- open code machines=2
+cargo run -p net --release --bin bot_match -- join K7M-2QX
 ```
+
+The first one prints the code. An address works as well, like `open 0.0.0.0:7777` and `join 192.168.1.20:7777`. They also say when they're online, and whether they reach each other directly.
 
 ### Sounds and sparks during rollback
 
@@ -1013,7 +1050,8 @@ From milestone 2 on, every change runs a "roll back every frame" test: save, ste
 
 - **Feel is the biggest risk, and tests can't judge it.** I can't tell you whether swinging is fun. That's why the rough client comes before netplay.
 - **Windows, Mac and Linux agree today**, but only for what the test matches do. Anything new, like a second weapon, has to join those matches.
-- **Real home connections are unproven.** All results so far come from one computer. Section 7 says what's left to find out.
+- **Real home connections are unproven.** All results so far come from one computer, also the ones with pretend homes. Section 7 says what's left to find out.
+- **Codes need iroh's public helpers.** They're free and meant for small projects, and nobody promises that they stay. Section 7 says what to do then.
 - **Rapier may hide more traps like the hinge limit.** That's why CI compares systems on every push, and why new physics features get a hash run before we build on them.
 - **Playing more than 270 ms apart** slows the game down, or needs more input delay. At 270 ms it runs at 89%, or at 99% with 4 frames of delay.
 
@@ -1054,5 +1092,7 @@ Teams, public lobbies, chat votes, leaderboards, a map editor, playing across co
 - GGRS 0.13.0 source, changelog and guides, as shipped in the crate
 - Crate versions: https://index.crates.io
 - Bevy 0.20 announcement: https://bevy.org/news/bevy-0-20/
+- iroh, how it finds the way, and how often: https://docs.iroh.computer/concepts/holepunching
+- iroh's public relays and their limits: https://docs.iroh.computer/iroh-services/relays/public and https://docs.iroh.computer/relays/rate-limiting
 - GitHub Actions prices: https://docs.github.com/en/billing/reference/actions-runner-pricing
 - netspike: the test from the planning chat, which reported the ping and loss results quoted here

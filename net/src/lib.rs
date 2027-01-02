@@ -20,12 +20,15 @@
 //! `net` knows nothing about the rules of the game. It never opens a file, and
 //! it doesn't look at the clock: the caller says how much time has passed.
 
+mod address;
 mod check;
+mod code;
 mod door;
 mod events;
 mod fake;
 mod game;
 mod inputs;
+mod iroh;
 mod lobby;
 pub mod packet;
 mod peer;
@@ -38,8 +41,11 @@ mod settings;
 mod timeline;
 mod transport;
 
+pub use address::{Address, Key};
+pub use code::{CODE_LENGTH, CODE_LETTERS, Code};
 pub use fake::{Conditions, FakeNetwork, FakeTransport};
 pub use game::{OnlineGame, Stage};
+pub use iroh::{Helpers, IrohTransport};
 pub use lobby::{Me, Table};
 pub use packet::{BackMessage, Begin, Drift, Lobby, LobbyEntry, MatchMessage, Refusal};
 pub use reason::EndReason;
@@ -49,4 +55,4 @@ pub use rollback::Types;
 pub use session::{Arrival, Connection, Departure, Session, Update};
 pub use settings::Settings;
 pub use timeline::Timeline;
-pub use transport::{Transport, UdpTransport};
+pub use transport::{Route, Signal, Transport, Trouble, UdpTransport, Ways};

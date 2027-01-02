@@ -660,7 +660,7 @@ impl Session {
 
 /// How many frames fit into a packet, next to everything else in there. An
 /// input takes up to 11 bytes.
-fn fitting(players: usize) -> usize {
+pub(crate) fn fitting(players: usize) -> usize {
     900 / (1 + 11 * players)
 }
 

@@ -1,7 +1,8 @@
 //! The grenade. It's held like a gun and never cuts. The attack button arms it,
 //! and throwing it arms it too. Armed, it blows up after `fuse` seconds, wherever
 //! it is: in the air, on the ground, still in the hand, or stuck to a blade it
-//! touched. A blast knocks out every spider it can reach, pushes everything
+//! touched. One that isn't armed is a weapon like any other: no blade picks it up, so
+//! somebody can. A blast knocks out every spider it can reach, pushes everything
 //! further away, and sets off other grenades near it. In lava it's simply gone.
 
 use super::{Item, Kind};
@@ -50,12 +51,12 @@ pub fn radius(item: &Item) -> f32 {
     item.blade().values.width / 2.0
 }
 
-/// After the physics: a grenade that nobody holds sticks to a held blade it
-/// touches.
+/// After the physics: an armed grenade that nobody holds sticks to a held blade it
+/// touches. Nobody can grab one that's stuck, so one that isn't armed never does.
 pub fn stick(world: &mut World, items: &mut [Item], events: &mut Vec<EventKind>) {
     for i in 0..items.len() {
         let item = &items[i];
-        if !matches!(item.kind, Kind::Grenade { .. }) || !item.is_loose() {
+        if !matches!(item.kind, Kind::Grenade { fuse: Some(_), .. }) || !item.is_loose() {
             continue;
         }
         let at = middle(item, world);

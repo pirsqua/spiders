@@ -1,6 +1,6 @@
 //! The grenade: armed by the attack button or by throwing it, it blows up after
 //! its fuse wherever it is, sticks to blades it touches, and sets off other
-//! grenades near it.
+//! grenades near it. Until then it's a weapon that lies around.
 
 mod common;
 
@@ -158,6 +158,39 @@ fn a_thrown_grenade_sticks_to_a_blade_and_rides_along() {
     assert!(to_sword < sword.handle.distance(sword.tip), "{to_sword}");
     let events = run(&mut sim, 200, &swing(UP));
     assert!(knocked_out(&events).contains(&other), "{events:?}");
+}
+
+/// Somebody with a grenade that isn't armed gets knocked out, right where the sword is. Then
+/// the one with the sword goes on through it, and takes it.
+#[test]
+fn a_grenade_that_isnt_armed_sticks_to_no_blade_and_can_be_grabbed() {
+    let (mut sim, order) = scene(&[-6.0, 2.0, 20.0], &[1]);
+    let (me, other) = (order[0], order[1]);
+    let go = |buttons| with(3, me, input([1.0, 0.0], [1.0, 0.0], buttons));
+    let bomb = sim.view().spiders[other].blade.item;
+    let sword = sim.view().spiders[me].blade.item;
+    let middle = |blade: &sim::BladeView| (blade.handle + blade.tip) * 0.5;
+    let (mut dropped, mut touched) = (false, false);
+    for _ in 0..240 {
+        sim.step(&go(0));
+        let events: Vec<EventKind> = sim.events().iter().map(|event| event.kind).collect();
+        assert!(!events.iter().any(|it| matches!(it, EventKind::Stuck { .. })), "{events:?}");
+        dropped |= knocked_out(&events).contains(&other);
+        let view = sim.view();
+        let (ball, blade) = (view.items[bomb].blade, view.items[sword].blade);
+        assert_eq!((ball.kind, ball.fuse), (ItemKind::Grenade, None));
+        let along = blade.tip - blade.handle;
+        let share = (middle(&ball) - blade.handle).dot(along) / along.length_squared();
+        let nearest = blade.handle + along * share.clamp(0.0, 1.0);
+        touched |= dropped && middle(&ball).distance(nearest) < ball.width / 2.0;
+        if dropped && middle(&ball).distance(view.spiders[me].at) < 1.0 {
+            break;
+        }
+    }
+    assert!(dropped && touched, "dropped: {dropped}, touched by the sword: {touched}");
+    sim.step(&go(Buttons::GRAB));
+    let held = sim.view().spiders[me].blade;
+    assert_eq!((held.item, held.armed, held.fuse), (bomb, true, None));
 }
 
 #[test]

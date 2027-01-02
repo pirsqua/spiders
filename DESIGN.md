@@ -214,7 +214,7 @@ Since 31 December 2026 a weapon is an item in the state (`sim/src/weapons/mod.rs
 ### The grenade
 
 - **The grenade** (`[grenade]`, the same for everybody, `sim/src/weapons/grenade.rs`) is a ball held in front of the spider like a gun, and never cuts. The attack button arms it, and throwing it arms it too. Armed, it blows up `fuse` seconds later wherever it is: in the air, on the ground, still in the hand, or stuck to a blade.
-- **It sticks to a held blade it touches**, a sword's or a spear's, and rides along with it until it blows up. If that blade breaks it falls off.
+- **Armed, it sticks to a held blade it touches**, a sword's or a spear's, and rides along with it until it blows up. If that blade breaks it falls off. Nobody can grab one that's stuck, so one that isn't armed never sticks: a blade goes through it, and it lies around and gets grabbed or called back like every other weapon.
 - **A blast** knocks out every spider within `reach` that no wall shields, whatever its hits, and the knockout counts for whoever armed it (for nobody if it was themselves). Further out, up to `push`, it throws spiders and loose things away, harder the closer they are. **It sets off other grenades** within `reach`, `chain` seconds later, so a chain can be seen. A grenade that falls into lava is gone without a blast.
 - **From SpiderHeck's clips:** a white ball about 2 body widths across with three dark dots and a pink glow, a blast core about 15 body widths across (`reach` 4.5 m) with debris out to about 33 (`push` 10 m), and blasts that push loose things. Not seen: the fuse (a guide says 3 seconds and 3 beeps), how it bounces, and how far it knocks out compared with how far it pushes.
 - **Light:** a blast uses a knockout's explosion, as big as its reach, so the flash and shake settings turn it down the same way (`Effects::grenade_blast`).
@@ -996,7 +996,7 @@ Settled with the owner on 27 December 2026, after going through SpiderHeck featu
 - **Rules:** one hit knocks you out, the last one standing wins the round, and 7 rounds win the match, or as many as people pick (section 10). Deadly walls that creep in were planned as well, but the owner isn't sold on them. Lava in some places of the maps came instead (section 5).
 - **Movement:** crawling, jumping and swinging as they are, plus the charged leap. For the leap you hold attack and the blade shrinks, then let go and it snaps out and launches you.
 - **Weapons:** the blade, a spear, a piercing pistol, a shotgun and a grenade. Everyone starts with a blade.
-- **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. A grenade sticks to a blade, and blasts set off other explosives.
+- **What all weapons do:** they appear around the map, and there's always at least one. They can be thrown and pulled back, and they wear out. Guns push you back. Blades bounce shots back. An armed grenade sticks to a blade, and blasts set off other explosives.
 - **Maps:** the one we have, a pit with bounce pads, a room of loose crates, platforms hanging on chains, and one without gravity. Each round picks another one, with no repeats until all were played: that's built, as "All maps". Webs stick to things that move.
 - **Colors:** you choose yours. That's in, and heads as well (section 10).
 

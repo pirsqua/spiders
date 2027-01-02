@@ -12,8 +12,9 @@ pub const MAX_PACKET: usize = 1200;
 /// The first bytes of every packet of ours. Anything else is somebody else's.
 const MARK: [u8; 3] = *b"SPD";
 /// Goes up whenever the packets below change. Old and new versions then know
-/// that they can't talk, instead of misreading each other.
-const FORMAT: u8 = 8;
+/// that they can't talk, instead of misreading each other. Also when a rule changes that
+/// the short trial match before every match can't notice, like what grenades stick to.
+const FORMAT: u8 = 9;
 
 /// The longest name that is shown for a machine.
 const NAME_LENGTH: usize = 24;

@@ -5,7 +5,7 @@ mod common;
 
 use common::{Bot, bots, config, data, next_inputs};
 use sim::{About, Difference, EventKind, GameData, MOST_REPLAY_BYTES, Origin, Playback, Recorder};
-use sim::{Level, Look, MatchConfig, ModifierPick, PlayerSetup, Replay, Sim};
+use sim::{Level, Look, MatchConfig, ModifierPick, PlayerSetup, Replay, Sim, Vec2};
 
 const EMPTY_MAP: &str = "name = \"Empty\"\nroom = [20.0, 20.0]\nspawns = [[0.0, 0.0]]";
 
@@ -31,7 +31,7 @@ struct Recorded {
     /// After every frame, beginning with the one before the first.
     hashes: Vec<u64>,
     /// Frame and player.
-    knockouts: Vec<(u32, usize)>,
+    knockouts: Vec<(u32, usize, Vec2)>,
 }
 
 /// Bots play, and everything they do is recorded.
@@ -55,7 +55,7 @@ fn record(players: usize, frames: u32) -> Recorded {
         for event in sim.events() {
             if let EventKind::KnockedOut { spider, .. } = event.kind {
                 let player = view.players.iter().position(|it| it.spider == Some(spider));
-                knockouts.push((frame + 1, player.unwrap()));
+                knockouts.push((frame + 1, player.unwrap(), view.spiders[spider].at));
             }
         }
         // The way a file gets written, a few seconds at a time.
@@ -80,7 +80,8 @@ fn a_replay_gives_the_same_match_again() {
         let mut playback = open(&bytes);
         assert_eq!(playback.verify(), Ok(()));
         assert!(!playback.has_other_rules());
-        let seen: Vec<_> = playback.knockouts().iter().map(|it| (it.frame, it.player)).collect();
+        let seen: Vec<_> =
+            playback.knockouts().iter().map(|it| (it.frame, it.player, it.at)).collect();
         assert_eq!(seen, knockouts);
         knockouts_seen += seen.len();
 

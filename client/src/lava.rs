@@ -91,6 +91,16 @@ impl Lava {
         })
     }
 
+    /// The same place, or right above the surface for one that's in it.
+    pub fn out_of(&self, at: Vec2) -> Vec2 {
+        let is_in = |lake: &&Lake| {
+            let next = lake.columns.partition_point(|column| column.x < at.x);
+            let deepest = lake.columns.get(next).filter(|_| next > 0);
+            deepest.is_some_and(|column| at.y > column.y && at.y <= lake.top)
+        };
+        self.lakes.iter().find(is_in).map_or(at, |lake| Vec2::new(at.x, lake.top + 0.05))
+    }
+
     /// Its light on the rocks around it, which is always there.
     pub fn still_lights(&self) -> impl Iterator<Item = Light> + '_ {
         let ink = GLOW.deep().bright(0.50);

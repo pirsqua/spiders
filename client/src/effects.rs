@@ -1,18 +1,18 @@
-//! Paint, explosions, flashes and fireworks. They start when something happens in
-//! the match, live for a moment, and never flow back into the sim.
+//! Explosions, flashes and fireworks. They start when something happens in the match,
+//! live for a moment, and never flow back into the sim. The paint of an explosion stays
+//! for longer, so it's in `splatter.rs`.
 
 use crate::glow::Skin;
 use crate::haze::Haze;
 use crate::lens::Lens;
 use crate::light::Light;
-use crate::paint::{Ink, Painter, chance, side, towards, wander};
+use crate::paint::{Ink, Painter, chance, side, towards};
 use crate::sparks::{Burst, EMBER, FIREWORK, METAL, STEEL, Sparks};
 use crate::spider::{Colors, paint_limb};
 use crate::walls::Walls;
 use sim::Vec2;
 use std::f32::consts::{PI, TAU};
 
-const MOST_SPLATS: usize = 70;
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 
 /// A thin circle, for small things like a web that sticks.
@@ -91,28 +91,6 @@ const BLAST_LIFE: f32 = 0.24;
 const BLAST_FILLS: f32 = 0.9;
 const FLOODS: f32 = 0.7;
 
-/// Wet paint on its way to a wall.
-#[derive(Clone)]
-struct Drop {
-    at: Vec2,
-    velocity: Vec2,
-    size: f32,
-    ink: Ink,
-    age: f32,
-}
-
-/// Paint on a wall. For each place along it: how deep the paint sits, and how
-/// much further it runs down in the end.
-#[derive(Clone)]
-struct Splat {
-    rows: Vec<(Vec2, f32, f32)>,
-    specks: Vec<(Vec2, f32)>,
-    into: Vec2,
-    ink: Ink,
-    age: f32,
-}
-const SPLAT_LIFE: f32 = 26.0;
-
 /// A leg that lost its spider.
 #[derive(Clone)]
 struct Leg {
@@ -158,8 +136,6 @@ pub struct Effects {
     stars: Vec<Star>,
     muzzles: Vec<Muzzle>,
     blasts: Vec<Blast>,
-    drops: Vec<Drop>,
-    splats: Vec<Splat>,
     legs: Vec<Leg>,
     loose_webs: Vec<LooseWeb>,
     motes: Vec<Mote>,
@@ -305,13 +281,6 @@ impl Effects {
             self.sparks.burst(burst, METAL);
         }
 
-        for i in 0..14 {
-            let (a, b) = (self.next(), self.next());
-            let velocity = (towards(i as f32 * 2.399_963) + push * 1.3) * (6.0 + 19.0 * a);
-            let size = 0.06 + 0.13 * b * b;
-            let ink = if i % 5 == 4 { colors.blade } else { colors.body };
-            self.drops.push(Drop { at, velocity, size, ink: ink.bright(0.34), age: 0.0 });
-        }
         for [hip, knee, ankle, foot] in legs {
             let out = (*knee - at).normalize_or(Vec2::Y);
             let (a, b) = (self.next(), self.next());
@@ -357,85 +326,11 @@ impl Effects {
         }
     }
 
-    fn splat(&mut self, at: Vec2, size: f32, ink: Ink, walls: &Walls) {
-        let Some((point, out)) = walls.side_at(at) else { return };
-        let along = Vec2::new(-out.y, out.x);
-        let half = size * 2.6;
-        let seed = (self.next() * 9999.0) as u32;
-        // Where it runs down: a place, a width and a length for each.
-        let runs: Vec<_> = (0..3 + (size * 9.0) as u32)
-            .map(|_| {
-                let place = (self.next() * 2.0 - 1.0) * 0.8;
-                let long = self.next();
-                (place * half, 0.05 + 0.05 * self.next(), size * (0.3 + 2.0 * long * long))
-            })
-            .collect();
-        // Down the face of a floor, but not up from a ceiling.
-        let down = (0.25 + 0.75 * out.y).clamp(0.12, 1.0);
-        let count = (half * 2.0 / 0.028) as i32;
-        let mut rows = Vec::new();
-        for i in 0..=count {
-            let x = (i as f32 / count as f32 * 2.0 - 1.0) * half;
-            let place = point + along * x;
-            // Not around corners, and not into the open.
-            let open = walls.surface_around(place + out * 0.03).is_none();
-            let backed = walls.surface_around(place - out * 0.04).is_some();
-            if !open || !backed {
-                // Keep the longer piece.
-                if rows.len() as i32 > count / 2 {
-                    break;
-                }
-                rows.clear();
-                continue;
-            }
-            let full = (1.0 - (x / half).powi(2)).max(0.0).sqrt();
-            let lumps = 0.5 + 0.5 * wander(x * 3.0 / size, seed);
-            let run = runs.iter().map(|(middle, wide, long)| {
-                let off = (x - middle).abs() / wide;
-                // A round end, and wider where it starts.
-                let round = (1.0 - off * off).max(0.0).sqrt() * long;
-                round + 0.10 * size * (-off * off * 0.4).exp()
-            });
-            let run = run.fold(0.0, f32::max) * full.sqrt() * down;
-            rows.push((place, size * full * (0.22 + 0.62 * lumps), run));
-        }
-        let specks = (0..3 + (size * 8.0) as u32)
-            .filter_map(|_| {
-                let x = (self.next() * 2.0 - 1.0) * half * 1.15;
-                let deep = size * (0.7 + 1.5 * self.next());
-                let at = point + along * x - out * deep;
-                let small = 0.018 + 0.05 * self.next().powi(2);
-                let inside = walls.surface_around(at + out * 2.0 * small).is_some()
-                    && walls.surface_around(at - out * 2.0 * small).is_some();
-                inside.then_some((at, small))
-            })
-            .collect();
-        if self.splats.len() >= MOST_SPLATS {
-            self.splats.remove(0);
-        }
-        self.splats.push(Splat { rows, specks, into: -out, ink, age: 0.0 });
-    }
-
     /// Moves everything on by this many seconds.
     pub fn update(&mut self, walls: &Walls, haze: &Haze, room: Vec2, seconds: f32) {
         self.time += seconds;
         self.move_motes(walls, haze, room, seconds);
         self.sparks.update(walls, haze, seconds);
-
-        let mut wet = Vec::new();
-        for drop in &mut self.drops {
-            drop.age += seconds;
-            drop.velocity.y -= 26.0 * seconds;
-            drop.at += drop.velocity * seconds;
-            if walls.surface_around(drop.at).is_some() {
-                wet.push((drop.at, drop.size, drop.ink));
-                drop.age = f32::MAX;
-            }
-        }
-        self.drops.retain(|drop| drop.age < 3.0);
-        for (at, size, ink) in wet {
-            self.splat(at, size * 1.25, ink, walls);
-        }
 
         for leg in &mut self.legs {
             leg.left -= seconds;
@@ -458,8 +353,6 @@ impl Effects {
         self.stars.retain(|star| star.age < STAR_LIFE);
         self.blasts.iter_mut().for_each(|blast| blast.age += seconds);
         self.blasts.retain(|blast| blast.age < BLAST_LIFE);
-        self.splats.iter_mut().for_each(|splat| splat.age += seconds);
-        self.splats.retain(|splat| splat.age < SPLAT_LIFE);
         self.loose_webs.iter_mut().for_each(|web| web.age += seconds);
         self.loose_webs.retain(|web| web.age < LOOSE_WEB_LIFE);
     }
@@ -525,7 +418,7 @@ impl Effects {
             .min(1.0)
     }
 
-    /// What's behind the spiders: dust and paint on the walls.
+    /// The dust, behind everything else.
     pub fn paint_behind(&self, painter: &mut Painter) {
         painter.needs_light(None);
         for mote in &self.motes {
@@ -539,27 +432,6 @@ impl Effects {
             }
         }
         painter.neon();
-        for splat in &self.splats {
-            // It lands bright and wet, and dries.
-            let wet = (-splat.age * 1.6).exp();
-            let left = ((SPLAT_LIFE - splat.age) / 6.0).min(1.0);
-            let ink = splat.ink.bright(0.85 + 0.8 * wet).faded(left);
-            // It spreads at once, and then takes its time to run down.
-            let spread = 1.0 - (-splat.age * 14.0).exp();
-            let ran = 1.0 - (-splat.age * 1.1).exp();
-            painter.band(splat.rows.iter().map(|(at, deep, run)| {
-                let end = *at + splat.into * (deep * spread + run * (0.25 * spread + 0.75 * ran));
-                [(*at - splat.into * 0.035, ink), (end, ink.bright(0.62))]
-            }));
-            for (at, size) in &splat.specks {
-                painter.circle(*at, *size * spread, ink.bright(0.8));
-            }
-            painter.needs_light(Some(-splat.into));
-            let shine = WHITE.faded(0.20 * left).light();
-            let row = |(at, ..): &(Vec2, f32, f32)| (*at - splat.into * 0.01, 0.055, shine);
-            painter.ribbon(&splat.rows.iter().map(row).collect::<Vec<_>>(), false);
-            painter.neon();
-        }
     }
 
     pub fn paint(&self, painter: &mut Painter) {
@@ -568,13 +440,6 @@ impl Effects {
         }
         for leg in &self.legs {
             paint_leg(painter, leg);
-        }
-        for drop in &self.drops {
-            let speed = drop.velocity.length();
-            let along = drop.velocity.normalize_or(Vec2::X);
-            let long = drop.size * (1.0 + (speed * 0.055).min(1.6));
-            let shape = Vec2::new(long, drop.size * 0.85);
-            painter.orb(drop.at, shape, along, drop.ink.bright(1.25), drop.ink.bright(0.85));
         }
         for blast in &self.blasts {
             paint_blast(painter, blast, self.dimmed);
@@ -691,7 +556,7 @@ mod tests {
     use sim::SolidView;
 
     #[test]
-    fn an_explosion_paints_the_walls_and_ends() {
+    fn an_explosion_ends() {
         let floor =
             SolidView { at: Vec2::new(0.0, -6.0), half_size: Vec2::new(12.0, 1.0), right: Vec2::X };
         let room = Vec2::new(20.0, 10.0);
@@ -718,14 +583,11 @@ mod tests {
         for _ in 0..90 {
             effects.update(&walls, &haze, room, 1.0 / 60.0);
         }
-        assert!(effects.splats.len() > 5);
         assert!(effects.blasts.is_empty());
-        for _ in 0..60 * 30 {
+        for _ in 0..60 * 5 {
             effects.update(&walls, &haze, room, 1.0 / 60.0);
         }
-        assert!(
-            effects.sparks.count() == 0 && effects.splats.is_empty() && effects.drops.is_empty()
-        );
+        assert_eq!(effects.sparks.count(), 0);
     }
 
     #[test]

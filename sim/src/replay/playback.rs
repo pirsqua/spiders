@@ -9,7 +9,7 @@
 use super::Origin;
 use super::read::{Replay, ReplayError};
 use crate::sim::Rules;
-use crate::{EventKind, FRAMES_PER_SECOND, GameData, Input, Sim, Snapshot, trial_match};
+use crate::{EventKind, FRAMES_PER_SECOND, GameData, Input, Sim, Snapshot, Vec2, trial_match};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -34,12 +34,17 @@ pub struct Playback {
 }
 
 /// Someone went down in this frame.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Knockout {
     pub frame: u32,
     pub player: usize,
     /// Whose blade it was. Nobody's if that player left the match.
     pub by: Option<usize>,
+    /// The place of the map in the setup of the match, and where on it that was. It's only
+    /// for the drawing, like where whoever did it was.
+    pub map: usize,
+    pub at: Vec2,
+    pub from: Option<Vec2>,
 }
 
 /// Where playing it again gives another match than the one that was recorded.
@@ -210,7 +215,15 @@ impl Playback {
             if let EventKind::KnockedOut { spider, by, .. } = event.kind
                 && let Some(player) = owner(spider)
             {
-                self.knockouts.push(Knockout { frame, player, by: by.and_then(owner) });
+                let place = |spider: usize| sim.state.spiders[spider].position(&sim.state.world);
+                self.knockouts.push(Knockout {
+                    frame,
+                    player,
+                    by: by.and_then(owner),
+                    map: sim.map_place(),
+                    at: place(spider),
+                    from: by.map(place),
+                });
             }
         }
         if self.differs.is_none()

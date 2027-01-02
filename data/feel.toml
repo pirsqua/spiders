@@ -351,3 +351,14 @@ closeup    = 9.0      # it never shows less than this from left to right
 around     = 1.0      # room to leave around the spiders and their blades
 sound      = -8.0     # how much softer it is than the fight, in decibels. Everything
                       # sounds lower as well. -60 is silence
+
+# The paint that a knocked out spider leaves on the platforms around it, in its color.
+# It stays until the match is over. It's only a picture as well, so everyone can have
+# their own values here, online too, and saving the file changes what's already there.
+[paint]
+patches = 7           # so many big splashes for each knockout, and as many small ones
+                      # around them. 0 turns all of it off
+size    = 1.5         # how long a big one is, in meters. The one right next to the
+                      # knockout is up to twice as long
+spray   = 22.0        # how fast the quickest drops fly. Lower keeps them together
+bright  = 0.7         # next to the spider's own color, which is 1

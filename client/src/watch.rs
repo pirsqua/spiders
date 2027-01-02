@@ -258,6 +258,14 @@ impl Watching {
         self.playback.knockouts()
     }
 
+    /// Those until now, in this match and not only in the part that somebody has seen.
+    pub fn knockouts_until_now(&mut self) -> &[Knockout] {
+        let frame = self.frame();
+        while self.playback.known() < frame && !self.playback.look_ahead(1) {}
+        let all = self.playback.knockouts();
+        &all[..all.partition_point(|knockout| knockout.frame <= frame)]
+    }
+
     /// From where on this isn't the match that was recorded, if that's so.
     pub fn difference(&self) -> Option<String> {
         let found = self.playback.difference()?;

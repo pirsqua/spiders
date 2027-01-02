@@ -312,3 +312,17 @@ fn a_feel_file_without_swords_still_works() {
     let with = GameData::from_files(&real_files()).unwrap();
     assert_eq!(data.spiders["basic"].feel, with.spiders["basic"].feel);
 }
+
+#[test]
+fn everyone_may_have_their_own_paint() {
+    let data = GameData::from_files(&real_files()).unwrap();
+    let other = with_change("feel.toml", "patches = ", "patches = 2").unwrap();
+    assert_ne!(other.paint.patches, data.paint.patches);
+    assert_eq!(other.hash(), data.hash());
+    // The file says the same as the values for older files, which have none.
+    assert_eq!(data.paint, sim::PaintFeel::default());
+
+    let error = with_change("feel.toml", "patches ", "pacthes ").unwrap_err();
+    assert!(error.line.is_some() && error.message.contains("pacthes"), "{error}");
+    assert!(with_change("feel.toml", "patches = ", "patches = 3").is_err());
+}

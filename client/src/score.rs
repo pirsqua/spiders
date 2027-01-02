@@ -193,8 +193,8 @@ fn spawn(row: &mut ChildSpawnerCommands, card: &Card) {
     let (edge, paper) = match card.edge {
         Edge::Alarm => (ALARM, Color::srgba(0.25, 0.0, 0.0, 0.85)),
         Edge::News => (card.ink, Color::srgba(0.0, 0.0, 0.0, 0.85)),
-        // Names have to be readable in front of an explosion too.
-        Edge::None => (Color::NONE, Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        // Names have to be readable in front of an explosion and on top of paint, too.
+        Edge::None => (Color::NONE, Color::srgba(0.0, 0.0, 0.0, 0.7)),
     };
     row.spawn((node, BorderColor::all(edge), BackgroundColor(paper))).with_children(|node| {
         spawn_fitting(node, &card.name, SMALL, NAME, card.ink);

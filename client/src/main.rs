@@ -54,6 +54,7 @@ mod sparks;
 mod speaker;
 mod spear;
 mod spider;
+mod splatter;
 mod strip;
 mod tags;
 mod tunnel;
@@ -79,6 +80,7 @@ use harness::rivals::Skills;
 use hints::Tool;
 use lettering::Album;
 use look::{READ, SMALL, plain, spawn_letters};
+use looks::Looks;
 use menu::{Goal, Menu, Screen};
 use neon::{Eye, NeonPlugin};
 use online::{Online, Plan};
@@ -90,6 +92,7 @@ use shown::Shown;
 use sim::{ModifierPick, Phase};
 use sound::director::Ears;
 use speaker::Speaker;
+use splatter::Knock;
 use std::path::Path;
 use std::time::Duration;
 use watch::Watching;
@@ -192,6 +195,23 @@ impl Session {
         self.speaker.forget();
     }
 
+    /// In a replay, the paint on the walls is the one that belongs to this moment, wherever
+    /// people came from.
+    fn follow_paint(&mut self, jumped: bool) {
+        let Some(watching) = &mut self.watching else { return };
+        let looks = Looks::of(&watching.sim().config().players);
+        let knocks = watching.knockouts_until_now().iter().map(|it| Knock {
+            frame: it.frame,
+            player: it.player,
+            map: it.map,
+            at: it.at,
+            from: it.from,
+            ink: looks.colors(it.player).body,
+        });
+        let knocks: Vec<Knock> = knocks.collect();
+        self.stage.splatter.follow(&knocks, jumped);
+    }
+
     /// Shows what just happened, and lets you hear it.
     fn react(&mut self, events: &[sim::Event], view: &sim::View) {
         let looks = self.shown().looks();
@@ -199,6 +219,8 @@ impl Session {
         let shown = self.shown();
         // Sounds go by the last frame. A picture is somewhere between two.
         let (now, swords) = (shown.frame(), shown.sim().swords().to_vec());
+        let (map, looks) = (shown.sim().map_place(), shown.looks());
+        self.stage.splash(events, &now, map, &looks);
         let lens = &self.stage.lens;
         let ears = Ears { middle: lens.center.x, half: lens.size().x / 2.0 };
         self.speaker.hear(events, &now, &swords, ears);

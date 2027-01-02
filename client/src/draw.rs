@@ -22,11 +22,13 @@ use crate::sign::{self, Entrance, Score, Sign, paint_score};
 use crate::sparks::{Burst, METAL, STEEL};
 use crate::spear;
 use crate::spider::{Body, Colors};
+use crate::splatter::{Knock, Splatter};
 use crate::tunnel::Tunnels;
 use crate::valley::Backdrop;
 use crate::walls::Walls;
 use sim::{
-    AimFeel, CameraFeel, Event, EventKind, ItemKind, Phase, SolidView, SpiderView, Vec2, View,
+    AimFeel, CameraFeel, Event, EventKind, ItemKind, PaintFeel, Phase, SolidView, SpiderView, Vec2,
+    View,
 };
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
@@ -151,6 +153,8 @@ pub struct Scene<'a> {
     pub room: Vec2,
     /// What its file says about how it looks.
     pub map: &'a sim::Map,
+    /// Its place in the setup of the match. Every map keeps its own paint.
+    pub map_place: usize,
     /// Where the players on this screen would shoot a web right now.
     pub next_webs: &'a [Option<Vec2>],
     /// What each player on this screen aims with. Nothing for everybody else.
@@ -173,6 +177,7 @@ pub struct Scene<'a> {
     pub camera: &'a CameraFeel,
     /// What shows where a weapon points.
     pub aim: &'a AimFeel,
+    pub paint: &'a PaintFeel,
     /// For the last knockout in slow motion: who has to be in the picture, and how the
     /// camera follows them, in real time.
     pub closeup: Option<(Vec<Spot>, CameraFeel)>,
@@ -200,6 +205,8 @@ pub struct Stage {
     pub map_version: u32,
     pub haze: Haze,
     pub lens: Lens,
+    /// The paint of every knockout.
+    pub splatter: Splatter,
     /// The light of the lamps under the platforms. They never move, so it's worked out
     /// once.
     still_light: Painter,
@@ -233,10 +240,24 @@ impl Stage {
         }
     }
 
+    /// Whoever is knocked out leaves paint on the walls around them. `frame` is the last
+    /// one that was played, and `map` is its place in the setup of the match.
+    pub fn splash(&mut self, events: &[Event], frame: &View, map: usize, looks: &Looks) {
+        for event in events {
+            let EventKind::KnockedOut { spider, by, .. } = event.kind else { continue };
+            let place = |spider: usize| frame.spiders.get(spider).map(|spider| spider.at);
+            let Some(at) = place(spider) else { continue };
+            let player = owner(frame, spider);
+            let (from, ink) = (by.and_then(place), looks.colors(player).body);
+            self.splatter.add(Knock { frame: event.frame, player, map, at, from, ink });
+        }
+    }
+
     /// After a jump in time: nothing that flew around or trembled a moment ago
     /// belongs here, and whoever is down is down already.
     pub fn settle(&mut self, view: &View, room: Vec2, camera: &CameraFeel) {
         self.effects.clear();
+        self.splatter.go_to(view.frame);
         self.memories.clear();
         // Half a second of standing still, so that every leg finds its place.
         for _ in 0..30 {
@@ -307,6 +328,7 @@ impl Stage {
                 self.memories.clear();
                 self.lens.start_over();
                 effects.clear();
+                self.splatter.dry();
                 for (i, spider) in view.spiders.iter().enumerate() {
                     let ink = colors_of(i).body;
                     effects.ring(spider.at, ink.bright(2.4), 2.6, 0.8);
@@ -494,6 +516,7 @@ impl Stage {
         }
         self.swords = scene.swords.iter().map(|name| sword_ink(name)).collect();
         self.looks.clone_from(scene.looks);
+        self.splatter.update(scene.map_place, &self.walls, &self.lava, scene.paint, seconds);
         self.remember(view, seconds);
         self.stir(view, seconds);
         self.lava.update(seconds);
@@ -519,6 +542,7 @@ impl Stage {
         // From back to front. Nothing that's only for show may cover a spider
         // that's still fighting, so all of it comes first. That goes for the big
         // words as well: whoever just won stands in front of them.
+        self.splatter.paint_wet(&mut painter, &self.walls);
         self.effects.paint_floods(&mut painter, &self.walls);
         for light in self.blade_air(view) {
             light.fill_point(&mut painter, &self.walls);
@@ -545,6 +569,7 @@ impl Stage {
             let pellet = view.shots.iter().filter(near).count() > 2;
             gun::paint_shot(&mut painter, shot, ink, pellet);
         }
+        self.splatter.paint_drops(&mut painter);
         self.effects.paint(&mut painter);
         let (top, size) = top(&self.lens);
         self.sign.paint(&mut painter, top, size);
@@ -832,6 +857,7 @@ impl Stage {
             light.paint_point(&mut self.still_light, &self.walls);
         }
         self.walls.paint(&mut self.map, look.edges);
+        self.splatter.new_map();
         self.map_version += 1;
     }
 
@@ -1469,6 +1495,104 @@ mod tests {
         assert_eq!([0, 1].map(|i| stage.memories[i].broken), [false, true]);
     }
 
+    /// A whole match between bots, then its last seconds once more, and a replay of it: the
+    /// same paint in the same places, and never any before its knockout.
+    #[test]
+    fn the_last_knockout_and_a_replay_show_the_paint_of_the_match() {
+        let data = DataFolder::find().unwrap().read().unwrap();
+        let config = MatchConfig { wins_needed: Some(2), ..Picks::default().config(3, 5) };
+        let looks = Looks::of(&config.players);
+        let mut sim = Sim::new(&config, &data).unwrap();
+        let about = sim::About { origin: sim::Origin::here(), began: 0, names: vec!["".into(); 3] };
+        let mut recorder = sim::Recorder::new(about, &config, &data).unwrap();
+        let mut bots: Vec<Bot> = (0..3).map(Bot::new).collect();
+        let mut stage = Stage::default();
+        let show = |stage: &mut Stage, events: &[Event], sim: &Sim| {
+            let (view, solids) = (sim.view(), sim.solids());
+            stage.react(events, &view, looks.clone());
+            stage.splash(events, &view, sim.map_place(), &looks);
+            let scene = scene(&view, &solids, sim.room(), sim.map(), ("", &looks), 1.6, &data);
+            stage.paint(&Scene { map_place: sim.map_place(), ..scene });
+        };
+        let (mut copy, mut last) = (sim.save(), 0);
+        let (mut inputs_since, mut over) = (Vec::new(), 0);
+        while over < 200 {
+            if sim.frame().is_multiple_of(300) && over == 0 {
+                (copy, inputs_since) = (sim.save(), Vec::new());
+            }
+            let (view, solids) = (sim.view(), sim.solids());
+            let inputs: Vec<_> =
+                bots.iter_mut().enumerate().map(|(i, bot)| bot.next(&view, &solids, i)).collect();
+            sim.step(&inputs);
+            recorder.add(&inputs, sim.hash());
+            inputs_since.push(inputs);
+            show(&mut stage, sim.events(), &sim);
+            for event in sim.events() {
+                if let EventKind::KnockedOut { .. } = event.kind {
+                    last = event.frame;
+                }
+            }
+            over += u32::from(matches!(sim.phase(), Phase::MatchOver { .. }));
+        }
+        recorder.finish();
+        let all = stage.splatter.knocks().to_vec();
+        let whole = stage.splatter.dried().corners.clone();
+        assert!(all.len() > 2 && whole.len() > 500, "{} and {}", all.len(), whole.len());
+
+        // Back to a moment before the last knockout, and on from there.
+        let mut again = stage.without_words();
+        sim.load(&copy);
+        let early = |frame: u32| all.iter().filter(|(at, _)| *at <= frame).count();
+        again.settle(&sim.view(), sim.room(), &data.camera);
+        show(&mut again, &[], &sim);
+        assert!(early(copy.frame()) < all.len());
+        for inputs in &inputs_since {
+            sim.step(inputs);
+            show(&mut again, sim.events(), &sim);
+            assert_eq!(again.splatter.knocks().len(), early(sim.frame()));
+        }
+        assert_eq!((again.splatter.knocks(), sim.frame() > last), (all.clone(), true));
+        assert_eq!(again.splatter.dried().corners, whole);
+
+        // The same from the file, straight to the end.
+        let replay = sim::Replay::from_bytes(&recorder.take()).unwrap();
+        let mut playback = sim::Playback::new(replay).unwrap();
+        while !playback.look_ahead(600) {}
+        let knocks = playback.knockouts().iter().map(|it| Knock {
+            frame: it.frame,
+            player: it.player,
+            map: it.map,
+            at: it.at,
+            from: it.from,
+            ink: looks.colors(it.player).body,
+        });
+        let mut watched = Stage::default();
+        watched.splatter.follow(&knocks.collect::<Vec<_>>(), true);
+        show(&mut watched, &[], &sim);
+        assert_eq!(
+            (watched.splatter.knocks(), watched.splatter.dried().corners.clone()),
+            (all, whole)
+        );
+    }
+
+    /// Online, somebody can go limp in a guess that turns out wrong. Only the event of a
+    /// final knockout makes paint, and that one never comes too early (`net/src/events.rs`).
+    #[test]
+    fn a_limp_spider_alone_leaves_no_paint() {
+        let (mut stage, mut view) = stage();
+        let data = DataFolder::find().unwrap().read().unwrap();
+        let sim = Sim::new(&Picks::default().config(2, 1), &data).unwrap();
+        let (solids, looks) = (sim.solids(), Looks::default());
+        for limp in [true, false] {
+            view.spiders[1].limp = limp;
+            for _ in 0..8 {
+                let scene = scene(&view, &solids, sim.room(), sim.map(), ("", &looks), 1.6, &data);
+                stage.paint(&scene);
+            }
+        }
+        assert!(stage.splatter.knocks().is_empty());
+    }
+
     #[test]
     fn locked_blades_throw_fewer_sparks_than_a_fresh_blow() {
         let (mut stage, view) = stage();
@@ -1807,6 +1931,7 @@ mod tests {
             solids,
             room,
             map,
+            map_place: 0,
             next_webs: &[],
             pointers: &[],
             looks,
@@ -1818,6 +1943,7 @@ mod tests {
             aspect,
             camera: &data.camera,
             aim: &data.aim,
+            paint: &data.paint,
             closeup: None,
             seconds: 1.0 / 60.0,
             real_seconds: 1.0 / 60.0,

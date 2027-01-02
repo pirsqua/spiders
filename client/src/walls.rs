@@ -213,6 +213,20 @@ impl Walls {
         best.map(|(solid, side, ..)| (solid, side))
     }
 
+    /// Where something that flies straight from one place to another hits a wall, and the
+    /// way out there.
+    pub fn hit(&self, from: Vec2, to: Vec2) -> Option<(Vec2, Vec2)> {
+        let length = from.distance(to);
+        let along = (to - from) / length.max(1.0e-4);
+        let (far, hit) = self.first_side(from, along, length);
+        hit.map(|(_, out)| (from + along * far, out))
+    }
+
+    /// How much thicker everything on the edges is than in a small room.
+    pub fn thick(&self) -> f32 {
+        self.thick
+    }
+
     /// How far it is to the first wall in this direction, at most `max`.
     pub fn distance(&self, from: Vec2, direction: Vec2, max: f32) -> f32 {
         self.first_side(from, direction, max).0

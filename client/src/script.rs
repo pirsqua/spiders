@@ -242,7 +242,7 @@ impl OnScreen<'_> {
         let (view, solids, room) = (shown.view(), shown.sim().solids(), shown.sim().room());
         let needed = shown.sim().wins_needed();
         let (swords, looks) = (shown.sim().swords().to_vec(), shown.looks());
-        let map = shown.sim().map().clone();
+        let (map, map_place) = (shown.sim().map().clone(), shown.sim().map_place());
         let (words, whose) = message(session);
         let note = banner::size(session, self.aspect);
         let pointers = vec![Some(Pointer::Stick); view.players.len()];
@@ -251,6 +251,7 @@ impl OnScreen<'_> {
             solids: &solids,
             room,
             map: &map,
+            map_place,
             next_webs: &[],
             pointers: &pointers,
             looks: &looks,
@@ -262,6 +263,7 @@ impl OnScreen<'_> {
             aspect: self.aspect,
             camera: &session.game.data().camera,
             aim: &session.game.data().aim,
+            paint: &session.game.data().paint,
             closeup: None,
             seconds,
             real_seconds: seconds,
@@ -278,6 +280,7 @@ impl OnScreen<'_> {
         session.stage_is_new = false;
         let (view, room) = (session.shown().view(), session.shown().sim().room());
         session.stage.settle(&view, room, &session.game.data().camera);
+        session.follow_paint(true);
     }
 
     /// Another match comes onto the screen.
@@ -354,6 +357,7 @@ impl Table for OnScreen<'_> {
             None => session.game.one_frame(inputs.unwrap_or(&session.inputs)),
         };
         let view = session.shown().view();
+        session.follow_paint(false);
         session.react(&events, &view);
         if self.is_paused() {
             self.paint(FRAME);

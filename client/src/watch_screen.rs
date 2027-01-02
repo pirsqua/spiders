@@ -179,14 +179,17 @@ pub fn play(session: &mut Session, seconds: f32) {
     let mut events = watching.advance(seconds);
     watching.untouched_for += seconds;
     // A stage without its first picture has no air that could be stirred up.
-    if std::mem::take(&mut session.stage_is_new) {
+    let is_new = std::mem::take(&mut session.stage_is_new);
+    let jumped = !is_new && watching.take_jump();
+    if is_new {
         events.retain(|event| matches!(event.kind, sim::EventKind::RoundStarted { .. }));
-    } else if watching.take_jump() {
+    } else if jumped {
         let camera = &session.game.data().camera;
         session.stage.settle(&watching.view(), watching.sim().room(), camera);
         session.speaker.forget();
     }
     let view = watching.view();
+    session.follow_paint(is_new || jumped);
     session.react(&events, &view);
     if let Some(script) = &mut session.script {
         script.note(&events, &view);

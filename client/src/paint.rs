@@ -111,6 +111,9 @@ pub struct Painter {
 /// In place of how much it covers: the other two numbers of this corner are its distance
 /// from a lamp.
 const FILLS: f32 = -1.0;
+/// The same for paint on a wall, and below that a share of 1 that says which pattern its
+/// torn edge has.
+const STAINS: f32 = -2.0;
 /// Shines by itself.
 const NEON: [f32; 2] = [0.0, 9.0];
 
@@ -182,6 +185,25 @@ impl Painter {
     pub fn fill(&mut self, at: Vec2, reach: f32, ink: Ink, rays: &[Vec2]) {
         let before = self.now_lit;
         self.lamp(at, reach, Ink(ink.0, ink.1, ink.2, FILLS), rays);
+        self.now_lit = before;
+    }
+
+    /// A piece of a patch of paint: one flat color with a torn edge (`neon.wgsl`). Every
+    /// corner comes with its place in the patch, where 1 is about as far as it gets.
+    pub fn stain(
+        &mut self,
+        corners: impl IntoIterator<Item = (Vec2, Vec2)>,
+        ink: Ink,
+        pattern: f32,
+    ) {
+        let (before, first) = (self.now_lit, self.corners.len() as u32);
+        for (at, place) in corners {
+            self.now_lit = [place.x, place.y];
+            self.corner(at, Ink(ink.0, ink.1, ink.2, STAINS - pattern));
+        }
+        for i in first + 2..self.corners.len() as u32 {
+            self.triangles.extend([first, i - 1, i]);
+        }
         self.now_lit = before;
     }
 

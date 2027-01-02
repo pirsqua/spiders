@@ -60,6 +60,9 @@ pub struct GameData {
     /// `[last_knockout]`. That's only a picture too, so everyone may have their own.
     #[serde(skip)]
     pub last_knockout: LastKnockoutFeel,
+    /// The paint that a knockout leaves on the platforms, from `[paint]`. Another picture.
+    #[serde(skip)]
+    pub paint: PaintFeel,
     /// The files that all of this comes from, for replays. They don't count for
     /// the hash, because comments and spaces don't change a match.
     #[serde(skip)]
@@ -386,6 +389,23 @@ impl Default for LastKnockoutFeel {
             around: 1.0,
             sound: -8.0,
         }
+    }
+}
+
+/// The paint that a knockout leaves on the platforms around it. Only the client uses it.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaintFeel {
+    pub patches: f32,
+    pub size: f32,
+    pub spray: f32,
+    pub bright: f32,
+}
+
+/// For a feel file without a `[paint]`, like the ones in older replays.
+impl Default for PaintFeel {
+    fn default() -> Self {
+        PaintFeel { patches: 7.0, size: 1.5, spray: 22.0, bright: 0.7 }
     }
 }
 
@@ -717,7 +737,7 @@ impl GameData {
         let FeelFile { feel, swords, round, lava, pistol, shotgun, spear, spawns, .. } = file;
         let grenade = file.grenade;
         let (camera, sound) = (file.camera, file.sound);
-        let (aim, last_knockout) = (file.aim, file.last_knockout);
+        let (aim, last_knockout, paint) = (file.aim, file.last_knockout, file.paint);
 
         let mut data = GameData {
             round,
@@ -735,6 +755,7 @@ impl GameData {
             aim,
             sound,
             last_knockout,
+            paint,
             files: alloc::vec![("feel.toml".into(), feel_file.1.as_ref().into())],
         };
         for (path, text) in files {
@@ -815,6 +836,7 @@ struct FeelFile {
     aim: AimFeel,
     sound: SoundFeel,
     last_knockout: LastKnockoutFeel,
+    paint: PaintFeel,
 }
 
 fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
@@ -844,6 +866,8 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         sound: SoundFeel,
         #[serde(default)]
         last_knockout: LastKnockoutFeel,
+        #[serde(default)]
+        paint: PaintFeel,
         // Older feel files have none.
         #[serde(default)]
         sword: Table,
@@ -853,7 +877,8 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     let sections: Sections = read(FILE, text)?;
     let Sections { body, crawl, jump, air, web, hands, blade, round, sword, .. } = sections;
     let Sections { lava, pistol, shotgun, spear, spawns, camera, sound, .. } = sections;
-    let (last_knockout, grenade, aim) = (sections.last_knockout, sections.grenade, sections.aim);
+    let (last_knockout, grenade) = (sections.last_knockout, sections.grenade);
+    let (aim, paint) = (sections.aim, sections.paint);
     let feel = Feel { body, crawl, jump, air, web, hands, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -890,12 +915,13 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     check_aim(FILE, &aim)?;
     check_sound(FILE, &sound)?;
     check_last_knockout(FILE, &last_knockout)?;
+    check_paint(FILE, &paint)?;
 
     let mut table: Table = read(FILE, text)?;
     // A spider can't have its own rules, its own camera or its own loudness.
     let sections = ["round", "lava", "pistol", "shotgun", "grenade", "spear", "spawns"];
-    for section in sections.into_iter().chain(["camera", "aim", "sound", "last_knockout", "sword"])
-    {
+    let pictures = ["camera", "aim", "sound", "last_knockout", "paint", "sword"];
+    for section in sections.into_iter().chain(pictures) {
         table.remove(section);
     }
     // Every sword has to work, also when no spider holds it yet.
@@ -928,6 +954,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         aim,
         sound,
         last_knockout,
+        paint,
     })
 }
 
@@ -1284,6 +1311,18 @@ fn check_last_knockout(file: &str, feel: &LastKnockoutFeel) -> Result<(), DataEr
     checks.into_iter().try_for_each(|(name, value, min, max)| {
         check_range(file, "last_knockout", name, value, min, max)
     })
+}
+
+fn check_paint(file: &str, feel: &PaintFeel) -> Result<(), DataError> {
+    let checks = [
+        ("patches", feel.patches, 0.0, 30.0),
+        ("size", feel.size, 0.1, 6.0),
+        ("spray", feel.spray, 1.0, 60.0),
+        ("bright", feel.bright, 0.0, 1.0),
+    ];
+    checks
+        .into_iter()
+        .try_for_each(|(name, value, min, max)| check_range(file, "paint", name, value, min, max))
 }
 
 fn check_range(

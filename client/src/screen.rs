@@ -17,6 +17,7 @@ use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::CursorOptions;
+use std::sync::Arc;
 
 /// The light picture shows a bit more than the screen, so that there's still
 /// light at the edges when the camera shakes.
@@ -33,6 +34,9 @@ pub struct Screen {
     scene: Handle<Mesh>,
     lamps: Handle<Mesh>,
     map: Handle<Mesh>,
+    /// The paint on the walls that has dried, and what's in it.
+    stains: Handle<Mesh>,
+    has_stains: Arc<Painter>,
     valley: [Handle<Mesh>; 3],
     air: Handle<Mesh>,
     map_version: u32,
@@ -63,6 +67,8 @@ pub fn set_up(
         scene: mesh(),
         lamps: mesh(),
         map: mesh(),
+        stains: mesh(),
+        has_stains: Arc::default(),
         valley: [mesh(), mesh(), mesh()],
         air: mesh(),
         map_version: 0,
@@ -87,7 +93,7 @@ pub fn set_up(
         at(-5.0),
         NoFrustumCulling,
     ));
-    for (mesh, depth) in [(&screen.map, 0.0), (&screen.scene, 5.0)] {
+    for (mesh, depth) in [(&screen.map, 0.0), (&screen.stains, 2.0), (&screen.scene, 5.0)] {
         commands.spawn((
             Mesh2d(mesh.clone()),
             MeshMaterial2d(screen.neon.clone()),
@@ -183,7 +189,7 @@ pub fn show(
     let needed = if session.is_show() { 0 } else { shown.sim().wins_needed() };
     let has_names = shown.has_names();
     let swords = shown.sim().swords().to_vec();
-    let map = shown.sim().map().clone();
+    let (map, map_place) = (shown.sim().map().clone(), shown.sim().map_place());
     let closeup = again::closeup(session);
     let aspect = window.width() / window.height().max(1.0);
     let note = banner::size(session, aspect);
@@ -192,6 +198,7 @@ pub fn show(
         solids: &solids,
         room,
         map: &map,
+        map_place,
         next_webs: &next_webs,
         pointers: &pointers,
         looks: &looks,
@@ -203,6 +210,7 @@ pub fn show(
         aspect,
         camera: &session.game.data().camera,
         aim: &session.game.data().aim,
+        paint: &session.game.data().paint,
         closeup,
         seconds,
         real_seconds: clock.seconds.min(0.1),
@@ -262,6 +270,10 @@ pub fn show(
     };
     fill(&screen.scene, &stage.painter);
     fill(&screen.lamps, &stage.lamps);
+    if !Arc::ptr_eq(&screen.has_stains, stage.splatter.dried()) {
+        screen.has_stains = stage.splatter.dried().clone();
+        fill(&screen.stains, &screen.has_stains);
+    }
     if screen.map_version != stage.map_version {
         screen.map_version = stage.map_version;
         fill(&screen.map, &stage.map);

@@ -366,7 +366,12 @@ impl Sim {
         &self.rules.swords
     }
 
-    /// The file name of the map that this round is on, without `.toml`.
+    /// The place of the map that this round is on in the setup of the match.
+    pub fn map_place(&self) -> usize {
+        self.state.maps.now()
+    }
+
+    /// The file name of that map, without `.toml`.
     pub fn map_file(&self) -> &str {
         &self.config.maps[self.state.maps.now()]
     }

@@ -335,14 +335,14 @@ fn somebody_alone_fights_bots_and_a_late_friend_takes_the_seat_of_one() {
     assert_eq!(couch.session().shown().looks().color(1), color);
     assert_eq!(couch.seats().looks().color(1), color);
 
-    // The next match has the same three seats.
+    // The other bot fights on, but the next match is only for the two of them.
     couch.tap(0, PadButton::Start);
     assert_eq!(*couch.screen(), Screen::Paused);
     let frame = couch.frame();
     couch.wait(0.5);
     assert_eq!(couch.frame(), frame, "bots wait as well");
     couch.pick(0, Item::Restart);
-    assert_eq!(heads(&couch), ["alien", "angry", "bot"]);
+    assert_eq!(heads(&couch), ["alien", "angry"]);
     couch.wait(4.0);
     couch.tap(0, PadButton::Start);
     couch.pick(0, Item::LeaveMatch);
@@ -355,9 +355,63 @@ fn somebody_alone_fights_bots_and_a_late_friend_takes_the_seat_of_one() {
     for entry in replays {
         let replay = sim::Replay::from_bytes(&std::fs::read(&entry.path).unwrap()).unwrap();
         assert!(replay.frames() > 200);
+        let players = replay.config().players.len();
         assert!(sim::Playback::new(replay).unwrap().verify().is_ok());
-        assert!(entry.about.unwrap().looks.head(2) == HEADS.len());
+        let looks = entry.about.unwrap().looks;
+        assert_eq!(players == 3, looks.head(2) == HEADS.len(), "{players} players");
     }
+}
+
+/// Whoever is alone may pick as many bots as they want. That was for one person, so friends
+/// who sit down find empty seats, and a bot only comes when somebody adds one after that.
+#[test]
+fn bots_never_take_a_seat_beside_friends_by_themselves() {
+    let mut couch = Computer::new("friends");
+    couch.session_mut().menu.bots.wanted = None;
+    (0..4).for_each(|number| couch.plug_in(number));
+    let bots = |couch: &Computer| couch.session().menu.bot_count();
+    let people = |couch: &Computer| couch.seats().devices.len();
+
+    // Where people say that they play.
+    couch.pick(0, Item::PlayHere);
+    couch.tap(0, PadButton::A);
+    couch.tap(0, PadButton::X);
+    couch.tap(0, PadButton::X);
+    assert_eq!((people(&couch), bots(&couch)), (1, 3));
+    couch.tap(1, PadButton::A);
+    assert_eq!((people(&couch), bots(&couch)), (2, 0));
+    couch.tap(1, PadButton::X);
+    couch.tap(2, PadButton::A);
+    assert_eq!((people(&couch), bots(&couch)), (3, 0), "that one was for two people");
+    // The fourth seat gets one when somebody says so, also after a look at the maps.
+    couch.tap(2, PadButton::X);
+    assert_eq!(bots(&couch), 1);
+    couch.wait(1.0);
+    couch.tap(0, PadButton::Start);
+    assert_eq!(*couch.screen(), Screen::Map(Ahead::Match));
+    couch.tap(0, PadButton::B);
+    assert_eq!((couch.screen(), bots(&couch)), (&Screen::JoinHere, 1));
+    couch.wait(1.0);
+    couch.tap(0, PadButton::Start);
+    couch.wait(0.5);
+    couch.tap(0, PadButton::Start);
+    assert_eq!(heads(&couch), ["alien", "angry", "skull", "bot"]);
+    // And it stays for the next match, until its seat is taken.
+    couch.tap(0, PadButton::Start);
+    couch.pick(0, Item::Restart);
+    assert_eq!(heads(&couch), ["alien", "angry", "skull", "bot"]);
+    couch.tap(3, PadButton::Start);
+    assert_eq!(heads(&couch)[3], "alien");
+
+    // Somebody who comes late to a fight against bots gets a new match, without them.
+    couch.tap(0, PadButton::Select);
+    couch.pick(0, Item::LeaveMatch);
+    couch.session_mut().menu.bots.wanted = Some(2);
+    couch.begin_here(&[0]);
+    assert_eq!(heads(&couch), ["alien", "bot", "bot"]);
+    couch.tap(1, PadButton::Select);
+    couch.pick(1, Item::OneMore);
+    assert_eq!((couch.screen(), heads(&couch)), (&Screen::Closed, vec!["alien", "angry"]));
 }
 
 #[test]

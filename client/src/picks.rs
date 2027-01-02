@@ -37,8 +37,8 @@ pub struct Picks {
 /// How many bots play along on one screen, and how good they are.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BotPicks {
-    /// Nothing, until somebody picks a number. Then there's one for whoever is alone, and
-    /// none for two or more people.
+    /// Nothing, until somebody picks a number. Without one, there's a bot for whoever is
+    /// alone, and none for two or more people.
     pub wanted: Option<usize>,
     /// The name of their skill in `data/bots.toml`.
     pub skill: String,
@@ -67,9 +67,14 @@ impl BotPicks {
         }
     }
 
-    /// A person sat down where a bot was, so there's one less from now on.
-    pub fn lose_one(&mut self) {
-        self.wanted = self.wanted.map(|wanted| wanted.saturating_sub(1));
+    /// Somebody sat down, and now there are so many people. Next to others, the seats that
+    /// are left stay empty until somebody adds a bot from then on: whoever picked some
+    /// before did that for fewer people.
+    pub fn sit_down(&mut self, people: usize) {
+        if people > 1 {
+            // Whoever wanted none still wants none, also when they're alone again.
+            self.wanted = self.wanted.filter(|wanted| *wanted == 0);
+        }
     }
 }
 

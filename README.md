@@ -44,10 +44,13 @@ only an outline, so nobody gets mistaken for somebody else.
 | Regular | green | 4.8 m | a bit of everything |
 | Extra long | red | 6 m | reaches furthest, but it's heavy |
 
-**Bots** take the seats that nobody has. X on the gamepad or the keyboard says how many
-there are, and Y how good they are: easy, normal or hard. Whoever is alone finds one
-there already. They're the ones with a box for a head and an antenna. A friend who comes
-late presses Start and gets the seat of one, in the middle of the fight.
+**Bots** only play if somebody wants them. X on the gamepad or the keyboard adds one, and
+when every seat is taken, the next X clears them all out again. Y says how good they are:
+easy, normal or hard. Whoever is alone finds one there already. But as soon as a friend
+sits down, the seats beside you are empty, until somebody presses X again. Bots are the
+ones with a box for a head and an antenna. A friend who comes late presses Start and gets
+the seat of one, in the middle of the fight, and the match after that is for people only
+again, unless you add a bot.
 
 One more press leads to the maps, and another one starts the match. With **All maps**, every
 round is on another one. Below the maps, left and right set how many won rounds it takes,

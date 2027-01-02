@@ -725,7 +725,7 @@ Bevy, 2D, and only a viewer. It reads gamepads, passes inputs on, asks for the v
 
 ### Around one screen
 
-Before a match, everyone who plays presses A, or Space on the keyboard, and gets a seat and a color, which they can change. Alone, there's a bot to fight, or up to three, and beside friends bots fill the seats that nobody has ("Bots to fight" below). Without bots there's a second spider that stands still, to practice on, and whoever comes next can take it at any time. The rules for everything that can happen during a match are in `couch.rs`, and who sits where is in `controls.rs`:
+Before a match, everyone who plays presses A, or Space on the keyboard, and gets a seat and a color, which they can change. Alone, there's a bot to fight, or up to three, and beside friends there are only the bots that somebody adds ("Bots to fight" below). Without bots there's a second spider that stands still, to practice on, and whoever comes next can take it at any time. The rules for everything that can happen during a match are in `couch.rs`, and who sits where is in `controls.rs`:
 
 - **A pause** comes with Start, Esc or P, and also when another window comes to the front. Go on, start over, or back to the menu.
 - **A lost gamepad** pauses the match, and the screen says whose it is. The seat stays taken: when the gamepad is back, it's the same player. Any device without a seat can take over with A or Space. Some systems think that a gamepad is a new one when it comes back through another cable, so one of the same make that has just been plugged in gets the seat too. If nobody comes, the match can go on and that spider stands still.
@@ -738,11 +738,11 @@ Before a match, everyone who plays presses A, or Space on the keyboard, and gets
 
 ### Bots to fight
 
-On one screen, bots can take any seat that no person has, up to four spiders in all.
+On one screen, bots can have any seat that no person has, up to four spiders in all. But they never take one beside other people by themselves: the owner wants three friends to be three spiders, unless somebody adds a fourth.
 
-- **They sit down where people do.** On the screen that asks who plays, X says how many and Y how good they are, for everybody, and the two buttons in the middle do the same for a mouse. So everybody's own stick stays for their own picks. Whoever is alone finds one bot there already, two or more people find none, and a number that somebody picked stays until the game closes. How good they are is remembered for the next evening.
+- **They sit down where people do.** On the screen that asks who plays, X says how many and Y how good they are, for everybody, and the two buttons in the middle do the same for a mouse. So everybody's own stick stays for their own picks. Whoever is alone finds one bot there already, and two or more people find none. A number that somebody picked stays for the next matches, but only until one more person sits down: it was for fewer people, so the seats that are left are empty until somebody adds a bot from then on (`BotPicks::sit_down`). How good they are is remembered for the next evening.
 - **Nobody takes them for a person.** They have a head that nobody can pick (`BOT_HEAD`), a box with an antenna, in the color that whoever sits down there would have. Their sword is another one in every match.
-- **A late friend takes a bot's seat** with Start or Enter, in the middle of the fight, and gets their own head in the same color. Then there's one bot less from that match on. A or Space only shows a hint, because a stray press mustn't end a bot's fight.
+- **A late friend takes a bot's seat** with Start or Enter, in the middle of the fight, and gets their own head in the same color. The other bots fight on until that match is over, and the next one is without bots, unless somebody adds one. The same goes for somebody who begins a new match with one player more. A or Space only shows a hint, because a stray press mustn't end a bot's fight.
 - **To the sim they're people.** A bot gives the same eight bytes of input in every frame, so the match, its hash and its replay don't know the difference. `Game::one_frame` asks them, once for every frame of the match and not for every picture, so a match goes the same way on every screen.
 - **They don't cheat.** They press the same buttons with the same limits, see the others as they were a moment ago, and aim with a thumb that's a bit off. How much of that is in `data/bots.toml`, and saving the file changes the bots in the running match. The code is in `harness/src/rivals`.
 - **Every map is new to them** when a round begins on another one, so they look at it again (`Ground::is_of`).

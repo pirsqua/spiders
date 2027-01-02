@@ -223,6 +223,7 @@ fn joins_or_leaves(
             let joins = seats.take(device);
             if joins {
                 session.menu.note = None;
+                session.menu.bots.sit_down(seats.devices.len());
             }
             joins || seats.quiet_for < TIME_TO_JOIN
         }
@@ -348,6 +349,7 @@ fn carry_out(order: Order, session: &mut Session, seats: &mut Seats) {
         Order::OneMore => {
             if let Some(device) = seats.newcomer.take() {
                 seats.take(device);
+                session.menu.bots.sit_down(seats.devices.len());
             }
             play_here(session, seats);
         }

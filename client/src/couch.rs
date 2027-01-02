@@ -91,8 +91,9 @@ fn sits_down(
         if session.game.has_bot(player) {
             seats.paint(player, session.game.looks().color(player));
             session.game.take_seat_of_bot(player, seats.looks().head(player));
-            session.menu.bots.lose_one();
         }
+        // Another bot fights on until the match is over, and the next one begins without.
+        session.menu.bots.sit_down(seats.devices.len());
         let hint = format!("{} is {}", seats.name(player), seats.looks().name(player));
         session.hint = Some((hint, HINT_SHOWN));
     }

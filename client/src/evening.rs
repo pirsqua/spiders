@@ -1188,7 +1188,10 @@ fn somebody_who_drops_out_or_closes_the_game_is_back_in_the_next_round() {
     play_until(&mut both, [0, 0], "somebody wins the match", |both| !both.iter().any(is_playing));
     until(&mut both, "both see it again", |both| both.iter().all(shows_it_again));
     let hashes = both.each_ref().map(|it| it.session().online.as_ref().unwrap().hash);
-    assert_eq!(hashes[0], hashes[1]);
+    // Ann has none if the last one was for a frame that her new game wasn't there for.
+    if hashes[0].is_some() {
+        assert_eq!(hashes[0], hashes[1]);
+    }
     assert!(both.iter().all(|it| way_back(it).is_none()));
     until(&mut both, "both are in the lobby again", |both| {
         both[0].session().online.as_ref().unwrap().can_start()

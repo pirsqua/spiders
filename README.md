@@ -64,19 +64,30 @@ them with the same players.
 |---|---|---|
 | Join | Space | A |
 | Move and crawl | W A S D | Left stick |
-| Aim the blade | Mouse | Right stick |
+| Aim, with every weapon: it points there, shoots there and gets thrown there | Mouse | Right stick |
 | Jump | Space | Left bumper or A |
 | Web: hold to get pulled in, let go to fly | Left button: where the keys point. Right button: to the mouse | Right bumper, goes where the left stick points |
-| Leap: hold to charge the blade, let go to shoot forward with it. With a pistol or a shotgun: shoot. With a grenade: arm it | E or the middle button | Right trigger |
-| Throw what you hold where you aim | Q | Left trigger |
+| Fire: leap, shoot or arm, see below | E or the middle button, goes where the mouse is | Right trigger, goes where the right stick points |
+| Throw what you hold | Q, goes where the mouse is | Left trigger, goes where the right stick points |
 | Grab a weapon in reach, or call the last one back | F | X |
 | Pause | Esc or P | Start, the small button on the right |
 
-The blade stays where you aim it while you web around. With no direction held,
+What **Fire** does depends on what you hold:
+
+| With | Fire |
+|---|---|
+| a sword or a spear | hold to charge, let go to leap where it points |
+| a pistol or a shotgun | shoots, once for every press |
+| a grenade | arms it, and three seconds later it blows up, also in your hand |
+
+Throwing a grenade arms it too. An armed one sticks to any sword or spear that touches it.
+One that isn't armed only lies there, and anybody can grab it.
+
+Your weapon stays where you aim it while you web around. With no direction held,
 the web goes straight up. A small ring shows where it would stick.
 
 The buttons are called like on an Xbox gamepad. On a Steam Deck and a PlayStation
-gamepad, LB, RB and RT are L1, R1 and R2. The game shows the names of the gamepad you use.
+gamepad, LB, RB, LT and RT are L1, R1, L2 and R2. The game shows the names of the gamepad you use.
 
 F11 is full screen.
 

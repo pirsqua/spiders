@@ -732,7 +732,7 @@ Before a match, everyone who plays presses A, or Space on the keyboard, and gets
 - **Someone who comes late** can't grow a running match, because its players are part of the setup. Start offers a new match with one more. A stray press on a gamepad that lies around only shows a hint and never ends anything. After the end of a match, joining is enough.
 - **One press counts once.** A button that's still down when a match begins, or when a pause ends, counts after it was let go. Except if the match knew about it before the pause: a charged leap stays charged. Right after somebody joined, and when a screen came up by itself, presses that say "go on" don't count for a moment, because people press twice, or still play.
 - **Who is who:** when a round starts, everyone's gamepad or name stands under their spider for a moment. It's under it because there's the floor, and nothing to hide.
-- **What to press** is at the bottom of every screen, for whatever was used last, as drawn buttons that look like the ones on that gamepad or keyboard (`hints.rs` picks them, `look.rs` draws them). All controls of a fight, with A or Space for the jump among the first, stand where people join and during a pause. In a match they stand in a strip at the bottom, until everyone has had a round to learn them. The camera leaves room for the strip, so nothing of the fight is ever behind it (`strip.rs`).
+- **What to press** is at the bottom of every screen, for whatever was used last, as drawn buttons that look like the ones on that gamepad or keyboard (`hints.rs` picks them, `look.rs` draws them). All controls of a fight, with A or Space for the jump among the first, stand where people join and during a pause. If all of them have the same kind, small words below each one say more: that the right stick aims every weapon, or that holding Fire gives a leap. In a match they stand in a strip at the bottom, until everyone has had a round to learn them. The camera leaves room for the strip, so nothing of the fight is ever behind it (`strip.rs`).
 - **All sizes** are made for a window of 1280 to 720 and grow with it, because on a television people sit far away.
 - **Few words, and big ones.** What you have to read has capitals 20 steps high (30 dots on a television with 1080 lines), and nothing is lower than 14 (20 dots there, and 15 on a Steam Deck). When something doesn't fit, a word goes, not the size. A test lays out every screen with four players, the longest and widest names and every kind of gamepad, for four shapes of windows, and looks whether anything sticks out, covers something else or is too small (`fits.rs`).
 
@@ -844,13 +844,15 @@ For tests there are options, described at `Options` in `main.rs`. `--open` or `-
 | | Gamepad | Keyboard and mouse |
 |---|---|---|
 | Move | Left stick | W A S D |
-| Aim the weapon | Right stick | Mouse |
-| Jump | Left bumper, left trigger or A | Space |
+| Aim every weapon: it points, shoots and gets thrown there | Right stick | Mouse |
+| Jump | Left bumper or A | Space |
 | Web | Right bumper, goes where the left stick points | Left button goes where the keys point, right button goes to the mouse |
-| Charge the blade and leap | Right trigger | E or the middle mouse button |
+| Fire. Sword or spear: hold to charge, let go to leap. Pistol or shotgun: shoot. Grenade: arm it | Right trigger | E or the middle mouse button |
+| Throw what it holds | Left trigger | Q |
+| Grab, or call the last one back | X | F |
 | Pause, or leave an online match | Start, or Back (Select) | Esc, or P here |
 
-The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. Pressing one while the other is still down gives a new web as well. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. Guns will need a button of their own, which gets picked when the first one arrives.
+The left mouse button keeps the weapon on the mouse, so you can fight one way and swing the other. The keys only have eight directions, and that's what the right button is for: a precise shot, at the price of pointing the weapon there too. Pressing one while the other is still down gives a new web as well. When the stick or the keys point nowhere, the web goes straight up. A small ring shows where the next one would stick. **Fire** is one button for everything that a weapon does, and the screens, the README and this page call it that. The leap is what a sword does with it.
 
 ### The look
 

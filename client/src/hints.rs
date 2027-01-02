@@ -102,7 +102,7 @@ pub enum Side {
 pub struct Hint {
     pub buttons: Vec<Button>,
     pub does: String,
-    /// More about it, where there's room.
+    /// More about it, in small words below. Only where there's room.
     pub how: &'static str,
 }
 
@@ -229,6 +229,8 @@ pub fn join(tool: Tool, seats: &Seats, does: impl Into<String>) -> Hint {
 /// Everything there is to press in a fight, on all of these. What a new player
 /// needs first comes first.
 pub fn controls(tools: &[Tool]) -> Vec<Hint> {
+    // The small words only have room if everybody has the same buttons.
+    let kinds = (0..tools.len()).filter(|i| !tools[..*i].contains(&tools[*i])).count();
     let all = |does: &str, how, keys: &[Button], pad: fn(Tool) -> Vec<Button>| {
         let mut buttons = Vec::new();
         for tool in [Tool::Xbox, Tool::PlayStation, Tool::Nintendo, Tool::Keyboard] {
@@ -243,22 +245,22 @@ pub fn controls(tools: &[Tool]) -> Vec<Hint> {
                 only_once.push(button);
             }
         }
-        Hint { buttons: only_once, does: does.into(), how }
+        Hint { buttons: only_once, does: does.into(), how: if kinds > 1 { "" } else { how } }
     };
     let clicks = [Button::Mouse(Side::Left), Button::Mouse(Side::Right)];
     // LB jumps too, so that no thumb has to leave its stick. That's worth knowing,
     // but next to the buttons of a second kind of gamepad it would be too much.
-    let kinds = (0..tools.len()).filter(|i| !tools[..*i].contains(&tools[*i])).count();
     let jump: fn(Tool) -> Vec<Button> = match kinds {
         0..=1 => |tool| vec![tool.drawn("A"), tool.drawn("LB")],
         _ => |tool| vec![tool.drawn("A")],
     };
     let mut hints = vec![
-        all("move", "and aim webs", &[Button::Key("W A S D")], |_| vec![Button::Stick("L")]),
+        all("move", "aims webs", &[Button::Key("W A S D")], |_| vec![Button::Stick("L")]),
         all("jump", "", &[Button::Key("Space")], jump),
-        all("aim", "the blade", &[Button::Mouse(Side::Whole)], |_| vec![Button::Stick("R")]),
+        all("aim", "weapons", &[Button::Mouse(Side::Whole)], |_| vec![Button::Stick("R")]),
         all("web", "hold to pull", &clicks, |tool| vec![tool.drawn("RB")]),
-        all("leap", "or shoot a gun", &[Button::Key("E")], |tool| vec![tool.drawn("RT")]),
+        // It shoots a gun and arms a grenade too, but the leap is what nobody guesses.
+        all("fire", "hold to leap", &[Button::Key("E")], |tool| vec![tool.drawn("RT")]),
         all("throw", "where you aim", &[Button::Key("Q")], |tool| vec![tool.drawn("LT")]),
         all("grab", "or call back", &[Button::Key("F")], |tool| vec![tool.drawn("X")]),
     ];

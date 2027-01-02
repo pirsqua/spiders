@@ -1452,6 +1452,9 @@ mod tests {
                 let seats = seats(players, lost);
                 pages.push(page(&menu, None, &seats, Tool::PlayStation, &TOOLS));
                 pages.push(page(&menu, None, &seats, Tool::Keyboard, &TOOLS[2..]));
+                // With only one kind of them, there are small words below the buttons.
+                let only_one = [Tool::PlayStation, Tool::Keyboard];
+                pages.extend(only_one.map(|tool| page(&menu, None, &seats, tool, &[tool])));
             }
         }
         // The fullest lobby. In a real one this needs four computers.

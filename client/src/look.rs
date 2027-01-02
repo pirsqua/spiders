@@ -121,11 +121,14 @@ pub fn spawn_hints(parent: &mut ChildSpawnerCommands, hints: &[Hint], high: f32)
 /// The same for people who see it for the first time: all of it in a row, with
 /// the buttons on top.
 pub fn spawn_controls(parent: &mut ChildSpawnerCommands, hints: &[Hint]) {
-    // Two rows when one is too long, since throwing and grabbing came in.
+    // With small words below, it has to be one row, and they need some air between them.
+    // Without, it's two rows when one is too long.
+    let is_explained = hints.iter().any(|hint| !hint.how.is_empty());
+    let (wide, gap) = if is_explained { (96.0, 18.0) } else { (160.0, 12.0) };
     let row = Node {
         justify_content: JustifyContent::Center,
         flex_wrap: FlexWrap::Wrap,
-        column_gap: px(12),
+        column_gap: px(gap),
         row_gap: px(0),
         max_width: px(1180),
         ..default()
@@ -133,17 +136,16 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, hints: &[Hint]) {
     parent.spawn(row).with_children(|row| {
         for hint in hints {
             let cell = Node {
-                min_width: px(160),
+                min_width: px(wide),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                row_gap: px(if hints.len() > 6 { 5 } else { 9 }),
+                row_gap: px(5),
                 ..default()
             };
             row.spawn(cell).with_children(|cell| {
                 spawn_buttons(cell, &hint.buttons);
                 spawn_letters(cell, &hint.does, READ, Color::WHITE);
-                // Without the small words, all of them fit in one row.
-                if !hint.how.is_empty() && hints.len() <= 6 {
+                if !hint.how.is_empty() {
                     spawn_letters(cell, hint.how, SMALL, WORDS);
                 }
             });
@@ -303,6 +305,8 @@ fn spawn_sign(button: &mut ChildSpawnerCommands, words: &str) {
 mod tests {
     use super::*;
     use crate::draw::PLAYERS;
+    use crate::fits::{self, SIZES};
+    use crate::hints::{Tool, controls};
 
     #[test]
     fn a_word_that_our_alphabet_cannot_write_is_still_there() {
@@ -345,5 +349,34 @@ mod tests {
             let ink = Color::linear_rgb(ink.0, ink.1, ink.2);
             assert!(strength(ink) > 0.6, "{name} is almost as pale as what's chosen");
         }
+    }
+
+    /// In two rows, the small words would run into the buttons below.
+    #[test]
+    fn whoever_is_new_sees_every_button_in_one_row_and_what_it_does() {
+        for tool in [Tool::Xbox, Tool::PlayStation, Tool::Nintendo, Tool::Keyboard] {
+            let hints = controls(&[tool, tool]);
+            let how = |does| hints.iter().find(|hint| hint.does == does).unwrap().how;
+            assert_eq!((how("aim"), how("fire")), ("weapons", "hold to leap"));
+            for size in SIZES {
+                let mut app = fits::app(size);
+                let root = app.world_mut().spawn(Node::default()).id();
+                app.world_mut()
+                    .commands()
+                    .entity(root)
+                    .with_children(|root| spawn_controls(root, &hints));
+                fits::check(&mut app, root, "controls");
+                let world = app.world_mut();
+                let row = world.get::<Children>(root).unwrap()[0];
+                let high = world.get::<ComputedNode>(row).unwrap().size().y;
+                let cells = world.get::<Children>(row).unwrap();
+                let highest =
+                    cells.iter().map(|it| world.get::<ComputedNode>(it).unwrap().size().y);
+                let highest = highest.fold(0.0, f32::max);
+                assert!(high < highest * 1.5, "{tool:?} at {size}: {high} for cells of {highest}");
+            }
+        }
+        // Next to the buttons of other gamepads there's no room for them.
+        assert!(controls(&[Tool::Xbox, Tool::Keyboard]).iter().all(|hint| hint.how.is_empty()));
     }
 }

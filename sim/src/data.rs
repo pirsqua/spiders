@@ -48,6 +48,10 @@ pub struct GameData {
     /// match. So everyone may have their own.
     #[serde(skip)]
     pub camera: CameraFeel,
+    /// The lines and dots that show where a weapon points, from `[aim]`. Only a
+    /// picture, so everyone may have their own.
+    #[serde(skip)]
+    pub aim: AimFeel,
     /// How loud everything is, in the client. Like the camera, everyone may have
     /// their own.
     #[serde(skip)]
@@ -318,6 +322,38 @@ impl Default for CameraFeel {
             rest: 0.1,
             wait: 0.5,
             calm: 1.2,
+        }
+    }
+}
+
+/// The lines and dots that show where a weapon points. Only the client uses it.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AimFeel {
+    /// How far each weapon's line goes until it has faded away, in meters.
+    pub pistol: f32,
+    pub shotgun: f32,
+    pub grenade: f32,
+    pub spear: f32,
+    pub bright: f32,
+    pub thick: f32,
+    /// From the tip of a sword to its dot, in meters.
+    pub sword: f32,
+    pub dot: f32,
+}
+
+/// For a feel file without an `[aim]`, like the ones in older replays.
+impl Default for AimFeel {
+    fn default() -> Self {
+        AimFeel {
+            pistol: 12.6,
+            shotgun: 12.0,
+            grenade: 7.2,
+            spear: 9.0,
+            bright: 1.0,
+            thick: 0.06,
+            sword: 0.9,
+            dot: 0.2,
         }
     }
 }
@@ -681,7 +717,7 @@ impl GameData {
         let FeelFile { feel, swords, round, lava, pistol, shotgun, spear, spawns, .. } = file;
         let grenade = file.grenade;
         let (camera, sound) = (file.camera, file.sound);
-        let last_knockout = file.last_knockout;
+        let (aim, last_knockout) = (file.aim, file.last_knockout);
 
         let mut data = GameData {
             round,
@@ -696,6 +732,7 @@ impl GameData {
             spawns,
             modifiers: BTreeMap::new(),
             camera,
+            aim,
             sound,
             last_knockout,
             files: alloc::vec![("feel.toml".into(), feel_file.1.as_ref().into())],
@@ -775,6 +812,7 @@ struct FeelFile {
     spear: BladeFeel,
     spawns: SpawnRules,
     camera: CameraFeel,
+    aim: AimFeel,
     sound: SoundFeel,
     last_knockout: LastKnockoutFeel,
 }
@@ -801,6 +839,8 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         #[serde(default)]
         camera: CameraFeel,
         #[serde(default)]
+        aim: AimFeel,
+        #[serde(default)]
         sound: SoundFeel,
         #[serde(default)]
         last_knockout: LastKnockoutFeel,
@@ -813,7 +853,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
     let sections: Sections = read(FILE, text)?;
     let Sections { body, crawl, jump, air, web, hands, blade, round, sword, .. } = sections;
     let Sections { lava, pistol, shotgun, spear, spawns, camera, sound, .. } = sections;
-    let (last_knockout, grenade) = (sections.last_knockout, sections.grenade);
+    let (last_knockout, grenade, aim) = (sections.last_knockout, sections.grenade, sections.aim);
     let feel = Feel { body, crawl, jump, air, web, hands, blade };
     check_feel(FILE, &feel)?;
     if round.wins_needed == 0 {
@@ -847,13 +887,15 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         return Err(DataError::new(FILE, message));
     }
     check_camera(FILE, &camera)?;
+    check_aim(FILE, &aim)?;
     check_sound(FILE, &sound)?;
     check_last_knockout(FILE, &last_knockout)?;
 
     let mut table: Table = read(FILE, text)?;
     // A spider can't have its own rules, its own camera or its own loudness.
     let sections = ["round", "lava", "pistol", "shotgun", "grenade", "spear", "spawns"];
-    for section in sections.into_iter().chain(["camera", "sound", "last_knockout", "sword"]) {
+    for section in sections.into_iter().chain(["camera", "aim", "sound", "last_knockout", "sword"])
+    {
         table.remove(section);
     }
     // Every sword has to work, also when no spider holds it yet.
@@ -883,6 +925,7 @@ fn read_feel_file(text: &str) -> Result<FeelFile, DataError> {
         spear: spear.blade,
         spawns,
         camera,
+        aim,
         sound,
         last_knockout,
     })
@@ -1145,6 +1188,22 @@ fn check_camera(file: &str, camera: &CameraFeel) -> Result<(), DataError> {
         check_range(file, "camera", name, value, min, max)?;
     }
     Ok(())
+}
+
+fn check_aim(file: &str, aim: &AimFeel) -> Result<(), DataError> {
+    let checks = [
+        ("pistol", aim.pistol, 0.0, 200.0),
+        ("shotgun", aim.shotgun, 0.0, 200.0),
+        ("grenade", aim.grenade, 0.0, 200.0),
+        ("spear", aim.spear, 0.0, 200.0),
+        ("bright", aim.bright, 0.0, 10.0),
+        ("thick", aim.thick, 0.0, 1.0),
+        ("sword", aim.sword, 0.0, 50.0),
+        ("dot", aim.dot, 0.0, 2.0),
+    ];
+    checks
+        .into_iter()
+        .try_for_each(|(name, value, min, max)| check_range(file, "aim", name, value, min, max))
 }
 
 fn check_sound(file: &str, sound: &SoundFeel) -> Result<(), DataError> {

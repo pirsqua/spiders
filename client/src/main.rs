@@ -5,6 +5,7 @@
 
 mod address;
 mod again;
+mod aim;
 mod banner;
 mod blade;
 mod clarity;
@@ -377,6 +378,7 @@ fn main() {
             .before(flow::use_menu),
     )
     .add_systems(Update, tags::show.after(screen::show))
+    .add_systems(Update, screen::hide_arrow.after(flow::use_menu))
     .add_systems(Update, strip::show.after(play).before(screen::show))
     .add_systems(Update, watch_screen::show.after(play))
     .add_systems(

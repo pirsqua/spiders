@@ -28,7 +28,11 @@ pub fn paint(painter: &mut Painter, grenade: &BladeView, power: f32) {
 /// How much brighter the glow is right now: a short blink at each second left,
 /// and in the last second at each quarter.
 fn blink(fuse: Option<f32>) -> f32 {
-    let Some(left) = fuse else { return 0.0 };
+    fuse.map_or(0.0, |left| if blinks(left) { 2.0 } else { 0.25 })
+}
+
+/// Whether it lights up with so many seconds left.
+pub fn blinks(left: f32) -> bool {
     let beat = if left < 1.0 { (left * 4.0).fract() } else { left.fract() };
-    if beat > 0.8 { 2.0 } else { 0.25 }
+    beat > 0.8
 }

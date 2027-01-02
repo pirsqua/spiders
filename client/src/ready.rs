@@ -38,6 +38,11 @@ impl Charge {
         }
     }
 
+    /// How long the blade is when it isn't charged.
+    pub fn whole(&self) -> f32 {
+        self.whole
+    }
+
     /// Arrowheads where the blade was before it was pulled in. They show where
     /// the leap goes and how strong it gets, and light up when it's all there.
     pub fn paint_arrows(&self, painter: &mut Painter, spider: &SpiderView, ink: Ink) {

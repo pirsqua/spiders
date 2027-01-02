@@ -86,6 +86,12 @@ One that isn't armed only lies there, and anybody can grab it.
 Your weapon stays where you aim it while you web around. With no direction held,
 the web goes straight up. A small ring shows where it would stick.
 
+Every weapon shows where it points. Guns, grenades and spears have a straight line that
+fades out, each in its own way. How a grenade falls and how wide a shotgun spreads is for
+you to figure out. A sword has a small dot in your color: just past its tip with a gamepad,
+and with a mouse it's where the mouse is. How far all of it goes and how bright it is stands
+under `[aim]` in `data/feel.toml`.
+
 The buttons are called like on an Xbox gamepad. On a Steam Deck and a PlayStation
 gamepad, LB, RB, LT and RT are L1, R1, L2 and R2. The game shows the names of the gamepad you use.
 

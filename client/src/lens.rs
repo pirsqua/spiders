@@ -6,7 +6,7 @@
 //! spider flies off, only the edge on that side has to move, and the rest of the
 //! picture stays calm.
 
-use crate::paint::wander;
+use crate::paint::{towards, wander};
 use sim::{CameraFeel, Vec2};
 
 /// How much of the walls around the room to show.
@@ -218,6 +218,14 @@ impl Lens {
     /// Width and height of what it shows, in meters.
     pub fn size(&self) -> Vec2 {
         Vec2::new(self.wide, self.wide / self.aspect.max(0.1))
+    }
+
+    /// The place in the match behind a spot on the screen. That's given as shares of the
+    /// screen, from its upper left corner.
+    pub fn place(&self, share: Vec2) -> Vec2 {
+        let (shaken, turned) = self.shaken();
+        let seen = (share - 0.5) * self.size() * Vec2::new(1.0, -1.0);
+        self.center + shaken + towards(turned).rotate(seen)
     }
 
     /// How far the shaking moves and turns the camera right now.

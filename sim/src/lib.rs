@@ -33,9 +33,10 @@ mod world;
 
 pub use appearing::{Often, WeaponPicks};
 pub use data::{
-    AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel, Floor,
-    GameData, HandsFeel, HumFeel, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool, REGULAR_SWORD,
-    RoundRules, Solid, SoundFeel, SpiderType, Tunnel, WeaponKind, WeaponType, WebFeel,
+    AimFeel, AirFeel, BladeFeel, BodyFeel, CameraFeel, CrawlFeel, DataError, DataFiles, Feel,
+    Floor, GameData, HandsFeel, HumFeel, JumpFeel, LastKnockoutFeel, LavaRules, Map, Pool,
+    REGULAR_SWORD, RoundRules, Solid, SoundFeel, SpiderType, Tunnel, WeaponKind, WeaponType,
+    WebFeel,
 };
 pub use event::{Event, EventKind};
 pub use input::{AIM_STEPS, Buttons, Input};

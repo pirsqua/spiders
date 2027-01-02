@@ -1,11 +1,13 @@
 //! Puts what `draw` paints onto the screen: meshes, cameras and pictures that
 //! are filled again and again.
 
-use crate::controls::Seats;
+use crate::aim::Pointer;
+use crate::controls::{Device, Seats};
 use crate::draw::Scene;
 use crate::looks::Looks;
 use crate::neon::{self, Air, Eye, Finish, LIGHT_LAYER, Lamp, LightEye, Neon, Shine, Smoke};
 use crate::paint::{Ink, Painter};
+use crate::shown::Shown;
 use crate::spider::Colors;
 use crate::valley::DEPTH;
 use crate::{Clock, Options, Session, again, banner, message};
@@ -14,6 +16,7 @@ use bevy::camera::ScalingMode;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::window::CursorOptions;
 
 /// The light picture shows a bit more than the screen, so that there's still
 /// light at the edges when the camera shakes.
@@ -101,6 +104,50 @@ pub fn set_up(
     commands.insert_resource(screen);
 }
 
+/// Whether somebody fights with the mouse right now. Then the dot takes the place of the
+/// arrow. In a menu, and in everything that's only there to watch, it's an arrow again.
+fn fights_with_mouse(session: &Session, seats: &Seats) -> bool {
+    let fights = !session.menu.is_open() && session.watching.is_none() && !session.game.by_script;
+    fights && seats.devices.contains(&Device::KeyboardAndMouse)
+}
+
+pub fn hide_arrow(
+    session: Res<Session>,
+    seats: Res<Seats>,
+    options: Res<Options>,
+    mut arrow: Single<&mut CursorOptions, With<Window>>,
+) {
+    // Bots play a demo, whoever sits where.
+    let visible = options.demo || !fights_with_mouse(&session, &seats);
+    if arrow.visible != visible {
+        arrow.visible = visible;
+    }
+}
+
+/// What everybody on this screen aims with. Online, the players before the first one
+/// here sit somewhere else.
+fn pointers(session: &Session, seats: &Seats, window: &Window) -> Vec<Option<Pointer>> {
+    let shown = session.shown();
+    if session.game.by_script && matches!(shown, Shown::Here(_)) {
+        // All of it happens here, and a script wants to see everything.
+        return vec![Some(Pointer::Stick); shown.view().players.len()];
+    }
+    let plays = matches!(shown, Shown::Here(_) | Shown::Online(..)) && !session.menu.is_open();
+    if !plays {
+        return Vec::new();
+    }
+    let mouse = || Some(Pointer::Mouse(sim_vec(window.cursor_position()? / window.size())));
+    let here = seats.devices.iter().map(|device| match device {
+        Device::KeyboardAndMouse => mouse(),
+        Device::Gamepad(_) => Some(Pointer::Stick),
+    });
+    std::iter::repeat_n(None, shown.first_here()).chain(here).collect()
+}
+
+fn sim_vec(at: Vec2) -> sim::Vec2 {
+    sim::Vec2::new(at.x, at.y)
+}
+
 /// Paints the match and hands the result to Bevy.
 #[expect(clippy::too_many_arguments, reason = "Bevy passes everything a system needs this way")]
 #[expect(clippy::type_complexity, reason = "Two cameras need two filters")]
@@ -129,6 +176,7 @@ pub fn show(
     let here = if session.menu.is_open() { 0 } else { seats.devices.len() };
     let here = session.inputs.iter().take(here).map(|input| Some(input.web_direction()));
     let next_webs: Vec<_> = elsewhere.chain(here).collect();
+    let pointers = pointers(session, &seats, &window);
     let looks = shown.looks();
     let (words, whose) = message(session);
     // Nobody counts the fight behind the menu.
@@ -145,6 +193,7 @@ pub fn show(
         room,
         map: &map,
         next_webs: &next_webs,
+        pointers: &pointers,
         looks: &looks,
         swords: &swords,
         words: (&words, sign_colors(whose, &looks)),
@@ -153,6 +202,7 @@ pub fn show(
         has_names,
         aspect,
         camera: &session.game.data().camera,
+        aim: &session.game.data().aim,
         closeup,
         seconds,
         real_seconds: clock.seconds.min(0.1),

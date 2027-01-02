@@ -1,6 +1,7 @@
 //! Paints the match: neon in a valley at dusk. Everything that moves is a light,
 //! and the rest shows up in the color of whatever is near it.
 
+use crate::aim::{self, Pointer};
 use crate::blade::{Blade, paint_grip};
 use crate::clarity::Mark;
 use crate::comfort::Comfort;
@@ -24,7 +25,9 @@ use crate::spider::{Body, Colors};
 use crate::tunnel::Tunnels;
 use crate::valley::Backdrop;
 use crate::walls::Walls;
-use sim::{CameraFeel, Event, EventKind, ItemKind, Phase, SolidView, SpiderView, Vec2, View};
+use sim::{
+    AimFeel, CameraFeel, Event, EventKind, ItemKind, Phase, SolidView, SpiderView, Vec2, View,
+};
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 /// The light of steel on steel.
@@ -150,6 +153,8 @@ pub struct Scene<'a> {
     pub map: &'a sim::Map,
     /// Where the players on this screen would shoot a web right now.
     pub next_webs: &'a [Option<Vec2>],
+    /// What each player on this screen aims with. Nothing for everybody else.
+    pub pointers: &'a [Option<Pointer>],
     /// Everybody's color and head.
     pub looks: &'a Looks,
     /// The sword of each player, by its name in the feel file, like `Sim::swords`.
@@ -166,6 +171,8 @@ pub struct Scene<'a> {
     /// Width of the window divided by its height.
     pub aspect: f32,
     pub camera: &'a CameraFeel,
+    /// What shows where a weapon points.
+    pub aim: &'a AimFeel,
     /// For the last knockout in slow motion: who has to be in the picture, and how the
     /// camera follows them, in real time.
     pub closeup: Option<(Vec<Spot>, CameraFeel)>,
@@ -538,21 +545,22 @@ impl Stage {
             let pellet = view.shots.iter().filter(near).count() > 2;
             gun::paint_shot(&mut painter, shot, ink, pellet);
         }
-        // A gun shows where it points, up to the first wall.
-        for spider in view.spiders.iter().filter(|spider| !spider.limp) {
-            let gun = &spider.blade;
-            if gun.armed && gun.kind.is_gun() {
-                let along = (gun.tip - gun.handle).normalize_or(Vec2::X);
-                let far = self.walls.distance(gun.tip, along, 12.0);
-                gun::paint_aim(&mut painter, gun.tip, gun.tip + along * far);
-            }
-        }
         self.effects.paint(&mut painter);
         let (top, size) = top(&self.lens);
         self.sign.paint(&mut painter, top, size);
         if !scene.hide_fighters {
+            self.paint_shades(&mut painter, view);
+        }
+        // On top of the dark around the weapon it belongs to, and behind everybody.
+        let time = view.frame as f32 / sim::FRAMES_PER_SECOND as f32;
+        for spider in &view.spiders {
+            aim::paint_line(&mut painter, spider, &self.walls, &self.lens, scene.aim, time);
+        }
+        self.paint_dots(&mut painter, scene, false);
+        if !scene.hide_fighters {
             self.paint_fighters(&mut painter, scene);
         }
+        self.paint_dots(&mut painter, scene, true);
         self.paint_score(&mut painter, scene);
         self.painter = painter;
     }
@@ -731,19 +739,49 @@ impl Stage {
             .collect()
     }
 
-    fn paint_fighters(&self, painter: &mut Painter, scene: &Scene) {
-        let view = scene.view;
-        // Until the knockout is final, a limp spider still looks whole.
-        let fighters = || {
-            let all = view.spiders.iter().zip(&self.memories).enumerate();
-            all.filter(|(_, (_, memory))| !memory.broken)
-                .map(|(i, (spider, memory))| (owner(view, i), spider, memory))
-        };
-        for (_, spider, _) in fighters() {
+    /// Everybody who's still in one piece, and which player that is. Until the knockout is
+    /// final, a limp spider still looks whole.
+    fn fighters<'a>(
+        &'a self,
+        view: &'a View,
+    ) -> impl Iterator<Item = (usize, &'a SpiderView, &'a Memory)> {
+        let all = view.spiders.iter().zip(&self.memories).enumerate();
+        all.filter(|(_, (_, memory))| !memory.broken)
+            .map(|(i, (spider, memory))| (owner(view, i), spider, memory))
+    }
+
+    fn paint_shades(&self, painter: &mut Painter, view: &View) {
+        for (_, spider, _) in self.fighters(view) {
             let lights = self.effects.floods().chain(self.blade_air(view));
             let flooded: f32 = lights.map(|light| light.fills(spider.at, &self.walls)).sum();
             paint_shade(painter, spider, flooded.min(1.0));
         }
+    }
+
+    /// The dots that show the players on this screen where they aim. One that goes with a
+    /// stick lies behind everybody, so that it never hides who's there. The mouse is on
+    /// top, or somebody could lose it.
+    fn paint_dots(&self, painter: &mut Painter, scene: &Scene, on_top: bool) {
+        let view = scene.view;
+        for (player, pointer) in scene.pointers.iter().enumerate() {
+            let Some(pointer) = *pointer else { continue };
+            if matches!(pointer, Pointer::Mouse(_)) != on_top {
+                continue;
+            }
+            let spider = view.players.get(player).and_then(|player| player.spider);
+            let whole =
+                spider.and_then(|i| self.memories.get(i)).map_or(0.0, |it| it.charge.whole());
+            let spider = spider.and_then(|i| view.spiders.get(i));
+            if let Some(at) = aim::dot(pointer, spider, whole, &self.lens, scene.aim) {
+                let ink = self.looks.colors(player).body;
+                aim::paint_dot(painter, at, pointer, &self.lens, scene.aim, ink);
+            }
+        }
+    }
+
+    fn paint_fighters(&self, painter: &mut Painter, scene: &Scene) {
+        let view = scene.view;
+        let fighters = || self.fighters(view);
         // Everything soft first, so that nobody's glow lies on somebody else.
         for (player, spider, memory) in fighters() {
             let colors = fighter_colors(&self.looks, &self.swords, player, spider.blade.sword);
@@ -764,12 +802,6 @@ impl Stage {
         for (player, spider, _) in fighters().filter(|(_, spider, _)| !spider.limp) {
             let Some(direction) = scene.next_webs.get(player).copied().flatten() else { continue };
             let ink = self.looks.colors(player).body;
-            // While it charges, the arrowheads take the place of the dots.
-            let dots = if spider.blade.charge > 0.0 { 0 } else { 4 };
-            for step in 0..dots {
-                let dot = spider.at + spider.aim * (3.2 + 0.7 * step as f32);
-                painter.glow(dot, 0.16, ink.bright(1.6 - 0.35 * step as f32));
-            }
             if spider.web.is_none() {
                 let distance = self.walls.distance(spider.at, direction, spider.web_range);
                 let end = spider.at + direction * distance;
@@ -1776,6 +1808,7 @@ mod tests {
             room,
             map,
             next_webs: &[],
+            pointers: &[],
             looks,
             swords: &[],
             words: (words, looks.colors(0)),
@@ -1784,6 +1817,7 @@ mod tests {
             has_names: false,
             aspect,
             camera: &data.camera,
+            aim: &data.aim,
             closeup: None,
             seconds: 1.0 / 60.0,
             real_seconds: 1.0 / 60.0,

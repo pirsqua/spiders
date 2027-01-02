@@ -185,6 +185,25 @@ fn feel_files_from_when_webs_made_a_sound_still_work() {
 }
 
 #[test]
+fn everyone_may_have_their_own_lines_to_aim_with() {
+    let data = GameData::from_files(&real_files()).unwrap();
+    let other = with_change("feel.toml", "thick      = 0.06", "thick = 0.12").unwrap();
+    assert_ne!(other.aim.thick, data.aim.thick);
+    assert_eq!(other.hash(), data.hash(), "a line can't change a match");
+    // Older files have no `[aim]`, and get what this one says.
+    let mut files = real_files();
+    let text = &mut files.iter_mut().find(|(name, _)| name == "feel.toml").unwrap().1;
+    let start = text.find("[aim]").unwrap();
+    let end = start + text[start..].find("\n\n").unwrap();
+    text.replace_range(start..end, "");
+    let older = GameData::from_files(&files).unwrap();
+    assert_eq!((older.hash(), older.aim), (data.hash(), data.aim));
+
+    assert!(with_change("feel.toml", "thick      = 0.06", "thikc = 0.06").is_err());
+    assert!(with_change("feel.toml", "thick      = 0.06", "thick = -1").is_err());
+}
+
+#[test]
 fn everyone_may_have_their_own_last_knockout() {
     let data = GameData::from_files(&real_files()).unwrap();
     let other = with_change("feel.toml", "closeup    = ", "closeup = 2").unwrap();

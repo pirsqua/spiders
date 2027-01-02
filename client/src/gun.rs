@@ -1,7 +1,7 @@
-//! How a pistol and its shots look. It was first written
-//! without a screen, from SpiderHeck's numbers (a gun about as long as five
-//! bodies, a thin dark red line to aim with, a yellow shot with a short bright
-//! tail and a round flash at the muzzle).
+//! How a pistol and its shots look. It was first written without a screen, from
+//! SpiderHeck's numbers (a gun about as long as five bodies, a yellow shot with a
+//! short bright tail and a round flash at the muzzle). Its line to aim with is in
+//! `aim.rs`.
 
 use crate::paint::{Ink, Painter};
 use sim::{BladeView, ItemKind, ShotView, Vec2};
@@ -18,8 +18,6 @@ pub fn body(kind: ItemKind) -> Ink {
 }
 /// The shot: yellow and white-hot in the middle.
 pub const SHOT: Ink = Ink::hex(0xffe14a);
-/// The line that shows where it points.
-const AIM: Ink = Ink(0.55, 0.04, 0.04, 1.0);
 
 /// The gun from its grip to its muzzle. `power` dims one that lies around.
 pub fn paint(painter: &mut Painter, gun: &BladeView, power: f32) {
@@ -63,11 +61,6 @@ pub fn paint(painter: &mut Painter, gun: &BladeView, power: f32) {
     painter.circle(spot(0.32, 0.0), half * 1.25, BODY.bright(0.9 * power));
     painter.taper(spot(0.3, 0.0), spot(0.98, 0.0), half * 0.7, half * 0.45, hot);
     painter.glow(spot(1.0, 0.0), half * 1.6, BODY.bright(0.5 * power));
-}
-
-/// The thin line it aims along, up to the first wall.
-pub fn paint_aim(painter: &mut Painter, from: Vec2, to: Vec2) {
-    painter.beam(from, to, 0.05, AIM.bright(1.6), AIM.bright(0.2));
 }
 
 /// A shot on its way: a short tail of light behind a white point.

@@ -14,6 +14,7 @@
 //! Everything around a match is different: there a script can plug in pretend
 //! gamepads (`pretend.rs`), and what they do goes the way of real ones.
 
+use crate::aim::Pointer;
 use crate::controls::Seats;
 use crate::draw::Scene;
 use crate::game::{FRAME, Game};
@@ -244,12 +245,14 @@ impl OnScreen<'_> {
         let map = shown.sim().map().clone();
         let (words, whose) = message(session);
         let note = banner::size(session, self.aspect);
+        let pointers = vec![Some(Pointer::Stick); view.players.len()];
         session.stage.paint(&Scene {
             view: &view,
             solids: &solids,
             room,
             map: &map,
             next_webs: &[],
+            pointers: &pointers,
             looks: &looks,
             swords: &swords,
             words: (&words, sign_colors(whose, &looks)),
@@ -258,6 +261,7 @@ impl OnScreen<'_> {
             has_names: false,
             aspect: self.aspect,
             camera: &session.game.data().camera,
+            aim: &session.game.data().aim,
             closeup: None,
             seconds,
             real_seconds: seconds,

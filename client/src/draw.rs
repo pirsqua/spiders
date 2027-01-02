@@ -577,9 +577,8 @@ impl Stage {
             self.paint_shades(&mut painter, view);
         }
         // On top of the dark around the weapon it belongs to, and behind everybody.
-        let time = view.frame as f32 / sim::FRAMES_PER_SECOND as f32;
         for spider in &view.spiders {
-            aim::paint_line(&mut painter, spider, &self.walls, &self.lens, scene.aim, time);
+            aim::paint_line(&mut painter, spider, &self.walls, &self.lens, scene.aim);
         }
         self.paint_dots(&mut painter, scene, false);
         if !scene.hide_fighters {
@@ -798,8 +797,7 @@ impl Stage {
                 spider.and_then(|i| self.memories.get(i)).map_or(0.0, |it| it.charge.whole());
             let spider = spider.and_then(|i| view.spiders.get(i));
             if let Some(at) = aim::dot(pointer, spider, whole, &self.lens, scene.aim) {
-                let ink = self.looks.colors(player).body;
-                aim::paint_dot(painter, at, pointer, &self.lens, scene.aim, ink);
+                aim::paint_dot(painter, at, pointer, &self.lens, scene.aim);
             }
         }
     }

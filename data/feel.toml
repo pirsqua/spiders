@@ -256,20 +256,22 @@ calm       = 1.2      # like closer, before a round starts and once it's decided
 # a blast spreads is for the player to find out. Like the camera, it's only a
 # picture, so everyone can have their own values here, online too.
 #
-# The lengths are how far a line goes until it has faded away, and 0 shows none.
-# SpiderHeck's are 15 to 21 body widths for guns (9 to 12.6 m here) and 12 for a
-# grenade (7.2 m). Its spear has none.
+# The guns and the grenade have lines. Their numbers are how far one goes until it has
+# faded away, and 0 shows none. SpiderHeck's are 15 to 21 body widths for guns (9 to
+# 12.6 m here) and 12 for a grenade (7.2 m).
+#
+# Blades have a white dot, where the stick points. Their numbers are how far it is past
+# the tip. With a mouse it's where the mouse is, with any weapon.
 [aim]
 pistol     = 12.6     # one thin line that fades evenly
 shotgun    = 12.0     # one for each side of the barrel. They stay bright for longer
 grenade    = 7.2      # two thinner ones beside the ball. They blink with the fuse
-spear      = 9.0      # dashes that get shorter
-bright     = 1.0      # all of them. 2 is twice as bright
+bright     = 1.0      # all lines. 2 is twice as bright
 thick      = 0.06     # a tenth of a body, like SpiderHeck's. From far away they get a
                       # bit thicker, so that they can still be seen
-sword      = 0.9      # with a gamepad, a sword has a dot this far past its tip, where
-                      # the stick points. With a mouse it's where the mouse is
-dot        = 0.2      # how wide that dot is
+sword      = 2.7      # about where SpiderHeck's is with a gamepad, by eye
+spear      = 2.7
+dot        = 0.2      # how wide the dot is, and 0 shows none with a gamepad
 
 # How loud each kind of sound is, in decibels. 0 is as loud as a knockout, every 6
 # less is about half, and -60 is off. How hard something happens makes it softer

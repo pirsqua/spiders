@@ -337,11 +337,11 @@ pub struct AimFeel {
     pub pistol: f32,
     pub shotgun: f32,
     pub grenade: f32,
-    pub spear: f32,
     pub bright: f32,
     pub thick: f32,
-    /// From the tip of a sword to its dot, in meters.
+    /// From the tip of a blade to its dot, in meters.
     pub sword: f32,
+    pub spear: f32,
     pub dot: f32,
 }
 
@@ -352,10 +352,10 @@ impl Default for AimFeel {
             pistol: 12.6,
             shotgun: 12.0,
             grenade: 7.2,
-            spear: 9.0,
             bright: 1.0,
             thick: 0.06,
-            sword: 0.9,
+            sword: 2.7,
+            spear: 2.7,
             dot: 0.2,
         }
     }
@@ -1222,10 +1222,10 @@ fn check_aim(file: &str, aim: &AimFeel) -> Result<(), DataError> {
         ("pistol", aim.pistol, 0.0, 200.0),
         ("shotgun", aim.shotgun, 0.0, 200.0),
         ("grenade", aim.grenade, 0.0, 200.0),
-        ("spear", aim.spear, 0.0, 200.0),
         ("bright", aim.bright, 0.0, 10.0),
         ("thick", aim.thick, 0.0, 1.0),
         ("sword", aim.sword, 0.0, 50.0),
+        ("spear", aim.spear, 0.0, 50.0),
         ("dot", aim.dot, 0.0, 2.0),
     ];
     checks

@@ -1,35 +1,32 @@
-//! What shows where a weapon points: a straight line for everything that shoots or
-//! gets thrown, and a dot for a sword.
+//! What shows where a weapon points: a straight line for the guns and the grenade, and
+//! a white dot for everything with a blade.
 //!
-//! Each weapon has a line of its own, so that you can tell from far away what you're
-//! about to be hit with. They're all straight on purpose: how a throw falls and how a
-//! blast spreads is for the player to find out. How far they go and how they fade was
-//! measured in SpiderHeck (`[aim]` in the feel file, and DESIGN.md section 10).
+//! Each line looks different, so that you can tell from far away what you're about to be
+//! hit with. They're all straight on purpose: how a throw falls and how a blast spreads
+//! is for the player to find out. How far they go and how they fade was measured in
+//! SpiderHeck (`[aim]` in the feel file, and DESIGN.md section 10).
 
 use crate::grenade;
 use crate::gun;
 use crate::lens::Lens;
 use crate::paint::{Ink, Painter};
-use crate::spear;
 use crate::walls::Walls;
 use sim::{AimFeel, ItemKind, SpiderView, Vec2};
 
 const WHITE: Ink = Ink(1.0, 1.0, 1.0, 1.0);
 
 /// On the screen, a line and a dot never get thinner than these shares of its width.
-/// At 1280 pixels that's one and a half for a line and five for a dot.
+/// At 1280 pixels that's one and a half for a line and six for a dot.
 const THINNEST: f32 = 0.0012;
-const SMALLEST: f32 = 0.0042;
+const SMALLEST: f32 = 0.005;
 /// How much bigger the dot for a mouse is.
 const MOUSE: f32 = 1.4;
 /// How far the two lines of a shotgun and of a grenade are from the middle, in meters.
 /// In SpiderHeck they're about 0.8 body widths apart.
 const BARRELS: f32 = 0.20;
 const BESIDE: f32 = 0.27;
-/// From one dash of a spear's line to the next, in meters, and how fast they run
-/// outwards, in meters per second.
-const DASH: f32 = 0.95;
-const RUNS: f32 = 1.5;
+/// How much room a dot keeps to the edge of the picture, as a share of its width.
+const EDGE: f32 = 0.02;
 /// This much air between something that gets thrown and its line, in meters.
 const AIR: f32 = 0.15;
 /// How well it has to point where the stick does before its line shows up, and before
@@ -96,32 +93,30 @@ impl Line {
 }
 
 /// The line of whatever this spider holds. Everybody sees it, and it lies behind every
-/// spider and every blade. `time` is in seconds.
+/// spider and every blade.
 pub fn paint_line(
     painter: &mut Painter,
     spider: &SpiderView,
     walls: &Walls,
     lens: &Lens,
     feel: &AimFeel,
-    time: f32,
 ) {
     let held = &spider.blade;
     if !held.armed || spider.limp {
         return;
     }
     let (long, ink) = match held.kind {
-        ItemKind::Sword => return,
+        ItemKind::Sword | ItemKind::Spear => return,
         ItemKind::Pistol => (feel.pistol, gun::BODY),
         ItemKind::Shotgun => (feel.shotgun, gun::SHOTGUN),
         ItemKind::Grenade => (feel.grenade, grenade::GLOW),
-        ItemKind::Spear => (feel.spear, spear::BLADE),
     };
     if long <= 0.0 || feel.bright <= 0.0 {
         return;
     }
     // A shot goes where the barrel points. A throw goes where the stick points, and the
     // weapon needs a moment until it does too. Its line comes up once they agree, or it
-    // would float next to a spear that still swings.
+    // would float next to a weapon that still swings.
     let (from, along, ready) = if held.kind.is_gun() {
         (held.tip, (held.tip - held.handle).normalize_or(spider.aim), 1.0)
     } else {
@@ -141,7 +136,7 @@ pub fn paint_line(
     let line = Line { from, along, long, wall, thick, ink };
     let bright = feel.bright * ready;
     match held.kind {
-        ItemKind::Sword => {}
+        ItemKind::Sword | ItemKind::Spear => {}
         ItemKind::Pistol => {
             let left = |share: f32| bright * (1.0 - share).max(0.0).powf(1.2);
             line.paint(painter, 0.0, line.end(), left);
@@ -176,24 +171,12 @@ pub fn paint_line(
                 line.paint(painter, 0.0, line.end(), left);
             }
         }
-        ItemKind::Spear => {
-            let left = |share: f32| bright * (1.0 - share * share);
-            let moved = (time * RUNS / DASH).fract();
-            let count = (line.end() / DASH).ceil() as i32;
-            for i in -1..count {
-                let near = (i as f32 + moved) * DASH;
-                // The further away, the shorter.
-                let share = (near / line.long).clamp(0.0, 1.0);
-                let far = near + DASH * (0.68 - 0.5 * share);
-                line.paint(painter, near.max(0.0), far.min(line.end()), left);
-            }
-        }
     }
 }
 
-/// Where the dot of somebody with this pointer is. With a stick only a sword has one:
-/// past its tip, where the stick points. So it also shows how far the sword reaches, and
-/// while a leap charges, or while the blade is still on its way, it's there already.
+/// Where the dot of somebody with this pointer is. With a stick a sword and a spear have
+/// one: past the tip, where the stick points. So it also shows how far the weapon reaches,
+/// and while a leap charges, or while the blade is still on its way, it's there already.
 /// `whole` is how long the blade is when it isn't charged.
 pub fn dot(
     pointer: Pointer,
@@ -207,22 +190,39 @@ pub fn dot(
     }
     let spider = spider.filter(|spider| !spider.limp && spider.blade.armed)?;
     let blade = &spider.blade;
-    (blade.kind == ItemKind::Sword).then(|| {
-        let reach = blade.butt.distance(blade.handle) + whole + feel.sword;
-        spider.at + spider.aim * reach
-    })
+    let past = match blade.kind {
+        ItemKind::Sword => feel.sword,
+        ItemKind::Spear => feel.spear,
+        _ => return None,
+    };
+    let reach = blade.butt.distance(blade.handle) + whole + past;
+    Some(spider.at + spider.aim * reach.min(room(spider.at, spider.aim, lens)))
 }
 
-/// The dot itself, in the color of the player. A dark rim keeps it easy to see in front
-/// of something bright. The one for a mouse is a bit bigger, because it can be anywhere.
-pub fn paint_dot(
-    painter: &mut Painter,
-    at: Vec2,
-    pointer: Pointer,
-    lens: &Lens,
-    feel: &AimFeel,
-    ink: Ink,
-) {
+/// How far it is from here to the edge of the picture. A dot that would be outside waits
+/// there, so that it still shows the direction. For a place that's outside itself there's
+/// no such edge.
+fn room(from: Vec2, along: Vec2, lens: &Lens) -> f32 {
+    let size = lens.size();
+    let edge = size.x * EDGE;
+    // The strip at the bottom belongs to the buttons.
+    let low = lens.center - size / 2.0 + Vec2::new(edge, edge + size.y * lens.free);
+    let high = lens.center + size / 2.0 - edge;
+    if from.cmplt(low).any() || from.cmpgt(high).any() {
+        return f32::INFINITY;
+    }
+    let to_wall = |from: f32, along: f32, low: f32, high: f32| match along {
+        along if along > 1.0e-4 => (high - from) / along,
+        along if along < -1.0e-4 => (low - from) / along,
+        _ => f32::INFINITY,
+    };
+    to_wall(from.x, along.x, low.x, high.x).min(to_wall(from.y, along.y, low.y, high.y))
+}
+
+/// The dot itself. It's white for everybody, like SpiderHeck's. A dark rim keeps it easy
+/// to see in front of something bright, and tells it from a star. The one for a mouse is a
+/// bit bigger, because it can be anywhere.
+pub fn paint_dot(painter: &mut Painter, at: Vec2, pointer: Pointer, lens: &Lens, feel: &AimFeel) {
     let is_mouse = matches!(pointer, Pointer::Mouse(_));
     if feel.dot <= 0.0 && !is_mouse {
         return;
@@ -230,9 +230,8 @@ pub fn paint_dot(
     let bigger = if is_mouse { MOUSE } else { 1.0 };
     let radius = bigger * feel.dot.max(lens.size().x * SMALLEST) / 2.0;
     painter.shade(at, radius * 2.4, Ink(0.0, 0.0, 0.0, 0.8));
-    painter.glow(at, radius * 3.2, ink.deep().bright(0.5));
-    painter.circle(at, radius, ink.pure());
-    painter.circle(at, radius * 0.5, ink.mix(WHITE, 0.7).pure());
+    painter.glow(at, radius * 3.2, WHITE.bright(0.16));
+    painter.circle(at, radius, WHITE.pure());
 }
 
 #[cfg(test)]
@@ -285,7 +284,7 @@ mod tests {
     fn corners(spider: &SpiderView, walls: &Walls) -> Vec<Vec2> {
         let mut painter = Painter::default();
         let feel = AimFeel::default();
-        paint_line(&mut painter, spider, walls, &lens(), &feel, 0.3);
+        paint_line(&mut painter, spider, walls, &lens(), &feel);
         painter.corners.iter().map(|at| Vec2::new(at[0], at[1])).collect()
     }
 
@@ -304,12 +303,11 @@ mod tests {
             (ItemKind::Pistol, 0.45, 2.6, feel.pistol),
             (ItemKind::Shotgun, 0.4, 3.2, feel.shotgun),
             (ItemKind::Grenade, 0.4, 1.0, feel.grenade),
-            (ItemKind::Spear, 3.9, 2.5, feel.spear),
         ] {
             let (far, aside) = reach(&corners(&spider(kind, hold, long, Vec2::Y), &walls), Vec2::Y);
             let end = hold + long + line;
-            // The soft end of its light is a bit wider, and a dash can be missing.
-            assert!((end - 1.0..end + 0.5).contains(&far), "{kind:?}: {far}, not {end}");
+            // The soft end of its light is a bit wider.
+            assert!((end - 0.1..end + 0.5).contains(&far), "{kind:?}: {far}, not {end}");
             assert!(aside < 0.5, "{kind:?} is {aside} m wide");
         }
     }
@@ -321,33 +319,33 @@ mod tests {
         let (far, aside) =
             reach(&corners(&spider(ItemKind::Pistol, 0.45, 2.6, Vec2::X), &walls), Vec2::Y);
         assert!(far > 14.0 && aside < 0.5, "{far} {aside}");
-        for kind in [ItemKind::Grenade, ItemKind::Spear] {
-            assert!(corners(&spider(kind, 0.4, 1.0, Vec2::X), &walls).is_empty(), "{kind:?}");
-            // Nearly there: it's the stick that counts.
-            let aim = towards(1.45);
-            let corners = corners(&spider(kind, 0.4, 1.0, aim), &walls);
-            let far = corners.iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
-            let way = (*far - Vec2::Y * 1.4).normalize();
-            assert!(way.dot(aim) > 0.998, "{kind:?}: {way}");
-        }
+        let grenade = |aim| corners(&spider(ItemKind::Grenade, 0.4, 1.0, aim), &walls);
+        assert!(grenade(Vec2::X).is_empty());
+        // Nearly there: it's the stick that counts.
+        let aim = towards(1.45);
+        let corners = grenade(aim);
+        let far = corners.iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        let way = (*far - Vec2::Y * 1.4).normalize();
+        assert!(way.dot(aim) > 0.998, "{way}");
     }
 
     #[test]
     fn a_line_ends_at_the_first_wall() {
         let wall = SolidView { at: Vec2::Y * 9.0, half_size: Vec2::new(5.0, 1.0), right: Vec2::X };
         let walls = Walls::new(&[wall], ROOM);
-        for kind in [ItemKind::Shotgun, ItemKind::Grenade, ItemKind::Spear] {
+        for kind in [ItemKind::Shotgun, ItemKind::Grenade] {
             let (far, _) = reach(&corners(&spider(kind, 0.5, 2.0, Vec2::Y), &walls), Vec2::Y);
             assert!((6.5..8.3).contains(&far), "{kind:?}: {far}");
         }
         // And none at all for a throw that starts behind one.
-        assert!(corners(&spider(ItemKind::Spear, 4.0, 4.5, Vec2::Y), &walls).is_empty());
+        assert!(corners(&spider(ItemKind::Grenade, 4.0, 4.5, Vec2::Y), &walls).is_empty());
     }
 
     #[test]
-    fn swords_empty_hands_and_whoever_is_down_have_no_line() {
+    fn blades_empty_hands_and_whoever_is_down_have_no_line() {
         let walls = Walls::new(&[], ROOM);
-        assert!(corners(&spider(ItemKind::Sword, 1.3, 4.8, Vec2::X), &walls).is_empty());
+        assert!(corners(&spider(ItemKind::Sword, 1.3, 4.8, Vec2::Y), &walls).is_empty());
+        assert!(corners(&spider(ItemKind::Spear, 3.9, 2.5, Vec2::Y), &walls).is_empty());
         let mut down = spider(ItemKind::Pistol, 0.45, 2.6, Vec2::X);
         down.limp = true;
         assert!(corners(&down, &walls).is_empty());
@@ -357,23 +355,50 @@ mod tests {
     }
 
     #[test]
-    fn the_dot_is_just_past_the_tip_of_every_sword_where_the_stick_points() {
+    fn the_dot_is_past_the_tip_of_every_blade_where_the_stick_points() {
         let (feel, aim) = (AimFeel::default(), towards(2.5));
-        for long in [3.6, 4.8, 6.0] {
-            let mut spider = spider(ItemKind::Sword, 1.3, long, aim);
+        // Far enough away that all of them are in the picture.
+        let mut lens = lens();
+        lens.wide = 60.0;
+        for (kind, hold, long, past) in [
+            (ItemKind::Sword, 1.3, 3.6, feel.sword),
+            (ItemKind::Sword, 1.3, 4.8, feel.sword),
+            (ItemKind::Sword, 1.3, 6.0, feel.sword),
+            (ItemKind::Spear, 3.9, 2.5, feel.spear),
+        ] {
+            let mut spider = spider(kind, hold, long, aim);
             let place = |spider: &SpiderView| {
-                dot(Pointer::Stick, Some(spider), long, &lens(), &feel).unwrap()
+                dot(Pointer::Stick, Some(spider), long, &lens, &feel).unwrap()
             };
             let at = place(&spider);
-            assert!((at.length() - (1.3 + long + feel.sword)).abs() < 1.0e-4, "{at}");
+            assert!((at.length() - (hold + long + past)).abs() < 1.0e-4, "{at}");
             assert!(at.normalize().distance(aim) < 1.0e-4, "{at}");
             // A charge pulls the blade in, and the dot stays.
-            (spider.blade.charge, spider.blade.tip) = (1.0, Vec2::Y * (1.3 + long * 0.35));
+            (spider.blade.charge, spider.blade.tip) = (1.0, Vec2::Y * (hold + long * 0.35));
             assert!(place(&spider).distance(at) < 1.0e-4);
         }
         let pistol = spider(ItemKind::Pistol, 0.45, 2.6, aim);
-        assert_eq!(dot(Pointer::Stick, Some(&pistol), 0.0, &lens(), &feel), None);
-        assert_eq!(dot(Pointer::Stick, None, 0.0, &lens(), &feel), None);
+        assert_eq!(dot(Pointer::Stick, Some(&pistol), 0.0, &lens, &feel), None);
+        assert_eq!(dot(Pointer::Stick, None, 0.0, &lens, &feel), None);
+    }
+
+    #[test]
+    fn a_dot_that_would_be_outside_of_the_picture_waits_at_its_edge() {
+        let feel = AimFeel::default();
+        // The spider is at 0, 0, and this shows from 6.4 m above it to 10.4 m below it.
+        let mut lens = lens();
+        for free in [0.0, 0.2] {
+            lens.free = free;
+            let (low, high) = (lens.center - lens.size() / 2.0, lens.center + lens.size() / 2.0);
+            for step in 0..32 {
+                let aim = towards(step as f32 * std::f32::consts::TAU / 32.0);
+                let spider = spider(ItemKind::Sword, 1.3, 6.0, aim);
+                let at = dot(Pointer::Stick, Some(&spider), 6.0, &lens, &feel).unwrap();
+                assert!(at.x > low.x && at.x < high.x && at.y < high.y, "{aim}: {at}");
+                assert!(at.y > low.y + lens.size().y * free, "{aim}: {at}");
+                assert!(at.normalize().distance(aim) < 1.0e-4, "{aim}: {at}");
+            }
+        }
     }
 
     #[test]

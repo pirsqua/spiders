@@ -908,7 +908,7 @@ Dark, sharp and neon. One rule stands above all others: **you can always see who
 - **White is rare.** Only the core of a blade, the middle of a blast and the first bit of a needle are white or close to it.
 - **The body says who it is, and the blade says which sword it is.** The body has the color that its player picked. The blade, its swing and the needles at the ends of the legs have the color of the sword. For the big words and the fireworks, every player's color has a second one that's far from it: orange has blue, cyan yellow, pink mint and lime red.
 - **What you need to know is where you look anyway** (`ready.rs`), not in a corner of the screen. A thin line shows where the next web goes, with a ring where it would stick. While a leap charges, the blade gets shorter, fatter and hotter, and arrowheads show up where it was: they point where the leap goes, and flash once when it's full. Everybody sees them, so you also know when somebody else is about to leap.
-- **A weapon shows where it points**, with a straight line that fades away. "Where a weapon points" below says how.
+- **A weapon shows where it points**, a gun and a grenade with a straight line that fades away, a blade with a white dot. "Where a weapon points" below says how.
 - **A hit is a light and a shower of sparks, never a ring.** For a quarter of a second, two blades that meet light up the spiders, the edges of the platforms and the air around them, with real shadows. 60 to 86 sparks fly off, more for a harder blow: short dashes, 4 to 7 cm wide and at most half a meter long, in one hot gold for everybody: it stands out from the violet air, and one color stays readable where four would be confetti. They fly around both fighters and not at them, fall, bounce off the platforms and go out within a second or so by getting shorter and dimmer. Most of them leave in three jets, because an even spray grows into a ring. Blades that stay locked clash 7 times a second, so each of those throws only about 30 sparks and half the light, or the picture would flicker.
 - **Rings mean something.** One shows where everybody starts a round, and one where a web sticks. Nothing that a blade does draws one.
 - **A knockout is the one loud moment**: rays in the color of whoever goes down, and the brightest lamp in the room for a blink. It clears in less than half a second. What stays behind, like paint, is dimmer than anything that can hurt you.
@@ -922,23 +922,23 @@ Dark, sharp and neon. One rule stands above all others: **you can always see who
 - **It's only for show.** Effects read the view and the events, and never flow back into the sim. Nobody's game may depend on what a spark does.
 - **The drawing is ours.** The style is the one we like in SpiderHeck, but no shape, map or effect is copied from it.
 
-**Where a weapon points** (`aim.rs`, numbers under `[aim]` in the feel file). Everybody sees everybody's line, in the color of the weapon:
+**Where a weapon points** (`aim.rs`, numbers under `[aim]` in the feel file). Everybody sees everybody's line, in the color of the weapon. The dots are only for the players on that screen:
 
 | | What it has | How far |
 |---|---|---|
 | Pistol | One thin orange line that fades evenly, and a spot of light where it meets a wall | 12.6 m |
 | Shotgun | Two blue lines side by side, one for each side of the barrel. They stay bright for longer | 12 m |
 | Grenade | Two thinner pink lines beside the ball. Once it's armed, they blink with the fuse | 7.2 m |
-| Spear | Violet dashes that run outwards and get shorter | 9 m |
-| Sword | A dot in the color of the player, only for the players on that screen | 0.9 m past the tip, or where the mouse is |
+| Sword, spear | A white dot | 2.7 m past the tip, or where the mouse is |
 
-- **All of them are straight**, also for a throw that falls and a blast that spreads. The owner wants it that way: the player has to figure out the trajectory.
-- **A shot goes where the barrel points, and a throw goes where the stick points.** So a gun's line follows the gun. A grenade's and a spear's line points where the stick does and comes up once the weapon points there too. Before, it floated next to a spear that was still swinging, and nobody knew whose it was.
-- **The sword's dot** is where the stick points too, so the blade chases it. It stands just past the tip of the whole blade: a longer sword has it further out, a worn one closer, and it stays there while a leap charges. So it also says how far the sword reaches.
+- **All lines are straight**, also for a throw that falls and a blast that spreads. The owner wants it that way: the player has to figure out the trajectory.
+- **A shot goes where the barrel points, and a throw goes where the stick points.** So a gun's line follows the gun. A grenade's line points where the stick does and comes up once the grenade is there too.
+- **The dot** is where the stick points, so the blade chases it. It stands past the tip of the whole blade: a longer sword has it further out, a worn one closer, and it stays there while a leap charges. So it also says how far the weapon reaches. Where it would leave the picture, it waits at the edge.
+- **It's white for everybody, also with four on one screen.** A dot is easy to tell from the others by the blade that points at it: in 95% of 2,600 dots from fights between four bots, no other blade came as close to pointing at it as its own, and only 1% had another dot within a meter. In one still picture, that is. Your own one also goes where you push the stick.
 - **With the mouse the dot is the mouse.** It takes the place of the arrow for as long as the fight goes on, with any weapon, and lies on top of everything. In a menu it's an arrow again.
-- **A line ends at the first wall**, lies behind all spiders and blades, and never gets thinner than 0.12% of the screen's width, or nobody would see it when the camera is far away.
-- **Measured in SpiderHeck** on 1 January 2027, in body widths: a crossbow's line goes 21 and fades evenly, two barrels have two lines 0.75 apart that are still three quarters as bright halfway, a shotgun's goes 15, and a held grenade has two thin straight ones, 0.87 apart and 12 long. All are a tenth of a body width thick. Its spear has none, so the dashes are made up.
-- **Its white dot is the mouse pointer:** it was anywhere from 2 to 21 body widths away from the spider, there was only one with four people online, and the game has a setting for how that pointer looks. No footage showed a dot that goes with a gamepad. So how far the dot is from the tip is our choice, not a measurement.
+- **A line ends at the first wall.** Lines and dots lie behind all spiders and blades. A line never gets thinner than 0.12% of the screen's width, and a dot never smaller than 0.5%, or nobody would see them when the camera is far away.
+- **Measured in SpiderHeck** on 1 January 2027, in body widths: a crossbow's line goes 21 and fades evenly, two barrels have two lines 0.75 apart that are still three quarters as bright halfway, a shotgun's goes 15, and a held grenade has two thin straight ones, 0.87 apart and 12 long. All are a tenth of a body width thick.
+- **The dot is SpiderHeck's with a gamepad**, as the owner remembers it: white, and about three times as far past the tip as the 0.9 m it had here first. That's by eye, because no footage surely showed a gamepad's dot. In the clips from PCs the white dot goes wherever the mouse is, 2 to 21 body widths away from the spider, and it's a plain disc about an eighth of a body width across.
 
 How far light should reach comes from pictures of the game we like, measured in lengths of a blade: a twelfth of a length away from a blade the air is a bit less than half as bright as white, at a quarter it's a soft tint, and after a half it's dark again.
 
